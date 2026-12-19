@@ -108,14 +108,17 @@ The `dev` branch now contains an opt-in source implementation:
 - Metadata events are compared using the media ID returned by `model/d.a():J`; duplicate events for the same track do not clear the current lyric line.
 - Reflection lookup checks class methods, superclasses, and implemented interfaces.
 
-### Known prototype limitations
+### Current device validation and remaining limitations
 
-- The overlay is currently positioned with a provisional bottom margin of 116 dp. It needs visual adjustment against a real Now Playing screenshot and different screen sizes.
-- The update interval is a prototype compromise; Samsung's own Lyrics V3 view uses a frame/handler-based updater.
-- The code has not been compiled with the Morphe/Android toolchain, the fingerprints have not been executed by Morphe Patcher, and the generated `.mpp` bundle has not been tested on-device.
-- No Liquid Glass mini-player or library patch has been implemented yet. Only the Mini Player setup fingerprint is recorded at this stage.
+- The patch was applied to Samsung Music 16.2.46.0 on a Galaxy SM-A266B running Android 17.
+- The initial lifecycle hook placement caused a device-side `VerifyError`; it was traced to Samsung Music reusing the `p1/v6` register as a Boolean and fixed by capturing the ViewGroup at method entry.
+- CI successfully built the release containing that lifecycle fix, and the user confirmed that Samsung Music opens and an inline lyric line is rendered.
+- The first rendered layout placed the lyric card over the seek bar. The current `dev` source moves it upward to a 235 dp bottom margin and changes the opaque charcoal pill into a narrower translucent glass-style surface. This visual revision still needs a fresh release and visual confirmation on-device.
+- Lyrics are currently refreshed through a reflective player-position lookup every 250 ms. This is a prototype; the next performance pass should consider reusing Samsung Music's own position/timing callback instead of polling.
+- Track changes, switching repeatedly between Mini Player and Full Player, rotation/resizing, and long-duration playback still need systematic testing.
+- No Liquid Glass mini-player, full Now Playing redesign, Library, list, or dialog patch has been implemented. Only the Mini Player setup fingerprint is recorded.
 
-Do not mark this patch as working until the Gradle workflow passes, Morphe matches all fingerprints against the exact APK, and the patched app is tested on a device.
+Do not mark the complete project as finished until the lyric layout is visually accepted, lifecycle and playback cases are tested, and the remaining Liquid Glass surfaces have been implemented and verified.
 
 
 ## Crash fix — lifecycle register reuse
