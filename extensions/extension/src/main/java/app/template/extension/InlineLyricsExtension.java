@@ -1,0 +1,286 @@
+package app.template.extension;
+
+import android.content.Context;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.WeakHashMap;
+
+/**
+ * Small, optional inline-lyrics overlay for Samsung Music 16.2.46.0.
+ *
+ * It reuses Samsung Music's own synced-lyrics data model and the same player
+ * position source used by the app's Lyrics V3 controller. Reflection is used
+ * because the app's internal model classes are not part of this extension's
+ * compile-time API.
+ */
+@SuppressWarnings({"unused", "WeakerAccess"})
+public final class InlineLyricsExtension {
+    private static final long UPDATE_INTERVAL_MS = 250L;
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final WeakHashMap<ViewGroup, FrameLayout> OVERLAYS = new WeakHashMap<>();
+
+    private static volatile Object lyricsModel;
+    private static ViewGroup activeRoot;
+    private static TextView activeText;
+    private static boolean tickerScheduled;
+
+    private static final Runnable TICKER = new Runnable() {
+        @Override
+        public void run() {
+            renderCurrentLine();
+            if (activeRoot != null) {
+                MAIN.postDelayed(this, UPDATE_INTERVAL_MS);
+            } else {
+                tickerScheduled = false;
+            }
+        }
+    };
+
+    private InlineLyricsExtension() {
+    }
+
+    /** Called after the Full Player scene has been attached. */
+    public static void attach(ViewGroup root) {
+        if (root == null) {
+            return;
+        }
+
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            root.post(() -> attach(root));
+            return;
+        }
+
+        if (activeRoot != null && activeRoot != root) {
+            removeOverlay(activeRoot);
+        }
+
+        activeRoot = root;
+        activeText = findOrCreateTextView(root);
+
+        if (!tickerScheduled) {
+            tickerScheduled = true;
+            MAIN.removeCallbacks(TICKER);
+            MAIN.post(TICKER);
+        }
+    }
+
+    /** Called when the Full Player scene is detached. */
+    public static void detach(ViewGroup root) {
+        if (root == null) {
+            return;
+        }
+
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            root.post(() -> detach(root));
+            return;
+        }
+
+        removeOverlay(root);
+        if (activeRoot == root) {
+            activeRoot = null;
+            activeText = null;
+            MAIN.removeCallbacks(TICKER);
+            tickerScheduled = false;
+        }
+    }
+
+    /** Called after Samsung Music finishes loading a lyric model. */
+    public static void setLyrics(Object model) {
+        lyricsModel = model;
+    }
+
+    /** Called when the Full Player reports a new track. */
+    public static void clearLyrics() {
+        lyricsModel = null;
+        TextView textView = activeText;
+        if (textView != null) {
+            textView.post(() -> {
+                if (textView == activeText) {
+                    textView.setText("");
+                    textView.setVisibility(View.GONE);
+                }
+            });
+        }
+    }
+
+    private static TextView findOrCreateTextView(ViewGroup root) {
+        FrameLayout overlay = OVERLAYS.get(root);
+        if (overlay != null && overlay.getParent() == root && overlay.getChildCount() > 0) {
+            return (TextView) overlay.getChildAt(0);
+        }
+
+        Context context = root.getContext();
+        overlay = new FrameLayout(context);
+        overlay.setClipChildren(false);
+        overlay.setClipToPadding(false);
+        overlay.setClickable(false);
+        overlay.setFocusable(false);
+        overlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+
+        // A full-size transparent layer lets the lyric card sit above the existing player UI
+        // without changing the app's own layout hierarchy or intercepting touch events.
+        root.addView(
+            overlay,
+            new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        );
+        OVERLAYS.put(root, overlay);
+
+        TextView textView = new TextView(context);
+        textView.setTextColor(Color.WHITE);
+        textView.setTextSize(14.0f);
+        textView.setGravity(Gravity.CENTER);
+        textView.setMaxLines(2);
+        textView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        textView.setPadding(dp(context, 18), dp(context, 10), dp(context, 18), dp(context, 10));
+        textView.setClickable(false);
+        textView.setFocusable(false);
+        textView.setVisibility(View.GONE);
+
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(Color.argb(196, 24, 29, 39));
+        background.setCornerRadius(dp(context, 18));
+        background.setStroke(dp(context, 1), Color.argb(78, 255, 255, 255));
+        textView.setBackground(background);
+        textView.setElevation(dp(context, 7));
+
+        FrameLayout.LayoutParams textParams = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL
+        );
+        textParams.leftMargin = dp(context, 20);
+        textParams.rightMargin = dp(context, 20);
+        textParams.bottomMargin = dp(context, 116);
+        overlay.addView(textView, textParams);
+
+        return textView;
+    }
+
+    private static void removeOverlay(ViewGroup root) {
+        FrameLayout overlay = OVERLAYS.remove(root);
+        if (overlay != null && overlay.getParent() == root) {
+            root.removeView(overlay);
+        }
+    }
+
+    private static void renderCurrentLine() {
+        TextView textView = activeText;
+        Object model = lyricsModel;
+
+        if (textView == null || model == null) {
+            hideText(textView);
+            return;
+        }
+
+        try {
+            long positionMs = readPlayerPositionMs();
+            int lineIndex = ((Number) invoke(model, "u0", new Class<?>[]{long.class}, positionMs)).intValue();
+            if (lineIndex < 0) {
+                hideText(textView);
+                return;
+            }
+
+            Object line = invoke(model, "t0", new Class<?>[]{int.class}, lineIndex);
+            if (line == null) {
+                hideText(textView);
+                return;
+            }
+
+            Object value = invoke(line, "getText", new Class<?>[]{});
+            String lyric = value == null ? "" : value.toString().trim();
+            if (lyric.isEmpty()) {
+                hideText(textView);
+                return;
+            }
+
+            if (!lyric.contentEquals(textView.getText())) {
+                textView.setText(lyric);
+            }
+            if (textView.getVisibility() != View.VISIBLE) {
+                textView.setVisibility(View.VISIBLE);
+            }
+        } catch (Exception ignored) {
+            hideText(textView);
+        }
+    }
+
+    private static void hideText(TextView textView) {
+        if (textView != null && textView.getVisibility() != View.GONE) {
+            textView.setVisibility(View.GONE);
+        }
+    }
+
+    /**
+     * Mirrors the same source chain found in Lyrics V3's time-to-line lookup:
+     * service-v3.a.b -> player.x.a -> player.k.b -> player.source.v.position().
+     */
+    private static long readPlayerPositionMs() throws Exception {
+        Object playerRepository = readStaticField(
+            "com.samsung.android.app.musiclibrary.core.service.v3.a",
+            "b"
+        );
+        Object player = readField(playerRepository, "a");
+        Object source = readField(player, "b");
+        Object position = invoke(source, "position", new Class<?>[]{});
+        return ((Number) position).longValue();
+    }
+
+    private static Object invoke(Object target, String name, Class<?>[] parameterTypes, Object... args)
+        throws Exception {
+        Method method = findMethod(target.getClass(), name, parameterTypes);
+        return method.invoke(target, args);
+    }
+
+    private static Method findMethod(Class<?> type, String name, Class<?>[] parameterTypes)
+        throws NoSuchMethodException {
+        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+            try {
+                Method method = current.getDeclaredMethod(name, parameterTypes);
+                method.setAccessible(true);
+                return method;
+            } catch (NoSuchMethodException ignored) {
+            }
+        }
+        throw new NoSuchMethodException(type.getName() + "." + name);
+    }
+
+    private static Object readStaticField(String className, String fieldName) throws Exception {
+        Class<?> type = Class.forName(className);
+        Field field = findField(type, fieldName);
+        return field.get(null);
+    }
+
+    private static Object readField(Object target, String fieldName) throws Exception {
+        Field field = findField(target.getClass(), fieldName);
+        return field.get(target);
+    }
+
+    private static Field findField(Class<?> type, String fieldName) throws NoSuchFieldException {
+        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+            try {
+                Field field = current.getDeclaredField(fieldName);
+                field.setAccessible(true);
+                return field;
+            } catch (NoSuchFieldException ignored) {
+            }
+        }
+        throw new NoSuchFieldException(type.getName() + "." + fieldName);
+    }
+
+    private static int dp(Context context, int value) {
+        return Math.round(value * context.getResources().getDisplayMetrics().density);
+    }
+}
