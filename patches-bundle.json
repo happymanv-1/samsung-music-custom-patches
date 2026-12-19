@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-19T21:46:32",
-  "description": "## [1.0.0-dev.2](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.1...v1.0.0-dev.2) (2026-12-19)\n\n### 🐛 Bug Fixes\n\n* **ci:** limit release workflow and serialize per branch ([9e9b569](https://github.com/happymanv-1/samsung-music-custom-patches/commit/9e9b56912027a3a7a79effa1c6fb43ba7ee35bd9))",
-  "download_url": "https://github.com/happymanv-1/samsung-music-custom-patches/releases/download/v1.0.0-dev.2/patches-1.0.0-dev.2.mpp",
+  "created_at": "2026-12-19T21:52:53",
+  "description": "## [1.0.0-dev.3](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.2...v1.0.0-dev.3) (2026-12-19)\n\n### 🐛 Bug Fixes\n\n* **patch:** match exact Samsung Music DEX strings ([266af56](https://github.com/happymanv-1/samsung-music-custom-patches/commit/266af5685b4d01172e8e1b362a3a6bf5185a66e7))",
+  "download_url": "https://github.com/happymanv-1/samsung-music-custom-patches/releases/download/v1.0.0-dev.3/patches-1.0.0-dev.3.mpp",
   "signature_download_url": "",
-  "version": "1.0.0-dev.2"
+  "version": "1.0.0-dev.3"
 }
