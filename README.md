@@ -13,13 +13,26 @@ An independent [Morphe Patches](https://github.com/MorpheApp) project for Samsun
 - **Liquid Glass UI:** modernize the mini-player, Now Playing screen, library tabs, lists, and dialogs with translucent surfaces.
 - **Inline synchronized lyrics:** show the current lyric line inside Now Playing and keep it synchronized with playback, without navigating to Samsung Music's separate lyrics page.
 
-## Reverse-engineering status
+## Implementation progress
 
-The supplied APK has been locally verified. Its SHA-256 is recorded in [the reverse-engineering notes](docs/REVERSE_ENGINEERING.md).
+The supplied APK has been locally verified. Its SHA-256 and the reverse-engineering findings are recorded in [the reverse-engineering notes](docs/REVERSE_ENGINEERING.md).
 
-The DEX inspection identified the Mini Player and Full Player lifecycle controllers, plus Samsung Music's existing synchronized-lyrics pipeline. An **experimental, opt-in Inline synchronized lyrics patch** and extension source have now been added on `dev`; they are not yet compiled, Patcher-validated, or tested on-device.
+### Inline synchronized lyrics
+- The opt-in patch matches Samsung Music `16.2.46.0` and has been applied on a Galaxy SM-A266B running Android 17.
+- A device-side `VerifyError` caused by reusing a lifecycle parameter register was identified and fixed in the Full Player hooks.
+- The app now opens and a lyric line has been observed on the Now Playing screen.
+- The current overlay position and glass styling are still being refined. Playback timing, track changes, scene re-entry, and broader stability need more device testing.
 
-See [docs/REVERSE_ENGINEERING.md](docs/REVERSE_ENGINEERING.md) for verified class descriptors, callback signatures, and the next implementation steps.
+### Liquid Glass UI
+Not implemented yet. The Mini Player setup fingerprint is recorded, but there is no finished Mini Player glass patch. The Now Playing surface, library tabs, lists, and dialogs also remain on the roadmap.
+
+### Next stages
+1. Finish the inline-lyrics layout and confirm its behavior across track changes and repeated screen opens.
+2. Implement the Mini Player glass treatment.
+3. Apply the glass visual system to Now Playing.
+4. Extend it to Library tabs, lists, menus, and dialogs.
+
+See [docs/REVERSE_ENGINEERING.md](docs/REVERSE_ENGINEERING.md) for verified class descriptors, callback signatures, implementation notes, and known limitations.
 
 ## Development
 
