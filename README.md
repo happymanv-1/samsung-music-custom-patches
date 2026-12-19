@@ -24,12 +24,14 @@ The supplied APK has been locally verified. Its SHA-256 and the reverse-engineer
 - The current overlay position and glass styling are still being refined. Playback timing, track changes, scene re-entry, and broader stability need more device testing.
 
 ### Liquid Glass UI
-Not implemented yet. The Mini Player setup fingerprint is recorded, but there is no finished Mini Player glass patch. The Now Playing surface, library tabs, lists, and dialogs also remain on the roadmap.
+- **Mini Player:** an opt-in experimental source patch now styles the controller's actual inflated Mini Player view with a translucent, artwork-tinted glass surface. It has not yet been device-tested.
+- **Now Playing:** the inline-lyrics card uses the same translucent glass treatment and is being tuned to the current track's artwork/background colour.
+- **Library tabs, lists, and dialogs:** not implemented yet.
 
 ### Next stages
-1. Finish the inline-lyrics layout and confirm its behavior across track changes and repeated screen opens.
-2. Implement the Mini Player glass treatment.
-3. Apply the glass visual system to Now Playing.
+1. Verify the artwork-tinted lyric card on-device across multiple tracks.
+2. Test the experimental Mini Player glass patch independently, including tap targets and playback controls.
+3. Apply the glass visual system to the rest of Now Playing.
 4. Extend it to Library tabs, lists, menus, and dialogs.
 
 See [docs/REVERSE_ENGINEERING.md](docs/REVERSE_ENGINEERING.md) for verified class descriptors, callback signatures, implementation notes, and known limitations.
