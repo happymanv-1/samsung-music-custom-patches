@@ -3,7 +3,6 @@ package app.template.patches.samsungmusic
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.patch
 import app.template.patches.shared.Constants.SAMSUNG_MUSIC
-import com.android.tools.smali.dexlib2.Opcode
 
 private const val EXTENSION_CLASS = "Lapp/template/extension/InlineLyricsExtension;"
 
@@ -17,52 +16,30 @@ val inlineSyncedLyricsPatch = patch(
     extendWith("extensions/extension.mpe")
 
     execute {
-        // Attach the overlay only after Samsung Music has attached the Full Player scene.
-        val fullPlayerCreate = FullPlayerCreateUiFingerprint.method
-        val fullPlayerCreateInstructions = fullPlayerCreate.implementation!!.instructions
-        val fullPlayerCreateReturn = fullPlayerCreateInstructions.indexOfLast {
-            it.opcode == Opcode.RETURN_VOID
-        }
-        check(fullPlayerCreateReturn >= 0) {
-            "Samsung Music Full Player setup method has no RETURN_VOID instruction."
-        }
-        fullPlayerCreate.addInstructions(
-            fullPlayerCreateReturn,
-            "invoke-static { p1 }, $EXTENSION_CLASS->attach(Landroid/view/ViewGroup;)V"
+        // Preserve the original ViewGroup parameter before Samsung Music reuses p1
+        // as a temporary register. The extension posts attach until the scene setup
+        // method has returned, so the overlay is added above the completed UI.
+        FullPlayerCreateUiFingerprint.method.addInstructions(
+            0,
+            "invoke-static { p1 }, $EXTENSION_CLASS->attachAfter(Landroid/view/ViewGroup;)V"
         )
 
-        // Clear only when the metadata track id changes; metadata callbacks may repeat.
+        // Capture the incoming metadata object before the app reuses its parameter register.
         FullPlayerMetadataChangedFingerprint.method.addInstructions(
             0,
             "invoke-static { p1 }, $EXTENSION_CLASS->onMetadata(Ljava/lang/Object;)V"
         )
 
-        // The callback receives the app's own lyric model as its second parameter.
-        // Store it after Samsung Music has finished configuring its LyricsView.
-        val lyricsLoaded = SyncedLyricsLoadedFingerprint.method
-        val lyricsLoadedInstructions = lyricsLoaded.implementation!!.instructions
-        val lyricsLoadedReturn = lyricsLoadedInstructions.indexOfLast {
-            it.opcode == Opcode.RETURN_VOID
-        }
-        check(lyricsLoadedReturn >= 0) {
-            "Samsung Music lyrics-loaded callback has no RETURN_VOID instruction."
-        }
-        lyricsLoaded.addInstructions(
-            lyricsLoadedReturn,
+        // Capture the lyric model at method entry; p3 may be reused later in the callback.
+        SyncedLyricsLoadedFingerprint.method.addInstructions(
+            0,
             "invoke-static { p3 }, $EXTENSION_CLASS->setLyrics(Ljava/lang/Object;)V"
         )
 
-        // Stop the ticker and remove the overlay when the Full Player scene detaches.
-        val fullPlayerDetach = FullPlayerDetachFingerprint.method
-        val fullPlayerDetachInstructions = fullPlayerDetach.implementation!!.instructions
-        val fullPlayerDetachReturn = fullPlayerDetachInstructions.indexOfLast {
-            it.opcode == Opcode.RETURN_VOID
-        }
-        check(fullPlayerDetachReturn >= 0) {
-            "Samsung Music Full Player teardown method has no RETURN_VOID instruction."
-        }
-        fullPlayerDetach.addInstructions(
-            fullPlayerDetachReturn,
+        // The original ViewGroup is only guaranteed to remain in p1 at method entry.
+        // Samsung Music overwrites this register during teardown (with a Boolean).
+        FullPlayerDetachFingerprint.method.addInstructions(
+            0,
             "invoke-static { p1 }, $EXTENSION_CLASS->detach(Landroid/view/ViewGroup;)V"
         )
     }
