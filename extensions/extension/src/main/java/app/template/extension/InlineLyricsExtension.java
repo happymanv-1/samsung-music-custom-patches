@@ -215,7 +215,7 @@ public final class InlineLyricsExtension {
         textView.setFocusable(false);
         textView.setVisibility(View.GONE);
         textView.setShadowLayer(
-            dp(context, 1.5f),
+            dp(context, 2),
             0.0f,
             dp(context, 1),
             Color.argb(150, 0, 0, 0)
