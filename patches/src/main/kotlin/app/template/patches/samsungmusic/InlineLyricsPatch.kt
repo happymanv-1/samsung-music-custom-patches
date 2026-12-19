@@ -31,10 +31,10 @@ val inlineSyncedLyricsPatch = patch(
             "invoke-static { p1 }, $EXTENSION_CLASS->attach(Landroid/view/ViewGroup;)V"
         )
 
-        // Clear the previous track's model before the new metadata is processed.
+        // Clear only when the metadata track id changes; metadata callbacks may repeat.
         FullPlayerMetadataChangedFingerprint.method.addInstructions(
             0,
-            "invoke-static { }, $EXTENSION_CLASS->clearLyrics()V"
+            "invoke-static { p1 }, $EXTENSION_CLASS->onMetadata(Ljava/lang/Object;)V"
         )
 
         // The callback receives the app's own lyric model as its second parameter.
