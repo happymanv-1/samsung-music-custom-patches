@@ -1,3 +1,9 @@
+## [1.0.0-dev.3](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.2...v1.0.0-dev.3) (2026-12-19)
+
+### 🐛 Bug Fixes
+
+* **patch:** match exact Samsung Music DEX strings ([266af56](https://github.com/happymanv-1/samsung-music-custom-patches/commit/266af5685b4d01172e8e1b362a3a6bf5185a66e7))
+
 ## [1.0.0-dev.2](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.1...v1.0.0-dev.2) (2026-12-19)
 
 ### 🐛 Bug Fixes
