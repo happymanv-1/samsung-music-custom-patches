@@ -145,6 +145,7 @@ public final class InlineLyricsExtension {
         try {
             long nextTrackId = ((Number) invoke(metadata, "a", new Class<?>[]{})).longValue();
             if (nextTrackId != currentTrackId) {
+                Log.i(TAG, "metadata track changed; clearing previous lyric model");
                 currentTrackId = nextTrackId;
                 clearLyrics();
             }
