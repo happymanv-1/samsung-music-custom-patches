@@ -30,6 +30,7 @@ public final class InlineLyricsExtension {
     private static final WeakHashMap<ViewGroup, FrameLayout> OVERLAYS = new WeakHashMap<>();
 
     private static volatile Object lyricsModel;
+    private static volatile long currentTrackId = Long.MIN_VALUE;
     private static ViewGroup activeRoot;
     private static TextView activeText;
     private static boolean tickerScheduled;
@@ -104,12 +105,31 @@ public final class InlineLyricsExtension {
         }
     }
 
+    /**
+     * Called for every Full Player metadata event. Samsung Music can repeat the
+     * same metadata event, so clear the active model only when its media id changes.
+     */
+    public static void onMetadata(Object metadata) {
+        if (metadata == null) {
+            return;
+        }
+        try {
+            long nextTrackId = ((Number) invoke(metadata, "a", new Class<?>[]{})).longValue();
+            if (nextTrackId != currentTrackId) {
+                currentTrackId = nextTrackId;
+                clearLyrics();
+            }
+        } catch (Exception ignored) {
+            // Metadata inspection is best-effort; do not affect playback.
+        }
+    }
+
     /** Called after Samsung Music finishes loading a lyric model. */
     public static void setLyrics(Object model) {
         lyricsModel = model;
     }
 
-    /** Called when the Full Player reports a new track. */
+    /** Clears the active model when a new track starts. */
     public static void clearLyrics() {
         lyricsModel = null;
         TextView textView = activeText;
@@ -213,8 +233,8 @@ public final class InlineLyricsExtension {
                 return;
             }
 
-            Object value = invoke(line, "getText", new Class<?>[]{});
-            String lyric = value == null ? "" : value.toString().trim();
+            // Samsung Music's own Lyrics V3 updater reads line text via toString().
+            String lyric = line.toString().trim();
             if (lyric.isEmpty()) {
                 hideText(textView);
                 return;
