@@ -1,0 +1,18 @@
+## 1.0.0-dev.1 (2026-12-19)
+
+### ✨ New Features
+
+* add experimental inline synchronized lyrics patch ([439a6e9](https://github.com/happymanv-1/samsung-music-custom-patches/commit/439a6e9cae9f07cd40eab57d0e7a51c5befc0916))
+* add full-player detach and metadata fingerprints ([866d971](https://github.com/happymanv-1/samsung-music-custom-patches/commit/866d97137b742c5726f8db35979cebc66e49dbf9))
+* add Samsung Music inline lyrics extension ([3af9155](https://github.com/happymanv-1/samsung-music-custom-patches/commit/3af915536bfbd98dc47c58b3bce4f114587641a8))
+* add verified Samsung Music target fingerprints ([4f223b1](https://github.com/happymanv-1/samsung-music-custom-patches/commit/4f223b187f64cb1aa51b1c7dca4a29405bcd8195))
+* define Samsung Music compatibility target ([a3a5191](https://github.com/happymanv-1/samsung-music-custom-patches/commit/a3a51915d36d3af1261a2cedb7f1a4ab6cbabf8f))
+
+### 🐛 Bug Fixes
+
+* avoid clearing inline lyrics on duplicate metadata ([8e2f295](https://github.com/happymanv-1/samsung-music-custom-patches/commit/8e2f29515ee8fcebdd1fd550f574bbae54e52cde))
+* fail safely if inline lyrics overlay cannot attach ([ebae04c](https://github.com/happymanv-1/samsung-music-custom-patches/commit/ebae04c168432b8cb0998c7a7af57e0b09a44e02))
+* resolve lyric model methods declared by interfaces ([50965e9](https://github.com/happymanv-1/samsung-music-custom-patches/commit/50965e925ee7de15fd3800f6dafb4ce9cad8af6a))
+* use 24-bit RGB color for Morphe compatibility ([4c19eaf](https://github.com/happymanv-1/samsung-music-custom-patches/commit/4c19eaffd1f106afbbdb114552cd84d3e9ad7b45))
+* use Int for Samsung Music app icon color ([8cd51e3](https://github.com/happymanv-1/samsung-music-custom-patches/commit/8cd51e3d47bb77cfbc2706f2609323d0918f136a))
+* use Samsung lyric line text and track identity ([e3335a2](https://github.com/happymanv-1/samsung-music-custom-patches/commit/e3335a2605d0a3dae4c5154146450ce3bb7dc881))
