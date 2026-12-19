@@ -22,7 +22,7 @@ object FullPlayerCreateUiFingerprint : Fingerprint(
     ),
     strings = listOf(
         "onViewCreated",
-        "createUi[Full]",
+        " ms\tcreateUi[Full] |\t",
         "key_view_type"
     )
 )
@@ -61,7 +61,7 @@ object MiniPlayerCreateUiFingerprint : Fingerprint(
         "Lcom/samsung/context/sdk/samsunganalytics/internal/c;"
     ),
     strings = listOf(
-        "createUi[Mini]",
+        " ms\tcreateUi[Mini] |\t",
         "MiniPlayer",
         "attachScene"
     )
@@ -78,8 +78,8 @@ object SyncedLyricsLoadedFingerprint : Fingerprint(
         "Ljava/lang/Object;"
     ),
     strings = listOf(
-        "onLyricLoadFinished -",
-        "handleLyrics -"
+        "onLyricLoadFinished - ",
+        "handleLyrics - "
     )
 )
 
