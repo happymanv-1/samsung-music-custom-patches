@@ -64,8 +64,18 @@ public final class InlineLyricsExtension {
             removeOverlay(activeRoot);
         }
 
+        TextView nextText;
+        try {
+            nextText = findOrCreateTextView(root);
+        } catch (RuntimeException ignored) {
+            // An unsupported container should disable the visual feature, not crash playback.
+            activeRoot = null;
+            activeText = null;
+            return;
+        }
+
         activeRoot = root;
-        activeText = findOrCreateTextView(root);
+        activeText = nextText;
 
         if (!tickerScheduled) {
             tickerScheduled = true;
@@ -172,7 +182,11 @@ public final class InlineLyricsExtension {
     private static void removeOverlay(ViewGroup root) {
         FrameLayout overlay = OVERLAYS.remove(root);
         if (overlay != null && overlay.getParent() == root) {
-            root.removeView(overlay);
+            try {
+                root.removeView(overlay);
+            } catch (RuntimeException ignored) {
+                // Detachment is best-effort; the player must remain unaffected.
+            }
         }
     }
 
