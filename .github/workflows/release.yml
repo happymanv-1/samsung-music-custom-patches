@@ -3,6 +3,15 @@ name: Release
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
+      - dev
+
+# Do not run semantic-release concurrently on the same branch.
+# A new release run waits for the active run instead of racing it.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   release:
