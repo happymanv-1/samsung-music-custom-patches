@@ -1,0 +1,78 @@
+package app.template.patches.samsungmusic
+
+import app.morphe.patcher.Fingerprint
+import app.morphe.patcher.InstructionLocation.MatchAfterImmediately
+import app.morphe.patcher.methodCall
+import app.morphe.patcher.opcode
+import com.android.tools.smali.dexlib2.Opcode
+
+/**
+ * Fingerprints derived from the exact Samsung Music 16.2.46.0 DEX files.
+ *
+ * The app uses short/obfuscated method names. Keep these matches version-gated
+ * and do not assume that they remain valid for another Samsung Music release.
+ */
+object FullPlayerCreateUiFingerprint : Fingerprint(
+    definingClass = "Lcom/samsung/android/app/music/player/fullplayer/k;",
+    name = "d",
+    returnType = "V",
+    parameters = listOf(
+        "Landroid/view/ViewGroup;",
+        "Lcom/samsung/context/sdk/samsunganalytics/internal/c;"
+    ),
+    strings = listOf(
+        "onViewCreated",
+        "createUi[Full]",
+        "key_view_type"
+    )
+)
+
+/** Mini Player scene setup. Included for the later Liquid Glass mini-player patch. */
+object MiniPlayerCreateUiFingerprint : Fingerprint(
+    definingClass = "Lcom/samsung/android/app/music/player/miniplayer/e;",
+    name = "d",
+    returnType = "V",
+    parameters = listOf(
+        "Landroid/view/ViewGroup;",
+        "Lcom/samsung/context/sdk/samsunganalytics/internal/c;"
+    ),
+    strings = listOf(
+        "createUi[Mini]",
+        "MiniPlayer",
+        "attachScene"
+    )
+)
+
+/** Receives Samsung Music's loaded lyric data and configures its synced-lyrics view. */
+object SyncedLyricsLoadedFingerprint : Fingerprint(
+    definingClass = "Lcom/samsung/android/app/music/lyrics/v3/e;",
+    name = "c",
+    returnType = "V",
+    parameters = listOf(
+        "J",
+        "Lcom/samsung/android/app/musiclibrary/core/meta/lyric/data/c;",
+        "Ljava/lang/Object;"
+    ),
+    strings = listOf(
+        "onLyricLoadFinished -",
+        "handleLyrics -"
+    )
+)
+
+/**
+ * Calculates the active synced lyric line from the live player position.
+ * The MOVE_RESULT immediately after data.h.u0(long) holds the active line index.
+ */
+object SyncedLyricPositionFingerprint : Fingerprint(
+    definingClass = "Lcom/samsung/android/app/music/lyrics/v3/g;",
+    name = "c",
+    returnType = "J",
+    parameters = listOf("I"),
+    filters = listOf(
+        methodCall(
+            definingClass = "Lcom/samsung/android/app/musiclibrary/core/meta/lyric/data/h;",
+            name = "u0"
+        ),
+        opcode(Opcode.MOVE_RESULT, MatchAfterImmediately())
+    )
+)
