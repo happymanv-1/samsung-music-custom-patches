@@ -1,30 +1,78 @@
 # Samsung Music 16.2.46.0 — Reverse-engineering notes
 
-## Known target metadata
+## Exact APK verification
 
-| Field | Value | Confidence |
-|---|---|---|
-| Package | `com.sec.android.app.music` | Previously reported; verify from supplied APK |
-| Version name | `16.2.46.0` | User-provided target |
-| Version code | `1624600200` | Previously reported; verify from supplied APK |
+The supplied APK was analyzed locally. The following metadata is confirmed from the APK manifest and DEX headers:
 
-## Required APK verification
+| Field | Verified value |
+|---|---|
+| Package | `com.sec.android.app.music` |
+| Version name | `16.2.46.0` |
+| Version code | `1624600200` |
+| Minimum SDK | `28` |
+| Target SDK | `36` |
+| Compile SDK | `36` |
+| Application class | `com.samsung.android.app.music.MusicApplication` |
+| DEX files | `classes.dex`, `classes2.dex` |
+| APK size | `35,571,001` bytes |
+| SHA-256 | `9d1e35cf0311f6713acd213df0253ac998a00db84404e047de5cb0d734f06235` |
 
-- [ ] Obtain the exact unmodified Samsung Music 16.2.46.0 APK.
-- [ ] Record SHA-256, package, version name/code, min SDK, target SDK, and APK split/ABI details.
-- [ ] Enumerate DEX files and package/class names.
-- [ ] Map the mini-player view hierarchy and its bind/update lifecycle.
-- [ ] Map Now Playing view hierarchy and artwork/background rendering.
-- [ ] Trace existing lyrics loading, parsing, timing model, and current-line updates.
-- [ ] Identify safe method fingerprints and confirm them against bytecode.
-- [ ] Build and test a minimal reversible patch before adding visual changes.
+The APK itself is not stored in this repository. Only metadata and analysis notes are tracked.
 
-## Implementation constraints
+## Confirmed player components
 
-Do not add speculative fingerprints or hooks. A class/method name mentioned in notes or inferred from decompiler output is not sufficient evidence by itself. Each hook needs a stable fingerprint and a documented reason for matching.
+The following class and method descriptors were read from the target DEX files. Some class and method names are obfuscated; treat these as fingerprints for this exact APK target, not stable API names.
 
-Prefer Samsung Music's own synchronized-lyrics data and playback position callbacks when technically possible. A third-party lyrics provider is a separate feature and must not be assumed to exist or to be legally redistributable.
+### Mini Player
 
-## Current state
+- Controller class: `Lcom/samsung/android/app/music/player/miniplayer/e;`
+- View/scene setup method: `d(Landroid/view/ViewGroup;Lcom/samsung/context/sdk/samsunganalytics/internal/c;)V`
+- The method contains the diagnostic strings `createUi[Mini]`, `MiniPlayer`, and `attachScene`.
+- Related methods include `j(ViewGroup)` (scene detachment), `o(): View` (view access), and state helpers.
 
-No Samsung Music runtime fingerprint or hook has been verified in this repository yet.
+### Now Playing / Full Player
+
+- Controller class: `Lcom/samsung/android/app/music/player/fullplayer/k;`
+- View/scene setup method: `d(Landroid/view/ViewGroup;Lcom/samsung/context/sdk/samsunganalytics/internal/c;)V`
+- The method contains `onViewCreated`, `createUi[Full]`, `FullPlayer`, `key_view_type`, and `attachScene`.
+- Playback-state callback: `f(Lcom/samsung/android/app/musiclibrary/core/service/v3/aidl/model/f;)V`; its body references `lyricsController`.
+- Metadata callback: `m(Lcom/samsung/android/app/musiclibrary/core/service/v3/aidl/model/d;)V`; its body also references `lyricsController`.
+- A static accessor `u(Lcom/samsung/android/app/music/player/fullplayer/k;)Lcom/samsung/android/app/music/lyrics/v3/e;` returns the V3 lyrics controller.
+
+These findings identify likely lifecycle and callback locations. They do **not** by themselves prove that a Morphe fingerprint or injected hook has been built or tested.
+
+## Existing synchronized-lyrics pipeline
+
+The APK contains an existing synced-lyrics implementation:
+
+- View class: `Lcom/samsung/android/app/music/lyrics/v3/view/LyricsView;`
+- Data setter: `setLyrics(Lcom/samsung/android/app/musiclibrary/core/meta/lyric/data/c;)V`
+- Sync toggle: `setSyncedLyricEnabled(Z)V`
+- The view exposes its RecyclerView through `getRecyclerView()`.
+- Lyrics controller: `Lcom/samsung/android/app/music/lyrics/v3/e;`
+- Its load-finished callback is `c(J,Lcom/samsung/android/app/musiclibrary/core/meta/lyric/data/c;,Ljava/lang/Object;)V`. The method checks for the `SyncedLyrics` model and forwards lyric data to `LyricsView.setLyrics(...)`.
+- The controller has playback-state/metadata callbacks and a position update method `f(J)V`; its implementation references Choreographer and Handler scheduling.
+- Timing lookup class: `Lcom/samsung/android/app/music/lyrics/v3/g;`, whose `c(I):J` method reads the current player position and queries the lyric model.
+- The line model exposes a timestamp method `j():J`; the synced collection has a time-based lookup `u0(J):I`.
+
+This is the preferred source for inline lyrics. The intended implementation is to reuse the current synced-lyrics model and playback-position updates, rather than request or parse a second lyrics source.
+
+## Resource observations
+
+The resource table contains named resources for the existing player surfaces, including `full_player_background`, `full_player_lyric_text`, and multiple `mini_player_*` entries (album art sizing, button styling, container height, and background stroke radius). Exact resource IDs and their configuration variants still need to be recorded before any resource replacement is implemented.
+
+## Implementation plan
+
+1. Add version-gated Morphe fingerprints for the verified player/lyrics methods and validate those fingerprints with the patcher.
+2. Build the first minimal reversible patch against the Full Player lifecycle.
+3. Reuse the app's synced-lyrics model to display the active line in Now Playing; preserve the existing lyrics page.
+4. Apply the Liquid Glass treatment incrementally to the Mini Player, Now Playing, Library, and dialogs.
+5. Verify the generated patch bundle in CI and test on the exact Samsung Music version before marking any patch compatible.
+
+## Important limits
+
+- No runtime hook is currently declared as tested.
+- The APK has been inspected with a local DEX table/instruction-reference parser; a full JADX source reconstruction and on-device test have not been performed.
+- Do not infer method behavior solely from obfuscated names.
+- Do not add speculative method fingerprints, resource IDs, or extension calls.
+- Keep the APK, extracted proprietary resources, signing keys, and personal data out of Git.
