@@ -255,6 +255,54 @@ public final class InlineLyricsExtension {
         return textView;
     }
 
+    /**
+     * Styles the actual inflated Mini Player view held by the Samsung Music
+     * controller (field k), not the external scene host (field j).
+     */
+    public static void styleMiniPlayer(Object controller) {
+        if (controller == null) {
+            return;
+        }
+        try {
+            Object miniPlayerObject = readField(controller, "k");
+            if (!(miniPlayerObject instanceof View)) {
+                Log.w(TAG, "styleMiniPlayer: controller field k is not a View");
+                return;
+            }
+
+            View miniPlayerView = (View) miniPlayerObject;
+            MAIN.postDelayed(() -> {
+                try {
+                    ImageView artwork = findLargestArtworkView(
+                        miniPlayerView,
+                        new long[] { 0L }
+                    );
+                    int tint = artwork == null
+                        ? FALLBACK_GLASS_COLOR
+                        : sampleViewColor(artwork);
+
+                    GradientDrawable glass = createGlassBackground(
+                        tint,
+                        miniPlayerView.getContext()
+                    );
+                    glass.setCornerRadius(dp(miniPlayerView.getContext(), 18));
+                    miniPlayerView.setBackground(glass);
+                    miniPlayerView.setClipToOutline(true);
+                    miniPlayerView.setElevation(dp(miniPlayerView.getContext(), 4));
+                    miniPlayerView.invalidate();
+
+                    Log.i(TAG, "Mini Player glass applied; source="
+                        + (artwork == null ? "fallback" : artwork.getClass().getName())
+                        + ", tint=#" + Integer.toHexString(tint));
+                } catch (RuntimeException error) {
+                    Log.e(TAG, "styleMiniPlayer: visual styling failed", error);
+                }
+            }, 180L);
+        } catch (Exception error) {
+            Log.e(TAG, "styleMiniPlayer: could not read Mini Player view", error);
+        }
+    }
+
     private static void scheduleGlassTintUpdate(ViewGroup root, long delayMs) {
         if (root == null) {
             return;
