@@ -1,3 +1,10 @@
+## [1.0.0-dev.4](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.3...v1.0.0-dev.4) (2026-12-19)
+
+### 🐛 Bug Fixes
+
+* **extension:** defer overlay attachment until player setup completes ([2df7474](https://github.com/happymanv-1/samsung-music-custom-patches/commit/2df74744e4b20d2e6cdb4d9a9ccd7f05b613b6c1))
+* **patch:** capture lifecycle parameters before register reuse ([50ff5d7](https://github.com/happymanv-1/samsung-music-custom-patches/commit/50ff5d7423d90df4ee9a96e6c007507c9fd51332))
+
 ## [1.0.0-dev.3](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.2...v1.0.0-dev.3) (2026-12-19)
 
 ### 🐛 Bug Fixes
