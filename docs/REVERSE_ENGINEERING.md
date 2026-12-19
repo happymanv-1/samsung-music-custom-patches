@@ -93,3 +93,26 @@ The active-line lookup method was also traced at instruction level:
 This identifies the result of `data/h.u0(J)` as the active line index inside the current update method. The repository now has a first set of Morphe fingerprint declarations under `patches/src/main/kotlin/app/template/patches/samsungmusic/Fingerprints.kt` for the Full Player setup, Mini Player setup, lyrics-loaded callback, and active-line lookup.
 
 These declarations are source groundwork only. They have not yet been executed against Morphe Patcher or checked by CI, and no UI injection is wired to them yet.
+
+## Experimental inline-lyrics source implementation
+
+The `dev` branch now contains an opt-in source implementation:
+
+- Patch: `patches/src/main/kotlin/app/template/patches/samsungmusic/InlineLyricsPatch.kt`
+- Extension: `extensions/extension/src/main/java/app/template/extension/InlineLyricsExtension.java`
+- Patch default: disabled (`default = false`) until validated.
+- The extension adds a non-clickable overlay to the Full Player container and removes it when that scene detaches.
+- It stores the `data/c` lyric model passed to the lyrics-loaded callback. The target callback itself casts this object to Samsung's `SyncedLyrics` before passing it to the native `Lyrics V3` controller.
+- Every 250 ms, the extension reads the current player position through the same repository/source chain used by Samsung Music's own helper, calls `u0(position)` for the active line index, and obtains the line with `t0(index)`.
+- The line is rendered using `toString()`, matching the exact call used by Samsung Music's own Lyrics V3 helper.
+- Metadata events are compared using the media ID returned by `model/d.a():J`; duplicate events for the same track do not clear the current lyric line.
+- Reflection lookup checks class methods, superclasses, and implemented interfaces.
+
+### Known prototype limitations
+
+- The overlay is currently positioned with a provisional bottom margin of 116 dp. It needs visual adjustment against a real Now Playing screenshot and different screen sizes.
+- The update interval is a prototype compromise; Samsung's own Lyrics V3 view uses a frame/handler-based updater.
+- The code has not been compiled with the Morphe/Android toolchain, the fingerprints have not been executed by Morphe Patcher, and the generated `.mpp` bundle has not been tested on-device.
+- No Liquid Glass mini-player or library patch has been implemented yet. Only the Mini Player setup fingerprint is recorded at this stage.
+
+Do not mark this patch as working until the Gradle workflow passes, Morphe matches all fingerprints against the exact APK, and the patched app is tested on a device.
