@@ -137,3 +137,15 @@ The patch now captures lifecycle arguments at method entry, before the app reuse
 - Metadata callback already captured `p1` at method entry.
 
 This change addresses the observed VerifyError. It still requires a fresh build and on-device testing; it does not prove that the separate Universal Morphe Clone App issue has the same cause.
+
+
+## Experimental Mini Player glass patch
+
+A separate opt-in patch, `Mini Player Liquid Glass`, has been added using the verified Mini Player setup fingerprint:
+
+- Controller: `Lcom/samsung/android/app/music/player/miniplayer/e;`
+- Scene setup: `d(ViewGroup, analyticsObject):void`
+- The controller's field `j` is the outer scene `ViewGroup`; field `k` is the inflated Mini Player view returned by the layout-inflation path.
+- The patch passes the controller instance at method entry. The extension reflects field `k` and styles that view rather than applying a background to the outer host.
+- The translucent glass colour is sampled from the largest visible artwork `ImageView` in the Mini Player view; the same treatment is reused for the inline-lyrics card.
+- Patch is opt-in (`default = false`) and has not yet been tested on-device. Verify it does not replace required touch feedback, clipping, or the mini-player's existing rounded shape before marking it stable.
