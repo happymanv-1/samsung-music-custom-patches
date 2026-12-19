@@ -266,16 +266,38 @@ public final class InlineLyricsExtension {
         if (controller == null) {
             return;
         }
+        // The hook runs at the beginning of the controller's setup method.
+        // Wait until Samsung Music has inflated and measured field k before reading it.
+        MAIN.postDelayed(() -> resolveMiniPlayerView(controller, 0), 180L);
+    }
+
+    private static void resolveMiniPlayerView(Object controller, int attempt) {
         try {
             Object miniPlayerObject = readField(controller, "k");
             if (!(miniPlayerObject instanceof View)) {
-                Log.w(TAG, "styleMiniPlayer: controller field k is not a View");
+                if (attempt < 3) {
+                    MAIN.postDelayed(
+                        () -> resolveMiniPlayerView(controller, attempt + 1),
+                        180L
+                    );
+                } else {
+                    Log.w(TAG, "styleMiniPlayer: controller field k is not a View after retries");
+                }
                 return;
             }
 
             View miniPlayerView = (View) miniPlayerObject;
+            if ((miniPlayerView.getWidth() <= 0 || miniPlayerView.getHeight() <= 0)
+                && attempt < 3) {
+                MAIN.postDelayed(
+                    () -> resolveMiniPlayerView(controller, attempt + 1),
+                    180L
+                );
+                return;
+            }
+
             activeMiniPlayerView = new WeakReference<>(miniPlayerView);
-            MAIN.postDelayed(() -> applyMiniPlayerGlass(miniPlayerView), 180L);
+            applyMiniPlayerGlass(miniPlayerView);
         } catch (Exception error) {
             Log.e(TAG, "styleMiniPlayer: could not read Mini Player view", error);
         }
