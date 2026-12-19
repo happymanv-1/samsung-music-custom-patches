@@ -1,3 +1,9 @@
+## [1.0.0-dev.8](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.7...v1.0.0-dev.8) (2026-12-19)
+
+### 🐛 Bug Fixes
+
+* **ui:** wait for Mini Player inflation before styling ([c962f7c](https://github.com/happymanv-1/samsung-music-custom-patches/commit/c962f7c2b736565251fd570ca4c51c2506c9e667))
+
 ## [1.0.0-dev.7](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.6...v1.0.0-dev.7) (2026-12-19)
 
 ### 🐛 Bug Fixes
