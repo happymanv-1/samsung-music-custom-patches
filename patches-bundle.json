@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-19T21:52:53",
-  "description": "## [1.0.0-dev.3](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.2...v1.0.0-dev.3) (2026-12-19)\n\n### 🐛 Bug Fixes\n\n* **patch:** match exact Samsung Music DEX strings ([266af56](https://github.com/happymanv-1/samsung-music-custom-patches/commit/266af5685b4d01172e8e1b362a3a6bf5185a66e7))",
-  "download_url": "https://github.com/happymanv-1/samsung-music-custom-patches/releases/download/v1.0.0-dev.3/patches-1.0.0-dev.3.mpp",
+  "created_at": "2026-12-19T22:13:36",
+  "description": "## [1.0.0-dev.4](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.3...v1.0.0-dev.4) (2026-12-19)\n\n### 🐛 Bug Fixes\n\n* **extension:** defer overlay attachment until player setup completes ([2df7474](https://github.com/happymanv-1/samsung-music-custom-patches/commit/2df74744e4b20d2e6cdb4d9a9ccd7f05b613b6c1))\n* **patch:** capture lifecycle parameters before register reuse ([50ff5d7](https://github.com/happymanv-1/samsung-music-custom-patches/commit/50ff5d7423d90df4ee9a96e6c007507c9fd51332))",
+  "download_url": "https://github.com/happymanv-1/samsung-music-custom-patches/releases/download/v1.0.0-dev.4/patches-1.0.0-dev.4.mpp",
   "signature_download_url": "",
-  "version": "1.0.0-dev.3"
+  "version": "1.0.0-dev.4"
 }
