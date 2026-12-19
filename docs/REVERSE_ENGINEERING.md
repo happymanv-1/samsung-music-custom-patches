@@ -76,3 +76,20 @@ The resource table contains named resources for the existing player surfaces, in
 - Do not infer method behavior solely from obfuscated names.
 - Do not add speculative method fingerprints, resource IDs, or extension calls.
 - Keep the APK, extracted proprietary resources, signing keys, and personal data out of Git.
+
+
+## Additional bytecode tracing
+
+A field-table pass confirms that the Full Player controller owns a field of type `Lcom/samsung/android/app/music/lyrics/v3/e;` (the Lyrics V3 controller). The Lyrics V3 controller in turn owns a `LyricsView` and a synced-lyrics position helper.
+
+The active-line lookup method was also traced at instruction level:
+
+- Owner: `Lcom/samsung/android/app/music/lyrics/v3/g;`
+- Method: `c(I):J`
+- The method reads the active player source's `position():I`.
+- It passes that position to `data/h.u0(J):I`, then retrieves the selected line through `data/c.t0(I)`.
+- The returned line is checked and its timestamp is read through `data/b.j():J`.
+
+This identifies the result of `data/h.u0(J)` as the active line index inside the current update method. The repository now has a first set of Morphe fingerprint declarations under `patches/src/main/kotlin/app/template/patches/samsungmusic/Fingerprints.kt` for the Full Player setup, Mini Player setup, lyrics-loaded callback, and active-line lookup.
+
+These declarations are source groundwork only. They have not yet been executed against Morphe Patcher or checked by CI, and no UI injection is wired to them yet.
