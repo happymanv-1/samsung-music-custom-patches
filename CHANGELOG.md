@@ -1,3 +1,9 @@
+## [1.0.0-dev.2](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.1...v1.0.0-dev.2) (2026-12-19)
+
+### 🐛 Bug Fixes
+
+* **ci:** limit release workflow and serialize per branch ([9e9b569](https://github.com/happymanv-1/samsung-music-custom-patches/commit/9e9b56912027a3a7a79effa1c6fb43ba7ee35bd9))
+
 ## 1.0.0-dev.1 (2026-12-19)
 
 ### ✨ New Features
