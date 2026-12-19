@@ -18,6 +18,7 @@ import android.widget.TextView;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.InvocationTargetException;
+import java.lang.ref.WeakReference;
 import java.util.WeakHashMap;
 
 /**
@@ -44,6 +45,7 @@ public final class InlineLyricsExtension {
     private static String lastRenderFailureSignature;
     private static int lastRenderedLineIndex = Integer.MIN_VALUE;
     private static int activeGlassColor = FALLBACK_GLASS_COLOR;
+    private static WeakReference<View> activeMiniPlayerView = new WeakReference<>(null);
 
     private static final Runnable TICKER = new Runnable() {
         @Override
@@ -158,6 +160,7 @@ public final class InlineLyricsExtension {
                 if (root != null) {
                     scheduleGlassTintUpdate(root, 350L);
                 }
+                scheduleMiniPlayerTintUpdate(350L);
             }
         } catch (Exception ignored) {
             // Metadata inspection is best-effort; do not affect playback.
@@ -271,35 +274,50 @@ public final class InlineLyricsExtension {
             }
 
             View miniPlayerView = (View) miniPlayerObject;
-            MAIN.postDelayed(() -> {
-                try {
-                    ImageView artwork = findLargestArtworkView(
-                        miniPlayerView,
-                        new long[] { 0L }
-                    );
-                    int tint = artwork == null
-                        ? FALLBACK_GLASS_COLOR
-                        : sampleViewColor(artwork);
-
-                    GradientDrawable glass = createGlassBackground(
-                        tint,
-                        miniPlayerView.getContext()
-                    );
-                    glass.setCornerRadius(dp(miniPlayerView.getContext(), 18));
-                    miniPlayerView.setBackground(glass);
-                    miniPlayerView.setClipToOutline(true);
-                    miniPlayerView.setElevation(dp(miniPlayerView.getContext(), 4));
-                    miniPlayerView.invalidate();
-
-                    Log.i(TAG, "Mini Player glass applied; source="
-                        + (artwork == null ? "fallback" : artwork.getClass().getName())
-                        + ", tint=#" + Integer.toHexString(tint));
-                } catch (RuntimeException error) {
-                    Log.e(TAG, "styleMiniPlayer: visual styling failed", error);
-                }
-            }, 180L);
+            activeMiniPlayerView = new WeakReference<>(miniPlayerView);
+            MAIN.postDelayed(() -> applyMiniPlayerGlass(miniPlayerView), 180L);
         } catch (Exception error) {
             Log.e(TAG, "styleMiniPlayer: could not read Mini Player view", error);
+        }
+    }
+
+    private static void scheduleMiniPlayerTintUpdate(long delayMs) {
+        MAIN.postDelayed(() -> {
+            View miniPlayerView = activeMiniPlayerView.get();
+            if (miniPlayerView != null) {
+                applyMiniPlayerGlass(miniPlayerView);
+            }
+        }, delayMs);
+    }
+
+    private static void applyMiniPlayerGlass(View miniPlayerView) {
+        if (miniPlayerView == null) {
+            return;
+        }
+        try {
+            ImageView artwork = findLargestArtworkView(
+                miniPlayerView,
+                new long[] { 0L }
+            );
+            int tint = artwork == null
+                ? FALLBACK_GLASS_COLOR
+                : sampleViewColor(artwork);
+
+            GradientDrawable glass = createGlassBackground(
+                tint,
+                miniPlayerView.getContext()
+            );
+            glass.setCornerRadius(dp(miniPlayerView.getContext(), 18));
+            miniPlayerView.setBackground(glass);
+            miniPlayerView.setClipToOutline(true);
+            miniPlayerView.setElevation(dp(miniPlayerView.getContext(), 4));
+            miniPlayerView.invalidate();
+
+            Log.i(TAG, "Mini Player glass applied; source="
+                + (artwork == null ? "fallback" : artwork.getClass().getName())
+                + ", tint=#" + Integer.toHexString(tint));
+        } catch (RuntimeException error) {
+            Log.e(TAG, "Mini Player glass styling failed", error);
         }
     }
 
@@ -336,8 +354,8 @@ public final class InlineLyricsExtension {
             long area = (long) image.getWidth() * (long) image.getHeight();
             if (image.getVisibility() == View.VISIBLE
                 && image.getDrawable() != null
-                && image.getWidth() >= dp(image.getContext(), 96)
-                && image.getHeight() >= dp(image.getContext(), 96)
+                && image.getWidth() >= dp(image.getContext(), 32)
+                && image.getHeight() >= dp(image.getContext(), 32)
                 && area > largestArea[0]) {
                 largestArea[0] = area;
                 best = image;
