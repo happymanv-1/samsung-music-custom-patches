@@ -17,7 +17,7 @@ An independent [Morphe Patches](https://github.com/MorpheApp) project for Samsun
 
 The supplied APK has been locally verified. Its SHA-256 is recorded in [the reverse-engineering notes](docs/REVERSE_ENGINEERING.md).
 
-The DEX inspection identified the Mini Player and Full Player lifecycle controllers, plus Samsung Music's existing synchronized-lyrics pipeline. This is static analysis only: Morphe fingerprints, injected hooks, generated bundles, and on-device behavior are **not yet validated**.
+The DEX inspection identified the Mini Player and Full Player lifecycle controllers, plus Samsung Music's existing synchronized-lyrics pipeline. An **experimental, opt-in Inline synchronized lyrics patch** and extension source have now been added on `dev`; they are not yet compiled, Patcher-validated, or tested on-device.
 
 See [docs/REVERSE_ENGINEERING.md](docs/REVERSE_ENGINEERING.md) for verified class descriptors, callback signatures, and the next implementation steps.
 
