@@ -50,6 +50,18 @@ public final class InlineLyricsExtension {
     private InlineLyricsExtension() {
     }
 
+    /**
+     * Called at the beginning of Samsung Music's Full Player setup method.
+     * Posting defers overlay creation until that method has finished adding its own views,
+     * while preserving the original ViewGroup before Samsung Music reuses the parameter register.
+     */
+    public static void attachAfter(ViewGroup root) {
+        if (root == null) {
+            return;
+        }
+        root.post(() -> attach(root));
+    }
+
     /** Called after the Full Player scene has been attached. */
     public static void attach(ViewGroup root) {
         if (root == null) {
