@@ -1,3 +1,9 @@
+## [1.0.0-dev.6](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.5...v1.0.0-dev.6) (2026-12-19)
+
+### ✨ New Features
+
+* **ui:** tint lyric glass from current track artwork ([bba7900](https://github.com/happymanv-1/samsung-music-custom-patches/commit/bba7900af5bd297b5c0ceab37e981775f0f29ccf))
+
 ## [1.0.0-dev.5](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.4...v1.0.0-dev.5) (2026-12-19)
 
 ### ✨ New Features
