@@ -1,3 +1,14 @@
+## [1.0.0-dev.5](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.4...v1.0.0-dev.5) (2026-12-19)
+
+### ✨ New Features
+
+* **ui:** restyle inline lyrics as glass and move above controls ([7b6440c](https://github.com/happymanv-1/samsung-music-custom-patches/commit/7b6440c723d7909e6bfcdcf59794999275e2fedf))
+
+### 🐛 Bug Fixes
+
+* **extension:** add runtime diagnostics for inline lyrics state ([fd17d8f](https://github.com/happymanv-1/samsung-music-custom-patches/commit/fd17d8f656c609bc8d73939fc06e17e070513309))
+* **extension:** use integer dp value for text shadow ([87641b4](https://github.com/happymanv-1/samsung-music-custom-patches/commit/87641b4f3031bdc1af8c0820e9919574d5a55ac2))
+
 ## [1.0.0-dev.4](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.3...v1.0.0-dev.4) (2026-12-19)
 
 ### 🐛 Bug Fixes
