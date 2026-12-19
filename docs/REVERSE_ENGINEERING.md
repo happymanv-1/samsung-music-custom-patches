@@ -116,3 +116,21 @@ The `dev` branch now contains an opt-in source implementation:
 - No Liquid Glass mini-player or library patch has been implemented yet. Only the Mini Player setup fingerprint is recorded at this stage.
 
 Do not mark this patch as working until the Gradle workflow passes, Morphe matches all fingerprints against the exact APK, and the patched app is tested on a device.
+
+
+## Crash fix — lifecycle register reuse
+
+A device-side VerifyError on Android 17 identified a concrete issue in the first inline-lyrics hook layout:
+
+- In Full Player teardown method `k.j(ViewGroup)`, the incoming `p1` parameter aliases register `v6`.
+- Samsung Music reuses `v6` for a Boolean result early in the original method.
+- Injecting `detach(p1)` immediately before the final `return-void` therefore passed a Boolean where the extension requires a `ViewGroup`, causing class verification to fail at app startup.
+
+The patch now captures lifecycle arguments at method entry, before the app reuses parameter registers:
+
+- Full Player setup calls `attachAfter(p1)`; the extension posts overlay creation so it runs after the original setup method finishes adding its views.
+- Full Player teardown calls `detach(p1)` at method entry, while `p1` still contains the original container.
+- Lyrics-loaded callback stores `p3` at method entry, before that parameter register can be reused by the callback body.
+- Metadata callback already captured `p1` at method entry.
+
+This change addresses the observed VerifyError. It still requires a fresh build and on-device testing; it does not prove that the separate Universal Morphe Clone App issue has the same cause.
