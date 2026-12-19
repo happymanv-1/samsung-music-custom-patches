@@ -205,30 +205,47 @@ public final class InlineLyricsExtension {
 
         TextView textView = new TextView(context);
         textView.setTextColor(Color.WHITE);
-        textView.setTextSize(14.0f);
+        textView.setTextSize(15.0f);
         textView.setGravity(Gravity.CENTER);
         textView.setMaxLines(2);
         textView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        textView.setPadding(dp(context, 18), dp(context, 10), dp(context, 18), dp(context, 10));
+        textView.setLineSpacing(dp(context, 2), 1.0f);
+        textView.setPadding(dp(context, 18), dp(context, 11), dp(context, 18), dp(context, 11));
         textView.setClickable(false);
         textView.setFocusable(false);
         textView.setVisibility(View.GONE);
+        textView.setShadowLayer(
+            dp(context, 1.5f),
+            0.0f,
+            dp(context, 1),
+            Color.argb(150, 0, 0, 0)
+        );
 
-        GradientDrawable background = new GradientDrawable();
-        background.setColor(Color.argb(196, 24, 29, 39));
-        background.setCornerRadius(dp(context, 18));
-        background.setStroke(dp(context, 1), Color.argb(78, 255, 255, 255));
+        // A light, warm translucent gradient creates a glass-like surface while
+        // allowing Samsung Music's live background colours to remain visible.
+        GradientDrawable background = new GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            new int[] {
+                Color.argb(62, 255, 255, 255),
+                Color.argb(28, 255, 255, 255),
+                Color.argb(44, 224, 205, 184)
+            }
+        );
+        background.setCornerRadius(dp(context, 22));
+        background.setStroke(dp(context, 1), Color.argb(92, 255, 255, 255));
         textView.setBackground(background);
-        textView.setElevation(dp(context, 7));
+        textView.setElevation(dp(context, 8));
 
         FrameLayout.LayoutParams textParams = new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL
         );
-        textParams.leftMargin = dp(context, 20);
-        textParams.rightMargin = dp(context, 20);
-        textParams.bottomMargin = dp(context, 116);
+        textParams.leftMargin = dp(context, 28);
+        textParams.rightMargin = dp(context, 28);
+        // Keep lyrics in the open space between track metadata and playback controls,
+        // never over the seek bar. The value is in dp and scales with screen density.
+        textParams.bottomMargin = dp(context, 235);
         overlay.addView(textView, textParams);
 
         return textView;
