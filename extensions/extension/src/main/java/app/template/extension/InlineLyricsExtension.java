@@ -5,6 +5,7 @@ import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -13,6 +14,7 @@ import android.widget.TextView;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.InvocationTargetException;
 import java.util.WeakHashMap;
 
 /**
@@ -25,6 +27,7 @@ import java.util.WeakHashMap;
  */
 @SuppressWarnings({"unused", "WeakerAccess"})
 public final class InlineLyricsExtension {
+    private static final String TAG = "InlineLyricsExtension";
     private static final long UPDATE_INTERVAL_MS = 250L;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final WeakHashMap<ViewGroup, FrameLayout> OVERLAYS = new WeakHashMap<>();
@@ -34,6 +37,8 @@ public final class InlineLyricsExtension {
     private static ViewGroup activeRoot;
     private static TextView activeText;
     private static boolean tickerScheduled;
+    private static String lastRenderFailureSignature;
+    private static int lastRenderedLineIndex = Integer.MIN_VALUE;
 
     private static final Runnable TICKER = new Runnable() {
         @Override
@@ -59,7 +64,15 @@ public final class InlineLyricsExtension {
         if (root == null) {
             return;
         }
-        root.post(() -> attach(root));
+        Log.i(TAG, "attachAfter: root=" + root.getClass().getName()
+            + ", attached=" + root.isAttachedToWindow());
+        boolean posted = root.post(() -> {
+            Log.i(TAG, "attachAfter callback executed");
+            attach(root);
+        });
+        if (!posted) {
+            Log.w(TAG, "attachAfter: View.post returned false");
+        }
     }
 
     /** Called after the Full Player scene has been attached. */
@@ -82,6 +95,7 @@ public final class InlineLyricsExtension {
             nextText = findOrCreateTextView(root);
         } catch (RuntimeException ignored) {
             // An unsupported container should disable the visual feature, not crash playback.
+            Log.e(TAG, "attach: could not create overlay", ignored);
             activeRoot = null;
             activeText = null;
             return;
@@ -89,6 +103,8 @@ public final class InlineLyricsExtension {
 
         activeRoot = root;
         activeText = nextText;
+        Log.i(TAG, "attach: overlay ready; root=" + root.getClass().getName()
+            + ", children=" + root.getChildCount());
 
         if (!tickerScheduled) {
             tickerScheduled = true;
@@ -108,6 +124,7 @@ public final class InlineLyricsExtension {
             return;
         }
 
+        Log.i(TAG, "detach called; root=" + root.getClass().getName());
         removeOverlay(root);
         if (activeRoot == root) {
             activeRoot = null;
@@ -139,6 +156,11 @@ public final class InlineLyricsExtension {
     /** Called after Samsung Music finishes loading a lyric model. */
     public static void setLyrics(Object model) {
         lyricsModel = model;
+        lastRenderedLineIndex = Integer.MIN_VALUE;
+        lastRenderFailureSignature = null;
+        Log.i(TAG, model == null
+            ? "setLyrics called with null model"
+            : "setLyrics received model type=" + model.getClass().getName());
     }
 
     /** Clears the active model when a new track starts. */
@@ -254,11 +276,27 @@ public final class InlineLyricsExtension {
 
             if (!lyric.contentEquals(textView.getText())) {
                 textView.setText(lyric);
+                if (lineIndex != lastRenderedLineIndex) {
+                    Log.i(TAG, "Rendered synced lyric line; index=" + lineIndex
+                        + ", chars=" + lyric.length());
+                    lastRenderedLineIndex = lineIndex;
+                }
             }
+            lastRenderFailureSignature = null;
             if (textView.getVisibility() != View.VISIBLE) {
                 textView.setVisibility(View.VISIBLE);
             }
-        } catch (Exception ignored) {
+        } catch (Exception error) {
+            Throwable cause = error instanceof InvocationTargetException
+                && ((InvocationTargetException) error).getCause() != null
+                ? ((InvocationTargetException) error).getCause()
+                : error;
+            String signature = cause.getClass().getName() + ":" + cause.getMessage();
+            if (!signature.equals(lastRenderFailureSignature)) {
+                lastRenderFailureSignature = signature;
+                Log.e(TAG, "renderCurrentLine failed; model="
+                    + model.getClass().getName() + ", error=" + signature, cause);
+            }
             hideText(textView);
         }
     }
