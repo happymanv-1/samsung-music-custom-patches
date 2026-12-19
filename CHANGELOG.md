@@ -1,3 +1,9 @@
+## [1.0.0-dev.7](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.6...v1.0.0-dev.7) (2026-12-19)
+
+### 🐛 Bug Fixes
+
+* **ui:** refresh Mini Player tint on track changes and support small artwork ([ba9683e](https://github.com/happymanv-1/samsung-music-custom-patches/commit/ba9683e74deae3b1585e8ce561534ddf04acd898))
+
 ## [1.0.0-dev.6](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.5...v1.0.0-dev.6) (2026-12-19)
 
 ### ✨ New Features
