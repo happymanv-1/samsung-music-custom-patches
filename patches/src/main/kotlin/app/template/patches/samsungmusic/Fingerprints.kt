@@ -27,6 +27,30 @@ object FullPlayerCreateUiFingerprint : Fingerprint(
     )
 )
 
+/** Full Player scene teardown. Used to remove the temporary overlay and stop polling. */
+object FullPlayerDetachFingerprint : Fingerprint(
+    definingClass = "Lcom/samsung/android/app/music/player/fullplayer/k;",
+    name = "j",
+    returnType = "V",
+    parameters = listOf("Landroid/view/ViewGroup;"),
+    strings = listOf(
+        "detachScene",
+        "deactivateFullPlayer"
+    )
+)
+
+/** Full Player metadata callback. Clears the previous track's lyric model. */
+object FullPlayerMetadataChangedFingerprint : Fingerprint(
+    definingClass = "Lcom/samsung/android/app/music/player/fullplayer/k;",
+    name = "m",
+    returnType = "V",
+    parameters = listOf("Lcom/samsung/android/app/musiclibrary/core/service/v3/aidl/model/d;"),
+    strings = listOf(
+        "onMetaChanged :",
+        "lyricsController"
+    )
+)
+
 /** Mini Player scene setup. Included for the later Liquid Glass mini-player patch. */
 object MiniPlayerCreateUiFingerprint : Fingerprint(
     definingClass = "Lcom/samsung/android/app/music/player/miniplayer/e;",
