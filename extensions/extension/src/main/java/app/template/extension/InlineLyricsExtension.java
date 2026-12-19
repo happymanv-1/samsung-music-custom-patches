@@ -287,8 +287,30 @@ public final class InlineLyricsExtension {
                 return method;
             } catch (NoSuchMethodException ignored) {
             }
+
+            for (Class<?> implementedInterface : current.getInterfaces()) {
+                Method method = findInterfaceMethod(implementedInterface, name, parameterTypes);
+                if (method != null) {
+                    method.setAccessible(true);
+                    return method;
+                }
+            }
         }
         throw new NoSuchMethodException(type.getName() + "." + name);
+    }
+
+    private static Method findInterfaceMethod(Class<?> type, String name, Class<?>[] parameterTypes) {
+        try {
+            return type.getDeclaredMethod(name, parameterTypes);
+        } catch (NoSuchMethodException ignored) {
+            for (Class<?> parent : type.getInterfaces()) {
+                Method method = findInterfaceMethod(parent, name, parameterTypes);
+                if (method != null) {
+                    return method;
+                }
+            }
+            return null;
+        }
     }
 
     private static Object readStaticField(String className, String fieldName) throws Exception {
