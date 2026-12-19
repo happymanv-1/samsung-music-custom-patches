@@ -1,6 +1,8 @@
 package app.template.extension;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
@@ -10,6 +12,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 import java.lang.reflect.Field;
@@ -29,6 +32,7 @@ import java.util.WeakHashMap;
 public final class InlineLyricsExtension {
     private static final String TAG = "InlineLyricsExtension";
     private static final long UPDATE_INTERVAL_MS = 250L;
+    private static final int FALLBACK_GLASS_COLOR = Color.rgb(78, 55, 52);
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final WeakHashMap<ViewGroup, FrameLayout> OVERLAYS = new WeakHashMap<>();
 
@@ -39,6 +43,7 @@ public final class InlineLyricsExtension {
     private static boolean tickerScheduled;
     private static String lastRenderFailureSignature;
     private static int lastRenderedLineIndex = Integer.MIN_VALUE;
+    private static int activeGlassColor = FALLBACK_GLASS_COLOR;
 
     private static final Runnable TICKER = new Runnable() {
         @Override
@@ -105,6 +110,7 @@ public final class InlineLyricsExtension {
         activeText = nextText;
         Log.i(TAG, "attach: overlay ready; root=" + root.getClass().getName()
             + ", children=" + root.getChildCount());
+        scheduleGlassTintUpdate(root, 180L);
 
         if (!tickerScheduled) {
             tickerScheduled = true;
@@ -148,6 +154,10 @@ public final class InlineLyricsExtension {
                 Log.i(TAG, "metadata track changed; clearing previous lyric model");
                 currentTrackId = nextTrackId;
                 clearLyrics();
+                ViewGroup root = activeRoot;
+                if (root != null) {
+                    scheduleGlassTintUpdate(root, 350L);
+                }
             }
         } catch (Exception ignored) {
             // Metadata inspection is best-effort; do not affect playback.
@@ -162,6 +172,10 @@ public final class InlineLyricsExtension {
         Log.i(TAG, model == null
             ? "setLyrics called with null model"
             : "setLyrics received model type=" + model.getClass().getName());
+        ViewGroup root = activeRoot;
+        if (root != null) {
+            scheduleGlassTintUpdate(root, 120L);
+        }
     }
 
     /** Clears the active model when a new track starts. */
@@ -221,19 +235,9 @@ public final class InlineLyricsExtension {
             Color.argb(150, 0, 0, 0)
         );
 
-        // A light, warm translucent gradient creates a glass-like surface while
-        // allowing Samsung Music's live background colours to remain visible.
-        GradientDrawable background = new GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            new int[] {
-                Color.argb(62, 255, 255, 255),
-                Color.argb(28, 255, 255, 255),
-                Color.argb(44, 224, 205, 184)
-            }
-        );
-        background.setCornerRadius(dp(context, 22));
-        background.setStroke(dp(context, 1), Color.argb(92, 255, 255, 255));
-        textView.setBackground(background);
+        // Keep the subtle translucent glass treatment, but tint it from the
+        // current track's large artwork/background ImageView instead of a fixed gray.
+        textView.setBackground(createGlassBackground(activeGlassColor, context));
         textView.setElevation(dp(context, 8));
 
         FrameLayout.LayoutParams textParams = new FrameLayout.LayoutParams(
@@ -249,6 +253,152 @@ public final class InlineLyricsExtension {
         overlay.addView(textView, textParams);
 
         return textView;
+    }
+
+    private static void scheduleGlassTintUpdate(ViewGroup root, long delayMs) {
+        if (root == null) {
+            return;
+        }
+        root.postDelayed(() -> updateGlassTint(root), delayMs);
+    }
+
+    private static void updateGlassTint(ViewGroup root) {
+        if (root == null || root != activeRoot) {
+            return;
+        }
+
+        ImageView artwork = findLargestArtworkView(root, new long[] { 0L });
+        int sampledColor = artwork == null ? FALLBACK_GLASS_COLOR : sampleViewColor(artwork);
+        activeGlassColor = sampledColor;
+
+        TextView textView = activeText;
+        if (textView != null) {
+            textView.setBackground(createGlassBackground(sampledColor, root.getContext()));
+        }
+
+        Log.i(TAG, "glass tint updated; source="
+            + (artwork == null ? "fallback" : artwork.getClass().getName())
+            + ", color=#" + Integer.toHexString(sampledColor));
+    }
+
+    private static ImageView findLargestArtworkView(View view, long[] largestArea) {
+        ImageView best = null;
+        if (view instanceof ImageView) {
+            ImageView image = (ImageView) view;
+            long area = (long) image.getWidth() * (long) image.getHeight();
+            if (image.getVisibility() == View.VISIBLE
+                && image.getDrawable() != null
+                && image.getWidth() >= dp(image.getContext(), 96)
+                && image.getHeight() >= dp(image.getContext(), 96)
+                && area > largestArea[0]) {
+                largestArea[0] = area;
+                best = image;
+            }
+        }
+
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                ImageView childBest = findLargestArtworkView(group.getChildAt(i), largestArea);
+                if (childBest != null) {
+                    best = childBest;
+                }
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Samples the largest visible artwork/background ImageView. This is done only
+     * on attach and track changes, not on every lyric tick.
+     */
+    private static int sampleViewColor(ImageView imageView) {
+        int sampleSize = 32;
+        Bitmap sample = null;
+        try {
+            sample = Bitmap.createBitmap(sampleSize, sampleSize, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(sample);
+            canvas.scale(
+                sampleSize / (float) Math.max(1, imageView.getWidth()),
+                sampleSize / (float) Math.max(1, imageView.getHeight())
+            );
+            imageView.draw(canvas);
+
+            long red = 0L;
+            long green = 0L;
+            long blue = 0L;
+            long count = 0L;
+            int[] pixels = new int[sampleSize * sampleSize];
+            sample.getPixels(pixels, 0, sampleSize, 0, 0, sampleSize, sampleSize);
+            for (int pixel : pixels) {
+                if (Color.alpha(pixel) < 48) {
+                    continue;
+                }
+                red += Color.red(pixel);
+                green += Color.green(pixel);
+                blue += Color.blue(pixel);
+                count++;
+            }
+
+            if (count == 0L) {
+                return FALLBACK_GLASS_COLOR;
+            }
+
+            int average = Color.rgb(
+                (int) (red / count),
+                (int) (green / count),
+                (int) (blue / count)
+            );
+            float[] hsv = new float[3];
+            Color.colorToHSV(average, hsv);
+            // Preserve the artwork's hue while keeping the glass muted and readable.
+            hsv[1] = Math.max(0.16f, Math.min(0.48f, hsv[1] * 1.18f));
+            hsv[2] = Math.max(0.18f, Math.min(0.48f, hsv[2] * 0.78f));
+            return Color.HSVToColor(hsv);
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Could not sample artwork color; using fallback", error);
+            return FALLBACK_GLASS_COLOR;
+        } finally {
+            if (sample != null && !sample.isRecycled()) {
+                sample.recycle();
+            }
+        }
+    }
+
+    private static GradientDrawable createGlassBackground(int baseColor, Context context) {
+        int highlight = blendColor(baseColor, Color.WHITE, 0.22f);
+        int shadow = blendColor(baseColor, Color.BLACK, 0.16f);
+        GradientDrawable background = new GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            new int[] {
+                withAlpha(highlight, 76),
+                withAlpha(baseColor, 58),
+                withAlpha(shadow, 72)
+            }
+        );
+        background.setCornerRadius(dp(context, 22));
+        background.setStroke(
+            dp(context, 1),
+            Color.argb(108, 255, 255, 255)
+        );
+        return background;
+    }
+
+    private static int blendColor(int from, int to, float amount) {
+        float t = Math.max(0.0f, Math.min(1.0f, amount));
+        int red = Math.round(Color.red(from) * (1.0f - t) + Color.red(to) * t);
+        int green = Math.round(Color.green(from) * (1.0f - t) + Color.green(to) * t);
+        int blue = Math.round(Color.blue(from) * (1.0f - t) + Color.blue(to) * t);
+        return Color.rgb(red, green, blue);
+    }
+
+    private static int withAlpha(int color, int alpha) {
+        return Color.argb(
+            alpha,
+            Color.red(color),
+            Color.green(color),
+            Color.blue(color)
+        );
     }
 
     private static void removeOverlay(ViewGroup root) {
