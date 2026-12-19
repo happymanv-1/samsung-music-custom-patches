@@ -14,7 +14,7 @@ object Constants {
         name = "Samsung Music",
         packageName = "com.sec.android.app.music",
         apkFileType = ApkFileType.APK,
-        appIconColor = 0xFF202020.toInt(),
+        appIconColor = 0x202020,
         targets = listOf(
             AppTarget(version = "16.2.46.0")
         )
