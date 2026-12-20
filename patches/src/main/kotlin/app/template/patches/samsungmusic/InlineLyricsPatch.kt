@@ -64,22 +64,22 @@ val inlineSyncedLyricsPatch = patch(
             "invoke-static { p3 }, $EXTENSION_CLASS->setLyrics(Ljava/lang/Object;)V"
         )
 
-        // Remove the inline overlay after Samsung completes its native scene transition.
+        // Remove only the inline overlay during scene changes; preserve the lyrics session.
         FullPlayerDetachFingerprint.method.addInstructions(
             0,
-            "invoke-static { p0 }, $EXTENSION_CLASS->onFullPlayerSceneDetaching(Ljava/lang/Object;)V"
+            "invoke-static { p0, p1 }, $EXTENSION_CLASS->onFullPlayerSceneDetaching(Ljava/lang/Object;Landroid/view/ViewGroup;)V"
         )
 
-        // Block native Lyrics opens from non-card gestures, while permitting the inline-card request.
+        // release() is the final controller-disposal boundary.
+        FullPlayerReleaseFingerprint.method.addInstructions(
+            0,
+            "invoke-static { p0 }, $EXTENSION_CLASS->onFullPlayerReleased(Ljava/lang/Object;)V"
+        )
+
+        // Observe native Lyrics visibility without returning early or blocking Samsung callbacks.
         NativeLyricsVisibilityFingerprint.method.addInstructions(
             0,
-            """
-                invoke-static { p0, p1 }, $EXTENSION_CLASS->shouldAllowNativeLyricsVisibility(Ljava/lang/Object;Z)Z
-                move-result v0
-                if-nez v0, :happy_man_allow_native_lyrics
-                return-void
-                :happy_man_allow_native_lyrics
-            """.trimIndent()
+            "invoke-static { p0, p1 }, $EXTENSION_CLASS->onNativeLyricsVisibilityChanging(Ljava/lang/Object;Z)V"
         )
     }
 }

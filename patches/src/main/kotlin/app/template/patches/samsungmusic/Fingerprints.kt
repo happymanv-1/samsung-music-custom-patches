@@ -27,7 +27,7 @@ object FullPlayerCreateUiFingerprint : Fingerprint(
     )
 )
 
-/** Full Player scene teardown. Used to remove the temporary overlay and stop polling. */
+/** Full Player scene detach; preserves the controller and lyrics model for native transitions. */
 object FullPlayerDetachFingerprint : Fingerprint(
     definingClass = "Lcom/samsung/android/app/music/player/fullplayer/k;",
     name = "j",
@@ -37,6 +37,14 @@ object FullPlayerDetachFingerprint : Fingerprint(
         "detachScene",
         "deactivateFullPlayer"
     )
+)
+
+/** Final disposal of the Full Player controller; clears all extension session state. */
+object FullPlayerReleaseFingerprint : Fingerprint(
+    definingClass = "Lcom/samsung/android/app/music/player/fullplayer/k;",
+    name = "release",
+    returnType = "V",
+    parameters = emptyList()
 )
 
 /** Full Player metadata callback. Clears the previous track's lyric model. */
@@ -134,7 +142,7 @@ object MusicSettingsPreferenceClickFingerprint : Fingerprint(
 )
 
 
-/** Samsung Music's actual native Lyrics V3 show/hide callback. */
+/** Samsung Music's native Lyrics V3 visibility callback; observer-only hook. */
 object NativeLyricsVisibilityFingerprint : Fingerprint(
     definingClass = "Lcom/samsung/android/app/music/lyrics/v3/e;",
     name = "e",

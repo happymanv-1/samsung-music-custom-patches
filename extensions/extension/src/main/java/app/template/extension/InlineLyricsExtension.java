@@ -42,7 +42,11 @@ public final class InlineLyricsExtension {
     private static final int FALLBACK_GLASS_COLOR = Color.rgb(78, 55, 52);
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final WeakHashMap<ViewGroup, FrameLayout> OVERLAYS = new WeakHashMap<>();
-    private static final WeakHashMap<ViewGroup, Boolean> DETACH_LISTENERS = new WeakHashMap<>();
+    private static final WeakHashMap<ViewGroup, PlayerRootAttachListener> DETACH_LISTENERS =
+        new WeakHashMap<>();
+    private static final WeakHashMap<ViewGroup, CardPositionObserver> POSITION_OBSERVERS =
+        new WeakHashMap<>();
+    private static final int SEEK_BAR_VIEW_ID = 0x7f0b04f2;
 
     private static volatile Object lyricsModel;
     private static volatile long currentTrackId = Long.MIN_VALUE;
@@ -56,15 +60,134 @@ public final class InlineLyricsExtension {
     private static WeakReference<Object> activeMiniPlayerController = new WeakReference<>(null);
     private static WeakReference<Object> activeMiniPlayerAlbumController = new WeakReference<>(null);
     private static WeakReference<Object> activeFullPlayerController = new WeakReference<>(null);
-    private static long keepLyricsCardHiddenUntil;
+    private static WeakReference<ViewGroup> fullPlayerRootRef = new WeakReference<>(null);
     private static boolean lyricsOpenedFromCard;
+    private static boolean nativeLyricsWasVisible;
     private static volatile long latestPlayerPositionMs = -1L;
     private static long fullPlayerAttachGeneration;
-    private static volatile boolean nativeLyricsOpenRequested;
 
     private static int glassBlurRadiusDp = 18;
     private static int glassOpacityPercent = 32;
     private static final WeakHashMap<View, GlassBackdropDrawable> GLASS_BACKDROPS = new WeakHashMap<>();
+
+    private static final class PlayerRootAttachListener
+        implements View.OnAttachStateChangeListener {
+
+        private final WeakReference<ViewGroup> rootRef;
+        private final WeakReference<Object> controllerRef;
+
+        PlayerRootAttachListener(ViewGroup root, Object controller) {
+            rootRef = new WeakReference<>(root);
+            controllerRef = new WeakReference<>(controller);
+        }
+
+        boolean belongsTo(Object controller) {
+            return controllerRef.get() == controller;
+        }
+
+        @Override
+        public void onViewAttachedToWindow(View view) {
+            ViewGroup root = rootRef.get();
+            Object controller = controllerRef.get();
+            if (root == null || controller == null) return;
+            if (fullPlayerRootRef.get() != root
+                || activeFullPlayerController.get() != controller) return;
+            attach(root);
+        }
+
+        @Override
+        public void onViewDetachedFromWindow(View view) {
+            ViewGroup root = rootRef.get();
+            Object controller = controllerRef.get();
+            if (root == null || controller == null) return;
+            if (fullPlayerRootRef.get() != root
+                || activeFullPlayerController.get() != controller) return;
+            // Do not test isAttachedToWindow() during dispatchDetachedFromWindow.
+            detach(root);
+        }
+    }
+
+    private static final class CardPositionObserver {
+        private final WeakReference<ViewGroup> rootRef;
+        private final WeakReference<TextView> cardRef;
+        private WeakReference<View> anchorRef = new WeakReference<>(null);
+
+        private final View.OnLayoutChangeListener rootLayoutListener =
+            (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
+                updateAnchorAndPosition();
+
+        private final View.OnLayoutChangeListener anchorLayoutListener =
+            (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
+                updatePosition();
+
+        CardPositionObserver(ViewGroup root, TextView card) {
+            rootRef = new WeakReference<>(root);
+            cardRef = new WeakReference<>(card);
+            root.addOnLayoutChangeListener(rootLayoutListener);
+            updateAnchorAndPosition();
+        }
+
+        private void updateAnchorAndPosition() {
+            ViewGroup root = rootRef.get();
+            if (root == null) return;
+            View nextAnchor = root.findViewById(SEEK_BAR_VIEW_ID);
+            View previousAnchor = anchorRef.get();
+
+            if (nextAnchor != previousAnchor) {
+                if (previousAnchor != null) {
+                    previousAnchor.removeOnLayoutChangeListener(anchorLayoutListener);
+                }
+                anchorRef = new WeakReference<>(nextAnchor);
+                if (nextAnchor != null) {
+                    nextAnchor.addOnLayoutChangeListener(anchorLayoutListener);
+                }
+            }
+            updatePosition();
+        }
+
+        private void updatePosition() {
+            ViewGroup root = rootRef.get();
+            TextView card = cardRef.get();
+            if (root == null || card == null || root.getHeight() <= 0) return;
+
+            ViewGroup.LayoutParams rawParams = card.getLayoutParams();
+            // The card is inside our FrameLayout. Never cast Samsung's ConstraintLayout params.
+            if (!(rawParams instanceof FrameLayout.LayoutParams)) return;
+
+            FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) rawParams;
+            View anchor = anchorRef.get();
+            int desiredBottomMargin;
+
+            if (anchor != null && anchor.getHeight() > 0) {
+                int[] rootPosition = new int[2];
+                int[] anchorPosition = new int[2];
+                root.getLocationInWindow(rootPosition);
+                anchor.getLocationInWindow(anchorPosition);
+                int anchorTopInRoot = anchorPosition[1] - rootPosition[1];
+                desiredBottomMargin = root.getHeight()
+                    - anchorTopInRoot + dp(root.getContext(), 12);
+            } else {
+                // Temporary layout fallback; the anchor listener replaces it after measurement.
+                desiredBottomMargin = Math.round(root.getHeight() * 0.22f);
+            }
+
+            desiredBottomMargin = Math.max(dp(root.getContext(), 8), desiredBottomMargin);
+            if (params.bottomMargin != desiredBottomMargin) {
+                params.bottomMargin = desiredBottomMargin;
+                card.setLayoutParams(params);
+            }
+        }
+
+        void release() {
+            ViewGroup root = rootRef.get();
+            View anchor = anchorRef.get();
+            if (root != null) root.removeOnLayoutChangeListener(rootLayoutListener);
+            if (anchor != null) anchor.removeOnLayoutChangeListener(anchorLayoutListener);
+            rootRef.clear();
+            cardRef.clear();
+            anchorRef.clear();
+        }
+    }
 
     private static final Runnable TICKER = new Runnable() {
         @Override
@@ -87,36 +210,39 @@ public final class InlineLyricsExtension {
      * while preserving the original ViewGroup before Samsung Music reuses the parameter register.
      */
     public static void attachAfter(Object controller, ViewGroup root) {
-        if (root == null) {
-            return;
+        if (controller == null || root == null) return;
+
+        ViewGroup previousRoot = fullPlayerRootRef.get();
+        if (previousRoot != null && previousRoot != root) {
+            removeRootAttachListener(previousRoot);
+            detach(previousRoot);
         }
-        if (controller != null) {
-            activeFullPlayerController = new WeakReference<>(controller);
-        }
+
+        final long requestGeneration = ++fullPlayerAttachGeneration;
+        activeFullPlayerController = new WeakReference<>(controller);
+        fullPlayerRootRef = new WeakReference<>(root);
         loadGlassSettings(root.getContext());
-        Log.i(TAG, "attachAfter: root=" + root.getClass().getName()
-            + ", attached=" + root.isAttachedToWindow());
+
         boolean posted = root.post(() -> {
-            Log.i(TAG, "attachAfter callback executed");
+            if (requestGeneration != fullPlayerAttachGeneration
+                || activeFullPlayerController.get() != controller
+                || fullPlayerRootRef.get() != root) return;
             attach(root);
         });
-        if (!posted) {
-            Log.w(TAG, "attachAfter: View.post returned false");
-        }
+        if (!posted) Log.w(TAG, "attachAfter: View.post returned false");
     }
 
     /** Called after the Full Player scene has been attached. */
     public static void attach(ViewGroup root) {
-        if (root == null) {
-            return;
-        }
-
+        if (root == null) return;
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            root.post(() -> attach(root));
+            MAIN.post(() -> attach(root));
             return;
         }
 
-        fullPlayerAttachGeneration++;
+        Object controller = activeFullPlayerController.get();
+        if (controller == null || fullPlayerRootRef.get() != root) return;
+
         if (activeRoot != null && activeRoot != root) {
             TextView oldText = activeText;
             if (oldText != null) GLASS_BACKDROPS.remove(oldText);
@@ -126,9 +252,8 @@ public final class InlineLyricsExtension {
         TextView nextText;
         try {
             nextText = findOrCreateTextView(root);
-        } catch (RuntimeException ignored) {
-            // An unsupported container should disable the visual feature, not crash playback.
-            Log.e(TAG, "attach: could not create overlay", ignored);
+        } catch (RuntimeException error) {
+            Log.e(TAG, "attach: could not create overlay", error);
             activeRoot = null;
             activeText = null;
             return;
@@ -136,18 +261,14 @@ public final class InlineLyricsExtension {
 
         activeRoot = root;
         activeText = nextText;
-        synchronized (DETACH_LISTENERS) {
-            if (!DETACH_LISTENERS.containsKey(root)) {
-                root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-                    @Override public void onViewAttachedToWindow(View view) { }
-                    @Override public void onViewDetachedFromWindow(View view) {
-                        detach(root);
-                    }
-                });
-                DETACH_LISTENERS.put(root, Boolean.TRUE);
-            }
-        }
+        ensureRootAttachListener(root, controller);
+        ensureCardPositionObserver(root, nextText);
         loadGlassSettings(root.getContext());
+
+        // FullPlayer.k.u() replaces albumview.k.s with a Lyrics-opening callback.
+        // Restore Samsung's own no-op callback after Full Player setup has completed.
+        suppressAlbumArtworkLyricsTap(controller);
+
         Log.i(TAG, "attach: overlay ready; root=" + root.getClass().getName()
             + ", children=" + root.getChildCount());
         scheduleGlassTintUpdate(root, 180L);
@@ -159,67 +280,102 @@ public final class InlineLyricsExtension {
         }
     }
 
-    /** Called when the Full Player scene is detached. */
-    public static void detach(ViewGroup root) {
-        if (root == null) {
-            return;
+    private static void ensureRootAttachListener(ViewGroup root, Object controller) {
+        synchronized (DETACH_LISTENERS) {
+            PlayerRootAttachListener existing = DETACH_LISTENERS.get(root);
+            if (existing != null && existing.belongsTo(controller)) return;
+            if (existing != null) {
+                root.removeOnAttachStateChangeListener(existing);
+                DETACH_LISTENERS.remove(root);
+            }
+            PlayerRootAttachListener listener = new PlayerRootAttachListener(root, controller);
+            root.addOnAttachStateChangeListener(listener);
+            DETACH_LISTENERS.put(root, listener);
         }
+    }
 
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            root.post(() -> detach(root));
-            return;
+    private static void removeRootAttachListener(ViewGroup root) {
+        if (root == null) return;
+        PlayerRootAttachListener listener;
+        synchronized (DETACH_LISTENERS) {
+            listener = DETACH_LISTENERS.remove(root);
         }
+        // Unregister unconditionally, even if Android is already dispatching detach.
+        if (listener != null) root.removeOnAttachStateChangeListener(listener);
+    }
 
-        Log.i(TAG, "detach called; root=" + root.getClass().getName());
-        TextView oldText = activeRoot == root ? activeText : null;
-        if (oldText != null) {
-            GLASS_BACKDROPS.remove(oldText);
-        }
-        removeOverlay(root);
-        if (activeRoot == root) {
-            activeRoot = null;
-            activeText = null;
-            fullPlayerAttachGeneration++;
+    private static void ensureCardPositionObserver(ViewGroup root, TextView card) {
+        if (POSITION_OBSERVERS.containsKey(root)) return;
+        POSITION_OBSERVERS.put(root, new CardPositionObserver(root, card));
+    }
+
+    private static void releaseCardPositionObserver(ViewGroup root) {
+        CardPositionObserver observer = POSITION_OBSERVERS.remove(root);
+        if (observer != null) observer.release();
+    }
+
+    /** Internal scene detach: remove our overlay immediately but preserve the Lyrics session. */
+    public static void onFullPlayerSceneDetaching(Object controller, ViewGroup root) {
+        if (controller == null || root == null) return;
+        if (activeFullPlayerController.get() != controller
+            || fullPlayerRootRef.get() != root) return;
+        Log.i(TAG, "Full Player scene detaching; removing inline overlay synchronously");
+        detach(root);
+    }
+
+    /** Final disposal; unlike detachScene(), release() ends the Full Player controller. */
+    public static void onFullPlayerReleased(Object controller) {
+        if (controller == null || activeFullPlayerController.get() != controller) return;
+
+        ViewGroup root = fullPlayerRootRef.get();
+        if (root != null) {
+            removeRootAttachListener(root);
+            detach(root);
+        } else {
             MAIN.removeCallbacks(TICKER);
             tickerScheduled = false;
         }
+
+        fullPlayerAttachGeneration++;
+        activeRoot = null;
+        activeText = null;
+        fullPlayerRootRef.clear();
+        activeFullPlayerController = new WeakReference<>(null);
+        lyricsModel = null;
+        currentTrackId = Long.MIN_VALUE;
+        latestPlayerPositionMs = -1L;
+        lyricsOpenedFromCard = false;
+        nativeLyricsWasVisible = false;
+        lastRenderedLineIndex = Integer.MIN_VALUE;
+        lastRenderFailureSignature = null;
+        Log.i(TAG, "Full Player released; inline lyrics session cleared");
     }
 
     /**
-     * FullPlayer.detachScene is also part of Samsung's native Lyrics transition.
-     * Defer removing only our overlay until the transition has completed. A later
-     * attach increments the generation, cancelling stale cleanup.
+     * The real album artwork tap does not use an ImageView listener. albumview.k routes
+     * RecyclerView single taps through its E callback (field s). FullPlayer.k.u() installs
+     * G9 there; G9 switches the Player to "albumView". The original D.a singleton is the
+     * app's own no-op E implementation. Restoring it consumes the tap without breaking swipes.
      */
-    public static void onFullPlayerSceneDetaching(Object controller) {
-        if (controller == null) return;
-        final long generation = fullPlayerAttachGeneration;
-        MAIN.postDelayed(() -> {
-            if (generation != fullPlayerAttachGeneration) return;
-            if (activeFullPlayerController.get() != controller) return;
-            ViewGroup root = activeRoot;
-            if (root == null) return;
-            Log.i(TAG, "Full Player detached; removing Happy Man inline overlay");
-            detach(root);
-        }, 500L);
-    }
+    private static void suppressAlbumArtworkLyricsTap(Object fullPlayer) {
+        if (fullPlayer == null) return;
+        try {
+            Object albumViewController = readField(fullPlayer, "I");
+            if (albumViewController == null) return;
+            Object defaultNoOpListener = readStaticField(
+                "com.samsung.android.app.music.player.v3.fullplayer.albumview.D", "a"
+            );
+            if (defaultNoOpListener == null) return;
 
-    /** Called with the stable Full Player controller reference during scene teardown. */
-    public static void detachActive(Object controller) {
-        if (controller == null) return;
-        Object activeController = activeFullPlayerController.get();
-        if (activeController != null && activeController != controller) return;
-        ViewGroup root = activeRoot;
-        if (root != null) {
-            detach(root);
-        } else {
-            lyricsModel = null;
-            latestPlayerPositionMs = -1L;
-            lyricsOpenedFromCard = false;
-            MAIN.removeCallbacks(TICKER);
-            tickerScheduled = false;
-            activeFullPlayerController = new WeakReference<>(null);
+            Field clickCallback = findField(albumViewController.getClass(), "s");
+            Object currentCallback = clickCallback.get(albumViewController);
+            if (currentCallback != defaultNoOpListener) {
+                clickCallback.set(albumViewController, defaultNoOpListener);
+                Log.i(TAG, "Album artwork tap restored to Samsung's native no-op callback");
+            }
+        } catch (Exception error) {
+            Log.w(TAG, "Could not disable the album-art Lyrics callback", error);
         }
-        Log.i(TAG, "detachActive: Full Player controller detached");
     }
 
     /** Called for every Full Player metadata event. Samsung Music can repeat the
@@ -339,9 +495,8 @@ public final class InlineLyricsExtension {
         );
         textParams.leftMargin = dp(context, 28);
         textParams.rightMargin = dp(context, 28);
-        // Keep lyrics in the open space between track metadata and playback controls,
-        // never over the seek bar. The value is in dp and scales with screen density.
-        textParams.bottomMargin = dp(context, 235);
+        // CardPositionObserver aligns the card above Samsung's actual seek bar.
+        textParams.bottomMargin = dp(context, 8);
         overlay.addView(textView, textParams);
 
         return textView;
@@ -646,6 +801,7 @@ public final class InlineLyricsExtension {
     }
 
     private static void removeOverlay(ViewGroup root) {
+        releaseCardPositionObserver(root);
         FrameLayout overlay = OVERLAYS.remove(root);
         if (overlay != null && overlay.getParent() == root) {
             try {
@@ -659,21 +815,11 @@ public final class InlineLyricsExtension {
     private static void renderCurrentLine() {
         TextView textView = activeText;
         Object model = lyricsModel;
-
         if (textView == null) return;
-        // Hide the inline card on the native Lyrics screen even when Samsung opened it
-        // through a gesture other than our own card.
-        if (isNativeLyricsVisible()) {
+
+        if (isNativeLyricsVisible() || lyricsOpenedFromCard) {
             hideText(textView);
             return;
-        }
-        if (lyricsOpenedFromCard) {
-            if (SystemClock.uptimeMillis() < keepLyricsCardHiddenUntil) {
-                hideText(textView);
-                return;
-            }
-            lyricsOpenedFromCard = false;
-            keepLyricsCardHiddenUntil = 0L;
         }
         if (model == null) {
             hideText(textView);
@@ -717,7 +863,6 @@ public final class InlineLyricsExtension {
             }
             showCardText(textView, lyric, lineIndex);
         } catch (Exception error) {
-            // Plain lyrics do not expose the synchronized timing lookup.
             try {
                 renderPlainLyrics(model, textView);
             } catch (Exception fallbackError) {
@@ -791,50 +936,45 @@ public final class InlineLyricsExtension {
     }
 
     /**
-     * Permit the native Lyrics screen only when the inline card explicitly requested it.
-     * Samsung's other artwork/profile gestures call the same native entry point and are
-     * rejected here; hiding Lyrics is always allowed.
+     * Non-blocking observer injected at the beginning of Samsung's visibility method.
+     * It never changes the method's return flow; all Samsung callbacks keep executing.
      */
-    public static boolean shouldAllowNativeLyricsVisibility(
+    public static void onNativeLyricsVisibilityChanging(
         Object lyricsController, boolean visible
     ) {
-        if (!visible) {
-            // Let Samsung close its native screen, then release the card-origin state.
-            MAIN.postDelayed(() -> {
-                if (!isNativeLyricsVisible()) {
-                    lyricsOpenedFromCard = false;
-                    keepLyricsCardHiddenUntil = 0L;
-                }
-            }, 400L);
-            return true;
+        Object fullPlayer = activeFullPlayerController.get();
+        if (fullPlayer == null) return;
+        try {
+            if (readField(fullPlayer, "s") != lyricsController) return;
+        } catch (Exception error) {
+            Log.w(TAG, "Could not verify native Lyrics controller identity", error);
+            return;
         }
 
-        boolean cardOwnsNativeScreen = lyricsOpenedFromCard
-            && (isNativeLyricsVisible()
-                || SystemClock.uptimeMillis() < keepLyricsCardHiddenUntil);
-        if (!nativeLyricsOpenRequested && !cardOwnsNativeScreen) {
-            Log.i(TAG, "Ignored native Lyrics open not requested by Happy Man card");
-            return false;
+        if (visible) {
+            if (!lyricsOpenedFromCard) return;
+            nativeLyricsWasVisible = true;
+            ViewGroup root = activeRoot;
+            if (root != null) detach(root);
+            return;
         }
-        Object fullPlayer = activeFullPlayerController.get();
-        if (fullPlayer == null) return false;
-        try {
-            return readField(fullPlayer, "s") == lyricsController;
-        } catch (Exception error) {
-            Log.w(TAG, "Could not verify native LyricsController identity", error);
-            return false;
-        }
+
+        if (!lyricsOpenedFromCard && !nativeLyricsWasVisible) return;
+
+        MAIN.post(() -> {
+            if (isNativeLyricsVisible()) return;
+            lyricsOpenedFromCard = false;
+            nativeLyricsWasVisible = false;
+
+            ViewGroup root = fullPlayerRootRef.get();
+            if (root != null && root.isAttachedToWindow()
+                && activeFullPlayerController.get() == fullPlayer) {
+                attach(root);
+            }
+        });
     }
 
-    /**
-     * Ask Samsung Music to switch to its native Lyrics V3 scene.
-     *
-     * LyricsController.e(controller, true) invokes the app's own transition callback.
-     * That callback swaps Full Player content, starts Samsung's native animation and
-     * keeps the LyricsView adapter/position callback alive. The extension must not
-     * detach the LyricsView, resize its ancestors, hide sibling branches, or intercept
-     * FullPlayer.detachScene; doing so interrupts the native scene transition.
-     */
+    /** Opens the original Samsung Lyrics V3 scene using the app's own transition callback. */
     private static void openNativeLyrics() {
         Object fullPlayer = activeFullPlayerController.get();
         if (fullPlayer == null) {
@@ -844,8 +984,7 @@ public final class InlineLyricsExtension {
 
         try {
             Object lyricsController = readField(fullPlayer, "s");
-            View nativeLyricsView = (View) readField(lyricsController, "g");
-            if (nativeLyricsView == null) {
+            if (readField(lyricsController, "g") == null) {
                 Log.w(TAG, "Cannot open native Lyrics: LyricsView is null");
                 return;
             }
@@ -855,30 +994,18 @@ public final class InlineLyricsExtension {
             );
             visibilityMethod.setAccessible(true);
 
-            // Hide our card before the native transition starts.
             lyricsOpenedFromCard = true;
-            keepLyricsCardHiddenUntil = SystemClock.uptimeMillis() + 2600L;
+            nativeLyricsWasVisible = false;
             hideText(activeText);
 
-            // Permit this synchronous call through the LyricsController visibility gate.
-            nativeLyricsOpenRequested = true;
-            try {
-                visibilityMethod.invoke(null, lyricsController, true);
-            } finally {
-                nativeLyricsOpenRequested = false;
-            }
-
-            MAIN.postDelayed(() -> {
-                boolean visible = isNativeLyricsVisible();
-                Log.i(TAG, "Samsung native Lyrics transition check: visible=" + visible
-                    + ", view=" + nativeLyricsView.getClass().getName()
-                    + ", size=" + nativeLyricsView.getWidth() + "x"
-                    + nativeLyricsView.getHeight());
-            }, 700L);
+            // Samsung's original callback performs the native scene switch and animation.
+            visibilityMethod.invoke(null, lyricsController, true);
         } catch (Exception error) {
             lyricsOpenedFromCard = false;
-            keepLyricsCardHiddenUntil = 0L;
+            nativeLyricsWasVisible = false;
             Log.e(TAG, "Native Samsung Lyrics transition failed", error);
+            ViewGroup root = fullPlayerRootRef.get();
+            if (root != null && root.isAttachedToWindow()) attach(root);
         }
     }
 
