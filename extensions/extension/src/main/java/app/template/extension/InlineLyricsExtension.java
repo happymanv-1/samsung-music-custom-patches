@@ -266,8 +266,8 @@ public final class InlineLyricsExtension {
         ensureCardPositionObserver(root, nextText);
         loadGlassSettings(root.getContext());
 
-        // FullPlayer.k.u() replaces albumview.k.s with a Lyrics-opening callback.
-        // Restore Samsung's own no-op callback after Full Player setup has completed.
+        // FullPlayer.k.u() is hooked at its return point as well. This attach-time
+        // check is a safe fallback in case Samsung recreates its album controller.
         suppressAlbumArtworkLyricsTap(controller);
 
         Log.i(TAG, "attach: overlay ready; root=" + root.getClass().getName()
@@ -320,7 +320,18 @@ public final class InlineLyricsExtension {
         if (controller == null || root == null) return;
         if (activeFullPlayerController.get() != controller
             || fullPlayerRootRef.get() != root) return;
-        Log.i(TAG, "Full Player scene detaching; removing inline overlay synchronously");
+
+        if (lyricsOpenedFromCard) {
+            // Samsung also uses detachScene while entering/leaving its native Lyrics scene.
+            // Keep the extension container and controller session; only suspend the card.
+            hideText(activeText);
+            MAIN.removeCallbacks(TICKER);
+            tickerScheduled = false;
+            Log.i(TAG, "Full Player scene detaching for native Lyrics; overlay suspended");
+            return;
+        }
+
+        Log.i(TAG, "Full Player scene detaching outside Lyrics; removing inline overlay");
         detach(root);
     }
 
@@ -353,29 +364,57 @@ public final class InlineLyricsExtension {
     }
 
     /**
-     * The real album artwork tap does not use an ImageView listener. albumview.k routes
-     * RecyclerView single taps through its E callback (field s). FullPlayer.k.u() installs
-     * G9 there; G9 switches the Player to "albumView". The original D.a singleton is the
-     * app's own no-op E implementation. Restoring it consumes the tap without breaking swipes.
+     * FullPlayer.k.u() installs G9(action=21, lyricsController, fullPlayer) as albumview.k.s.
+     * G9.onClick() switches the player state to "albumView"; it is not the Lyrics V3 opener.
+     * Samsung's D.a singleton implements albumview.E with a no-op onClick, so installing it
+     * disables only the album-art tap callback while leaving the RecyclerView swipe machinery
+     * and ViewPager2 navigation intact.
      */
+    public static void onAlbumViewCallbackInstalled(Object fullPlayer) {
+        suppressAlbumArtworkLyricsTap(fullPlayer);
+    }
+
     private static void suppressAlbumArtworkLyricsTap(Object fullPlayer) {
         if (fullPlayer == null) return;
         try {
             Object albumViewController = readField(fullPlayer, "I");
             if (albumViewController == null) return;
-            Object defaultNoOpListener = readStaticField(
-                "com.samsung.android.app.music.player.v3.fullplayer.albumview.D", "a"
-            );
-            if (defaultNoOpListener == null) return;
 
             Field clickCallback = findField(albumViewController.getClass(), "s");
             Object currentCallback = clickCallback.get(albumViewController);
-            if (currentCallback != defaultNoOpListener) {
-                clickCallback.set(albumViewController, defaultNoOpListener);
-                Log.i(TAG, "Album artwork tap restored to Samsung's native no-op callback");
+            if (currentCallback == null) return;
+
+            // Do not replace an unrelated Samsung callback. Only suppress the exact G9
+            // callback created by FullPlayer.k.u() for this controller.
+            if (!"com.google.android.gms.internal.ads.G9".equals(
+                    currentCallback.getClass().getName())) return;
+
+            int action = ((Number) readField(currentCallback, "a")).intValue();
+            Object callbackLyricsController = readField(currentCallback, "b");
+            Object callbackFullPlayer = readField(currentCallback, "c");
+
+            if (action != 21
+                || callbackFullPlayer != fullPlayer
+                || callbackLyricsController == null
+                || !"com.samsung.android.app.music.lyrics.v3.e".equals(
+                    callbackLyricsController.getClass().getName())) {
+                return;
             }
+
+            Object defaultNoOpListener = readStaticField(
+                "com.samsung.android.app.music.player.v3.fullplayer.albumview.D", "a"
+            );
+            if (defaultNoOpListener == null
+                || !clickCallback.getType().isInstance(defaultNoOpListener)) {
+                Log.w(TAG, "Samsung album-art no-op callback did not match albumview.E");
+                return;
+            }
+
+            clickCallback.set(albumViewController, defaultNoOpListener);
+            Log.i(TAG,
+                "Disabled album-art tap source: replaced G9(action=21) with Samsung D.a no-op");
         } catch (Exception error) {
-            Log.w(TAG, "Could not disable the album-art Lyrics callback", error);
+            Log.w(TAG, "Could not disable the album-art tap callback", error);
         }
     }
 
