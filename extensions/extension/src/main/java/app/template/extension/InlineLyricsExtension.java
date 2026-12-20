@@ -878,8 +878,11 @@ public final class InlineLyricsExtension {
             return;
         }
 
-        // Restore native fullscreen state before removing our own overlay.
+        // Restore native fullscreen state and clear a pending pre-open visibility snapshot.
         restoreNativeLyricsPresentation(root);
+        synchronized (NATIVE_LYRICS_ORIGINAL_VISIBILITY) {
+            NATIVE_LYRICS_ORIGINAL_VISIBILITY.remove(root);
+        }
 
         // Release all root-bound observers regardless of whether Android is currently
         // inside its detach dispatch. Do not gate listener cleanup on isAttachedToWindow().
@@ -1242,6 +1245,9 @@ public final class InlineLyricsExtension {
         // Restore Samsung's original ConstraintSet and every sibling's saved visibility
         // before recreating the inline card.
         restoreNativeLyricsPresentation(root);
+        synchronized (NATIVE_LYRICS_ORIGINAL_VISIBILITY) {
+            NATIVE_LYRICS_ORIGINAL_VISIBILITY.remove(root);
+        }
 
         lyricsOpenedFromCard = false;
         nativeLyricsWasVisible = false;
