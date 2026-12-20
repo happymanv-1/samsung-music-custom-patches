@@ -26,7 +26,6 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.lang.ref.WeakReference;
 import java.util.WeakHashMap;
-import java.util.ArrayList;
 
 /**
  * Small, optional inline-lyrics overlay for Samsung Music 16.2.46.0.
@@ -60,38 +59,10 @@ public final class InlineLyricsExtension {
     private static long keepLyricsCardHiddenUntil;
     private static boolean lyricsOpenedFromCard;
     private static volatile long latestPlayerPositionMs = -1L;
-    private static boolean nativeLyricsFullscreen;
-    private static View nativeLyricsView;
-    private static View nativeLyricsCloseButton;
-    private static final ArrayList<NativeLyricsVisibilityState> NATIVE_LYRICS_HIDDEN =
-        new ArrayList<>();
-    private static final ArrayList<NativeLyricsLayoutState> NATIVE_LYRICS_EXPANDED =
-        new ArrayList<>();
+
     private static int glassBlurRadiusDp = 18;
     private static int glassOpacityPercent = 32;
     private static final WeakHashMap<View, GlassBackdropDrawable> GLASS_BACKDROPS = new WeakHashMap<>();
-
-    private static final class NativeLyricsVisibilityState {
-        final View view;
-        final int visibility;
-        NativeLyricsVisibilityState(View view) {
-            this.view = view;
-            this.visibility = view.getVisibility();
-        }
-    }
-
-    private static final class NativeLyricsLayoutState {
-        final View view;
-        final ViewGroup.LayoutParams params;
-        final int width;
-        final int height;
-        NativeLyricsLayoutState(View view) {
-            this.view = view;
-            this.params = view.getLayoutParams();
-            this.width = params == null ? 0 : params.width;
-            this.height = params == null ? 0 : params.height;
-        }
-    }
 
     private static final Runnable TICKER = new Runnable() {
         @Override
@@ -172,7 +143,6 @@ public final class InlineLyricsExtension {
             }
         }
         loadGlassSettings(root.getContext());
-        lyricsOpenedFromCard = false;
         Log.i(TAG, "attach: overlay ready; root=" + root.getClass().getName()
             + ", children=" + root.getChildCount());
         scheduleGlassTintUpdate(root, 180L);
@@ -196,9 +166,6 @@ public final class InlineLyricsExtension {
         }
 
         Log.i(TAG, "detach called; root=" + root.getClass().getName());
-        if (activeRoot == root) {
-            restoreNativeLyricsPresentation();
-        }
         TextView oldText = activeRoot == root ? activeText : null;
         if (oldText != null) {
             GLASS_BACKDROPS.remove(oldText);
@@ -676,13 +643,11 @@ public final class InlineLyricsExtension {
 
         if (textView == null) return;
         if (lyricsOpenedFromCard) {
-            if (isNativeLyricsFullscreen()
-                || isNativeLyricsVisible()
+            if (isNativeLyricsVisible()
                 || SystemClock.uptimeMillis() < keepLyricsCardHiddenUntil) {
                 hideText(textView);
                 return;
             }
-            restoreNativeLyricsPresentation();
             lyricsOpenedFromCard = false;
             keepLyricsCardHiddenUntil = 0L;
         }
@@ -792,16 +757,13 @@ public final class InlineLyricsExtension {
             if (!(nativeView instanceof View)) return false;
             View view = (View) nativeView;
             return view.getVisibility() == View.VISIBLE
+                && view.isShown()
                 && view.getAlpha() > 0.02f
                 && view.getWidth() > 0
                 && view.getHeight() > 0;
         } catch (Exception ignored) {
             return false;
         }
-    }
-
-    private static boolean isNativeLyricsFullscreen() {
-        return nativeLyricsFullscreen;
     }
 
     /**
@@ -871,9 +833,13 @@ public final class InlineLyricsExtension {
     }
 
     /**
-     * Open Samsung's native Lyrics V3 mode without detaching or reparenting its view.
-     * Every view stays under its original parent and keeps the original LayoutParams
-     * subclass. This avoids passing FrameLayout.LayoutParams into OneUiConstraintLayout.
+     * Ask Samsung Music to switch to its native Lyrics V3 scene.
+     *
+     * LyricsController.e(controller, true) invokes the app's own transition callback.
+     * That callback swaps Full Player content, starts Samsung's native animation and
+     * keeps the LyricsView adapter/position callback alive. The extension must not
+     * detach the LyricsView, resize its ancestors, hide sibling branches, or intercept
+     * FullPlayer.detachScene; doing so interrupts the native scene transition.
      */
     private static void openNativeLyrics() {
         Object fullPlayer = activeFullPlayerController.get();
@@ -881,11 +847,12 @@ public final class InlineLyricsExtension {
             Log.w(TAG, "Cannot open native Lyrics: Full Player controller unavailable");
             return;
         }
+
         try {
             Object lyricsController = readField(fullPlayer, "s");
-            View nativeView = (View) readField(lyricsController, "g");
-            if (nativeView == null || nativeView.getParent() == null) {
-                Log.w(TAG, "Native LyricsView is not attached");
+            View nativeLyricsView = (View) readField(lyricsController, "g");
+            if (nativeLyricsView == null) {
+                Log.w(TAG, "Cannot open native Lyrics: LyricsView is null");
                 return;
             }
 
@@ -893,163 +860,27 @@ public final class InlineLyricsExtension {
                 "e", lyricsController.getClass(), boolean.class
             );
             visibilityMethod.setAccessible(true);
+
+            // Hide our card before the native transition starts.
+            lyricsOpenedFromCard = true;
+            keepLyricsCardHiddenUntil = SystemClock.uptimeMillis() + 2600L;
+            hideText(activeText);
+
+            // Use Samsung's own callback. It also coordinates the original scene swap.
             visibilityMethod.invoke(null, lyricsController, true);
 
-            lyricsOpenedFromCard = true;
-            nativeLyricsView = nativeView;
-            keepLyricsCardHiddenUntil = SystemClock.uptimeMillis() + 1800L;
-            hideText(activeText);
-            MAIN.postDelayed(() -> expandNativeLyricsInPlace(nativeView), 180L);
-            Log.i(TAG, "Native Lyrics opened in original view hierarchy");
+            MAIN.postDelayed(() -> {
+                boolean visible = isNativeLyricsVisible();
+                Log.i(TAG, "Samsung native Lyrics transition check: visible=" + visible
+                    + ", view=" + nativeLyricsView.getClass().getName()
+                    + ", size=" + nativeLyricsView.getWidth() + "x"
+                    + nativeLyricsView.getHeight());
+            }, 700L);
         } catch (Exception error) {
             lyricsOpenedFromCard = false;
-            nativeLyricsFullscreen = false;
             keepLyricsCardHiddenUntil = 0L;
-            Log.e(TAG, "Native Lyrics open failed", error);
+            Log.e(TAG, "Native Samsung Lyrics transition failed", error);
         }
-    }
-
-    /**
-     * Hides the sibling branches (album art, metadata and controls) on the path from
-     * LyricsView to the Full Player root, and expands that path in place. No view is
-     * added to or removed from a ConstraintLayout.
-     */
-    private static void expandNativeLyricsInPlace(View nativeView) {
-        ViewGroup root = activeRoot;
-        if (root == null || nativeView == null || nativeView != nativeLyricsView) return;
-
-        restoreNativeLyricsPresentation();
-        View current = nativeView;
-        FrameLayout extensionOverlay = OVERLAYS.get(root);
-
-        try {
-            while (current != null && current != root
-                && current.getParent() instanceof ViewGroup) {
-                ViewGroup parent = (ViewGroup) current.getParent();
-
-                for (int i = 0; i < parent.getChildCount(); i++) {
-                    View sibling = parent.getChildAt(i);
-                    if (sibling == current) continue;
-                    if (parent == root && sibling == extensionOverlay) continue;
-                    if (sibling.getVisibility() != View.GONE) {
-                        NATIVE_LYRICS_HIDDEN.add(new NativeLyricsVisibilityState(sibling));
-                        sibling.setVisibility(View.GONE);
-                    }
-                }
-
-                ViewGroup.LayoutParams params = current.getLayoutParams();
-                if (params != null) {
-                    NATIVE_LYRICS_EXPANDED.add(new NativeLyricsLayoutState(current));
-                    params.width = ViewGroup.LayoutParams.MATCH_PARENT;
-                    params.height = ViewGroup.LayoutParams.MATCH_PARENT;
-                    current.setLayoutParams(params);
-                }
-
-                if (parent == root) break;
-                current = parent;
-            }
-
-            if (extensionOverlay != null && extensionOverlay.getParent() == root) {
-                extensionOverlay.setVisibility(View.VISIBLE);
-                TextView close = new TextView(root.getContext());
-                close.setText("×");
-                close.setTextColor(Color.WHITE);
-                close.setTextSize(32.0f);
-                close.setGravity(Gravity.CENTER);
-                close.setBackground(createCloseButtonBackground());
-                close.setElevation(dp(root.getContext(), 16));
-                close.setOnClickListener(view -> closeNativeLyrics());
-                FrameLayout.LayoutParams closeParams = new FrameLayout.LayoutParams(
-                    dp(root.getContext(), 48), dp(root.getContext(), 48),
-                    Gravity.TOP | Gravity.END
-                );
-                closeParams.topMargin = dp(root.getContext(), 14);
-                closeParams.rightMargin = dp(root.getContext(), 14);
-                extensionOverlay.addView(close, closeParams);
-                close.bringToFront();
-                nativeLyricsCloseButton = close;
-            }
-
-            nativeLyricsFullscreen = true;
-            keepLyricsCardHiddenUntil = SystemClock.uptimeMillis() + 350L;
-            root.requestLayout();
-            Log.i(TAG, "Native Lyrics expanded in place; hiddenSiblings="
-                + NATIVE_LYRICS_HIDDEN.size() + ", expandedViews=" + NATIVE_LYRICS_EXPANDED.size());
-        } catch (RuntimeException error) {
-            Log.e(TAG, "Could not expand native Lyrics in place; restoring layout", error);
-            restoreNativeLyricsPresentation();
-            lyricsOpenedFromCard = false;
-            nativeLyricsFullscreen = false;
-        }
-    }
-
-    private static Drawable createCloseButtonBackground() {
-        GradientDrawable background = new GradientDrawable();
-        background.setShape(GradientDrawable.OVAL);
-        background.setColor(Color.argb(170, 35, 38, 44));
-        background.setStroke(1, Color.argb(120, 255, 255, 255));
-        return background;
-    }
-
-    private static void closeNativeLyrics() {
-        Object fullPlayer = activeFullPlayerController.get();
-        if (fullPlayer != null) {
-            try {
-                Object lyricsController = readField(fullPlayer, "s");
-                Method visibilityMethod = lyricsController.getClass().getDeclaredMethod(
-                    "e", lyricsController.getClass(), boolean.class
-                );
-                visibilityMethod.setAccessible(true);
-                visibilityMethod.invoke(null, lyricsController, false);
-            } catch (Exception error) {
-                Log.w(TAG, "Samsung native Lyrics close callback failed", error);
-            }
-        }
-
-        MAIN.postDelayed(() -> {
-            restoreNativeLyricsPresentation();
-            nativeLyricsView = null;
-            nativeLyricsFullscreen = false;
-            lyricsOpenedFromCard = false;
-            keepLyricsCardHiddenUntil = 0L;
-            if (activeText != null) renderCurrentLine();
-        }, 120L);
-    }
-
-    private static void restoreNativeLyricsPresentation() {
-        View close = nativeLyricsCloseButton;
-        if (close != null && close.getParent() instanceof ViewGroup) {
-            ((ViewGroup) close.getParent()).removeView(close);
-        }
-        nativeLyricsCloseButton = null;
-
-        for (int i = NATIVE_LYRICS_EXPANDED.size() - 1; i >= 0; i--) {
-            NativeLyricsLayoutState state = NATIVE_LYRICS_EXPANDED.get(i);
-            try {
-                if (state.params != null) {
-                    state.params.width = state.width;
-                    state.params.height = state.height;
-                    state.view.setLayoutParams(state.params);
-                }
-            } catch (RuntimeException error) {
-                Log.w(TAG, "Could not restore a native Lyrics LayoutParams object", error);
-            }
-        }
-        NATIVE_LYRICS_EXPANDED.clear();
-
-        for (int i = NATIVE_LYRICS_HIDDEN.size() - 1; i >= 0; i--) {
-            NativeLyricsVisibilityState state = NATIVE_LYRICS_HIDDEN.get(i);
-            try {
-                state.view.setVisibility(state.visibility);
-            } catch (RuntimeException error) {
-                Log.w(TAG, "Could not restore a Now Playing sibling visibility", error);
-            }
-        }
-        NATIVE_LYRICS_HIDDEN.clear();
-
-        nativeLyricsFullscreen = false;
-        ViewGroup root = activeRoot;
-        if (root != null) root.requestLayout();
     }
 
 

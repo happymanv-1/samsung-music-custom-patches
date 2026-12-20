@@ -69,12 +69,7 @@ val inlineSyncedLyricsPatch = patch(
             "invoke-static { p1 }, $EXTENSION_CLASS->blockAlbumViewHolder(Ljava/lang/Object;)V"
         )
 
-        // Use p0 (the Full Player controller), not p1 (a reused ViewGroup register).
-        // This avoids the register-type VerifyError previously seen on Android 17.
-        FullPlayerDetachFingerprint.method.addInstructions(
-            0,
-            "invoke-static { p0 }, $EXTENSION_CLASS->detachActive(Ljava/lang/Object;)V"
-        )
+        // Let Samsung Music own its Full Player/Lyrics scene transition and cleanup.
     }
 }
 
