@@ -1065,12 +1065,17 @@ public final class InlineLyricsExtension {
      * service-v3.a.b -> player.x.a -> player.k.b -> player.source.v.position().
      */
     /** Uses the same player-position repository path as Samsung's LyricsPosition helper. */
+    /**
+     * Mirrors Samsung's exact LyricsPosition.c() access chain:
+     * service.v3.a.b (repository/player/x) -> x.a (player/k)
+     * -> k.b (player/source/v) -> source.position().
+     */
     private static long readPlayerPositionMs() throws Exception {
-        Class<?> accessor = Class.forName("com.samsung.android.app.music.repository.player.x");
-        Method getPlayer = accessor.getDeclaredMethod("f");
-        getPlayer.setAccessible(true);
-        Object playerRepository = getPlayer.invoke(null);
-        Object source = readField(playerRepository, "a");
+        Object repositoryAccessor = readStaticField(
+            "com.samsung.android.app.musiclibrary.core.service.v3.a", "b"
+        );
+        Object playerRepository = readField(repositoryAccessor, "a");
+        Object source = readField(playerRepository, "b");
         Object position = invoke(source, "position", new Class<?>[]{});
         long value = ((Number) position).longValue();
         latestPlayerPositionMs = value;
