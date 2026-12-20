@@ -16,6 +16,7 @@ import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -800,6 +801,31 @@ public final class InlineLyricsExtension {
         );
     }
 
+    /**
+     * Removes only our overlay when the Full Player root is actually detached or released.
+     * The native Lyrics transition must not call this: it keeps Samsung's own scene tree intact.
+     */
+    public static void detach(ViewGroup root) {
+        if (root == null) return;
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            MAIN.post(() -> detach(root));
+            return;
+        }
+
+        TextView oldText = activeRoot == root ? activeText : null;
+        if (oldText != null) {
+            hideText(oldText);
+            GLASS_BACKDROPS.remove(oldText);
+        }
+        removeOverlay(root);
+        if (activeRoot == root) {
+            activeRoot = null;
+            activeText = null;
+            MAIN.removeCallbacks(TICKER);
+            tickerScheduled = false;
+        }
+    }
+
     private static void removeOverlay(ViewGroup root) {
         releaseCardPositionObserver(root);
         FrameLayout overlay = OVERLAYS.remove(root);
@@ -954,24 +980,104 @@ public final class InlineLyricsExtension {
         if (visible) {
             if (!lyricsOpenedFromCard) return;
             nativeLyricsWasVisible = true;
-            ViewGroup root = activeRoot;
-            if (root != null) detach(root);
+            // Keep the overlay container and Samsung's scene hierarchy intact.
+            // Only hide our card; detaching the root here interrupts the native transition.
+            hideText(activeText);
             return;
         }
 
         if (!lyricsOpenedFromCard && !nativeLyricsWasVisible) return;
 
         MAIN.post(() -> {
-            if (isNativeLyricsVisible()) return;
-            lyricsOpenedFromCard = false;
-            nativeLyricsWasVisible = false;
-
             ViewGroup root = fullPlayerRootRef.get();
-            if (root != null && root.isAttachedToWindow()
-                && activeFullPlayerController.get() == fullPlayer) {
-                attach(root);
+            if (activeFullPlayerController.get() != fullPlayer || root == null) return;
+
+            if (isNativeLyricsVisible()) {
+                // The visibility callback runs before Samsung finishes its animation.
+                // Observe pre-draws until the native LyricsView is actually gone.
+                installNativeLyricsCloseObserver(fullPlayer, root);
+                return;
             }
+
+            restoreInlineCardAfterNativeLyrics(fullPlayer, root);
         });
+    }
+
+    private static final WeakHashMap<ViewGroup, NativeLyricsCloseObserver>
+        NATIVE_LYRICS_CLOSE_OBSERVERS = new WeakHashMap<>();
+
+    private static final class NativeLyricsCloseObserver
+        implements ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener {
+        private final WeakReference<ViewGroup> rootRef;
+        private final WeakReference<Object> controllerRef;
+        private ViewTreeObserver observer;
+
+        NativeLyricsCloseObserver(Object controller, ViewGroup root) {
+            controllerRef = new WeakReference<>(controller);
+            rootRef = new WeakReference<>(root);
+            root.addOnAttachStateChangeListener(this);
+            observer = root.getViewTreeObserver();
+            if (observer.isAlive()) observer.addOnPreDrawListener(this);
+        }
+
+        @Override
+        public boolean onPreDraw() {
+            ViewGroup root = rootRef.get();
+            Object controller = controllerRef.get();
+            if (root == null || controller == null
+                || activeFullPlayerController.get() != controller) {
+                release();
+                return true;
+            }
+            if (!isNativeLyricsVisible()) {
+                release();
+                restoreInlineCardAfterNativeLyrics(controller, root);
+            }
+            return true;
+        }
+
+        @Override public void onViewAttachedToWindow(View view) {}
+
+        @Override
+        public void onViewDetachedFromWindow(View view) {
+            release();
+        }
+
+        void release() {
+            ViewGroup root = rootRef.get();
+            if (root != null) root.removeOnAttachStateChangeListener(this);
+            ViewTreeObserver current = observer;
+            if (current != null && current.isAlive()) {
+                current.removeOnPreDrawListener(this);
+            }
+            observer = null;
+            if (root != null) {
+                synchronized (NATIVE_LYRICS_CLOSE_OBSERVERS) {
+                    if (NATIVE_LYRICS_CLOSE_OBSERVERS.get(root) == this) {
+                        NATIVE_LYRICS_CLOSE_OBSERVERS.remove(root);
+                    }
+                }
+            }
+            rootRef.clear();
+            controllerRef.clear();
+        }
+    }
+
+    private static void installNativeLyricsCloseObserver(Object controller, ViewGroup root) {
+        synchronized (NATIVE_LYRICS_CLOSE_OBSERVERS) {
+            NativeLyricsCloseObserver existing = NATIVE_LYRICS_CLOSE_OBSERVERS.get(root);
+            if (existing != null) return;
+            NativeLyricsCloseObserver observer = new NativeLyricsCloseObserver(controller, root);
+            NATIVE_LYRICS_CLOSE_OBSERVERS.put(root, observer);
+        }
+    }
+
+    private static void restoreInlineCardAfterNativeLyrics(Object controller, ViewGroup root) {
+        if (activeFullPlayerController.get() != controller
+            || fullPlayerRootRef.get() != root) return;
+        lyricsOpenedFromCard = false;
+        nativeLyricsWasVisible = false;
+        if (root.isAttachedToWindow()) attach(root);
     }
 
     /** Opens the original Samsung Lyrics V3 scene using the app's own transition callback. */
