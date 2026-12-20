@@ -71,9 +71,6 @@ public final class InlineLyricsExtension {
     private static boolean nativeLyricsWasVisible;
     private static volatile long latestPlayerPositionMs = -1L;
 
-    private static final long NATIVE_LYRICS_SYNC_TICK_INTERVAL_MS = 120L;
-    private static boolean nativeLyricsTickerScheduled;
-    private static String nativeLyricsSyncFailureSignature;
     private static final WeakHashMap<ViewGroup, NativeLyricsBackCallbackState>
         NATIVE_LYRICS_BACK_CALLBACKS = new WeakHashMap<>();
     private static long fullPlayerAttachGeneration;
@@ -215,44 +212,6 @@ public final class InlineLyricsExtension {
         }
     };
 
-    /**
-     * Samsung's LyricsController.f(long) is its own position-to-highlight update entry point.
-     * Moving LyricsView out of its compact ConstraintLayout slot can stop the controller's
-     * normal scene ticker; keep the exact Samsung update path alive while the full-screen
-     * native LyricsView is hosted by our overlay.
-     */
-    private static final Runnable NATIVE_LYRICS_SYNC_TICKER = new Runnable() {
-        @Override
-        public void run() {
-            Object fullPlayer = activeFullPlayerController.get();
-            ViewGroup root = fullPlayerRootRef.get();
-            if (!nativeLyricsTickerScheduled
-                || !lyricsOpenedFromCard
-                || !nativeLyricsWasVisible
-                || fullPlayer == null
-                || root == null
-                || !isNativeLyricsVisible()) {
-                nativeLyricsTickerScheduled = false;
-                return;
-            }
-
-            try {
-                Object lyricsController = readField(fullPlayer, "s");
-                long positionMs = readPlayerPositionMs();
-                invoke(lyricsController, "f", new Class<?>[] { long.class }, positionMs);
-                nativeLyricsSyncFailureSignature = null;
-            } catch (Exception error) {
-                String signature = error.getClass().getName() + ": " + error.getMessage();
-                if (!signature.equals(nativeLyricsSyncFailureSignature)) {
-                    nativeLyricsSyncFailureSignature = signature;
-                    Log.e(TAG, "Native Lyrics position update failed", error);
-                }
-            }
-
-            MAIN.postDelayed(this, NATIVE_LYRICS_SYNC_TICK_INTERVAL_MS);
-        }
-    };
-
     private static void enableNativeSyncedLyrics(View nativeLyricsView) {
         if (nativeLyricsView == null) return;
         try {
@@ -268,16 +227,29 @@ public final class InlineLyricsExtension {
         }
     }
 
-    private static void startNativeLyricsSyncTicker() {
-        MAIN.removeCallbacks(NATIVE_LYRICS_SYNC_TICKER);
-        nativeLyricsTickerScheduled = true;
-        nativeLyricsSyncFailureSignature = null;
-        MAIN.post(NATIVE_LYRICS_SYNC_TICKER);
-    }
-
-    private static void stopNativeLyricsSyncTicker() {
-        nativeLyricsTickerScheduled = false;
-        MAIN.removeCallbacks(NATIVE_LYRICS_SYNC_TICKER);
+    /**
+     * Re-arms Samsung's internal Lyrics V3 frame loop after the LyricsView is reattached
+     * to the fullscreen host. DEX inspection shows f(long) calls the position helper,
+     * then starts/stops Samsung's Choreographer/Handler callbacks; it is not a position setter.
+     * Samsung itself calls f(0) from onResume() and after loading lyric data.
+     */
+    private static void restartNativeLyricsPositionLoop(Object fullPlayer, ViewGroup root) {
+        if (fullPlayer == null || root == null) return;
+        root.post(() -> {
+            if (!lyricsOpenedFromCard
+                || activeFullPlayerController.get() != fullPlayer
+                || fullPlayerRootRef.get() != root
+                || !isNativeLyricsVisible()) {
+                return;
+            }
+            try {
+                Object lyricsController = readField(fullPlayer, "s");
+                invoke(lyricsController, "f", new Class<?>[] { long.class }, 0L);
+                Log.i(TAG, "Re-armed Samsung Lyrics V3 Choreographer loop after fullscreen attach");
+            } catch (Exception error) {
+                Log.e(TAG, "Could not re-arm Samsung Lyrics V3 position loop", error);
+            }
+        });
     }
 
     private InlineLyricsExtension() {
@@ -1576,7 +1548,7 @@ public final class InlineLyricsExtension {
             root.requestLayout();
 
             installNativeLyricsBackCallback(controller, root);
-            startNativeLyricsSyncTicker();
+            restartNativeLyricsPositionLoop(controller, root);
 
             Log.i(TAG, "Native Lyrics hosted fullscreen; originalParent="
                 + originalParent.getClass().getName()
@@ -1597,7 +1569,6 @@ public final class InlineLyricsExtension {
     private static void restoreNativeLyricsPresentation(ViewGroup root) {
         if (root == null) return;
 
-        stopNativeLyricsSyncTicker();
         releaseNativeLyricsBackCallback(root);
 
         NativeLyricsPresentationState state;
