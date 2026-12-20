@@ -123,3 +123,21 @@ object MiniPlayerAlbumUpdatedFingerprint : Fingerprint(
         "com.samsung.android.app.music.metadata.CP_ATTRS"
     )
 )
+
+
+/** Samsung Music's full-player AlbumView page holder, bound for each album image. */
+object AlbumViewArtworkBoundFingerprint : Fingerprint(
+    definingClass = "Lcom/samsung/android/app/music/player/v3/fullplayer/albumview/B;",
+    name = "n",
+    returnType = "V",
+    parameters = listOf("Landroidx/recyclerview/widget/s0;", "I"),
+    strings = listOf("onBindViewHolder item:")
+)
+
+/** Samsung Music's actual Settings preference click dispatcher. */
+object MusicSettingsPreferenceClickFingerprint : Fingerprint(
+    definingClass = "Lcom/samsung/android/app/music/settings/B;",
+    name = "s0",
+    returnType = "Z",
+    parameters = listOf("Landroidx/preference/Preference;")
+)

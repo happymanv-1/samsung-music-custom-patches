@@ -18,7 +18,19 @@ private val happyManSettingsPatch = patch(default = false) {
     execute {
         MusicSettingsOnViewCreatedFingerprint.method.addInstructions(
             0,
-            "invoke-static { p0 }, $EXTENSION_CLASS->installSettingsEntry(Ljava/lang/Object;)V"
+            "invoke-static { p0, p1 }, $EXTENSION_CLASS->installSettingsEntry(Ljava/lang/Object;Landroid/view/View;)V"
+        )
+
+        MusicSettingsPreferenceClickFingerprint.method.addInstructions(
+            0,
+            """
+                invoke-static { p0, p1 }, $EXTENSION_CLASS->onPreferenceClicked(Ljava/lang/Object;Ljava/lang/Object;)Z
+                move-result v0
+                if-eqz v0, :happy_man_continue
+                const/4 v0, 0x1
+                return v0
+                :happy_man_continue
+            """.trimIndent()
         )
 
     }
@@ -50,6 +62,11 @@ val inlineSyncedLyricsPatch = patch(
         SyncedLyricsLoadedFingerprint.method.addInstructions(
             0,
             "invoke-static { p3 }, $EXTENSION_CLASS->setLyrics(Ljava/lang/Object;)V"
+        )
+
+        AlbumViewArtworkBoundFingerprint.method.addInstructions(
+            0,
+            "invoke-static { p1 }, $EXTENSION_CLASS->blockAlbumViewHolder(Ljava/lang/Object;)V"
         )
 
         // Use p0 (the Full Player controller), not p1 (a reused ViewGroup register).
