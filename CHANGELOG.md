@@ -1,3 +1,9 @@
+## [1.0.0-dev.21](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.20...v1.0.0-dev.21) (2026-12-20)
+
+### 🐛 Bug Fixes
+
+* **lyrics:** expand native Lyrics V3 to fullscreen ([115474e](https://github.com/happymanv-1/samsung-music-custom-patches/commit/115474e8942777f3febf0f66d24e56bb2ca69ce9))
+
 ## [1.0.0-dev.20](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.19...v1.0.0-dev.20) (2026-12-20)
 
 ### 🐛 Bug Fixes
