@@ -1088,6 +1088,8 @@ public final class InlineLyricsExtension {
 
     private static final WeakHashMap<ViewGroup, NativeLyricsCloseObserver>
         NATIVE_LYRICS_CLOSE_OBSERVERS = new WeakHashMap<>();
+    private static final WeakHashMap<ViewGroup, Integer>
+        NATIVE_LYRICS_ORIGINAL_VISIBILITY = new WeakHashMap<>();
 
     private static final int NATIVE_LYRICS_HEADER_BACK_ID = 0x7f0b019c;
     private static final int PLAYER_BACKGROUND_FRAME_ID = 0x7f0b00c7;
@@ -1123,6 +1125,8 @@ public final class InlineLyricsExtension {
         final ViewGroup.LayoutParams originalLayoutParams;
         final int originalIndex;
         final int originalVisibility;
+        final View nativeHeader;
+        final int originalHeaderVisibility;
         final float originalAlpha;
         final float originalElevation;
         final boolean overlayClickable;
@@ -1139,6 +1143,8 @@ public final class InlineLyricsExtension {
             View lyricsView,
             ViewGroup.LayoutParams originalLayoutParams,
             int originalIndex,
+            int originalVisibility,
+            View nativeHeader,
             Object controller
         ) {
             this.root = root;
@@ -1147,7 +1153,10 @@ public final class InlineLyricsExtension {
             this.lyricsView = lyricsView;
             this.originalLayoutParams = originalLayoutParams;
             this.originalIndex = originalIndex;
-            this.originalVisibility = lyricsView.getVisibility();
+            this.originalVisibility = originalVisibility;
+            this.nativeHeader = nativeHeader;
+            this.originalHeaderVisibility = nativeHeader == null
+                ? View.GONE : nativeHeader.getVisibility();
             this.originalAlpha = lyricsView.getAlpha();
             this.originalElevation = lyricsView.getElevation();
             this.overlayClickable = overlay.isClickable();
@@ -1301,6 +1310,13 @@ public final class InlineLyricsExtension {
             return;
         }
 
+        int preOpenVisibility = View.GONE;
+        synchronized (NATIVE_LYRICS_ORIGINAL_VISIBILITY) {
+            Integer savedVisibility = NATIVE_LYRICS_ORIGINAL_VISIBILITY.remove(root);
+            if (savedVisibility != null) preOpenVisibility = savedVisibility;
+        }
+        View nativeHeader = nativeLyricsView.findViewById(0x7f0b0346);
+
         NativeLyricsPresentationState state = new NativeLyricsPresentationState(
             root,
             originalParent,
@@ -1308,6 +1324,8 @@ public final class InlineLyricsExtension {
             nativeLyricsView,
             originalParams,
             originalIndex,
+            preOpenVisibility,
+            nativeHeader,
             controller
         );
 
@@ -1350,6 +1368,11 @@ public final class InlineLyricsExtension {
             nativeLyricsView.setElevation(dp(root.getContext(), 24));
             nativeLyricsView.setVisibility(View.VISIBLE);
             nativeLyricsView.bringToFront();
+
+            // The common Lyrics layout keeps this header GONE in the compact Now Playing
+            // slot. Show the real Samsung header in fullscreen; its title/artist are populated
+            // by the original LyricsController metadata callback.
+            if (nativeHeader != null) nativeHeader.setVisibility(View.VISIBLE);
 
             // Route the native panel's close button through Samsung's LyricsController.
             View close = nativeLyricsView.findViewById(NATIVE_LYRICS_HEADER_BACK_ID);
@@ -1402,6 +1425,9 @@ public final class InlineLyricsExtension {
             state.originalParent.addView(nativeView, index, originalParams);
 
             nativeView.setVisibility(state.originalVisibility);
+            if (state.nativeHeader != null) {
+                state.nativeHeader.setVisibility(state.originalHeaderVisibility);
+            }
             nativeView.setAlpha(state.originalAlpha);
             nativeView.setElevation(state.originalElevation);
         } catch (Throwable error) {
@@ -1460,6 +1486,15 @@ public final class InlineLyricsExtension {
             );
             visibilityMethod.setAccessible(true);
 
+            ViewGroup root = fullPlayerRootRef.get();
+            if (root != null) {
+                synchronized (NATIVE_LYRICS_ORIGINAL_VISIBILITY) {
+                    NATIVE_LYRICS_ORIGINAL_VISIBILITY.put(
+                        root, nativeLyricsView.getVisibility()
+                    );
+                }
+            }
+
             lyricsOpenedFromCard = true;
             nativeLyricsWasVisible = false;
             hideText(activeText);
@@ -1481,6 +1516,12 @@ public final class InlineLyricsExtension {
         } catch (Exception error) {
             lyricsOpenedFromCard = false;
             nativeLyricsWasVisible = false;
+            ViewGroup failedRoot = fullPlayerRootRef.get();
+            if (failedRoot != null) {
+                synchronized (NATIVE_LYRICS_ORIGINAL_VISIBILITY) {
+                    NATIVE_LYRICS_ORIGINAL_VISIBILITY.remove(failedRoot);
+                }
+            }
             Log.e(TAG, "Native Samsung Lyrics transition failed", error);
             ViewGroup root = fullPlayerRootRef.get();
             if (root != null && root.isAttachedToWindow()) attach(root);
