@@ -8,6 +8,7 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
@@ -123,6 +124,7 @@ public final class InlineLyricsExtension {
         activeRoot = root;
         activeText = nextText;
         loadGlassSettings(root.getContext());
+        resolveNativeLyricsArtworkClickTarget(root);
         resolveNativeLyricsArtworkClickTarget(root);
         Log.i(TAG, "attach: overlay ready; root=" + root.getClass().getName()
             + ", children=" + root.getChildCount());
@@ -538,57 +540,161 @@ public final class InlineLyricsExtension {
         TextView textView = activeText;
         Object model = lyricsModel;
 
-        if (textView == null || model == null) {
+        if (textView == null) return;
+        if (isNativeLyricsVisible() || SystemClock.uptimeMillis() < keepLyricsCardHiddenUntil) {
+            hideText(textView);
+            return;
+        }
+        if (model == null) {
             hideText(textView);
             return;
         }
 
         try {
+            Object syncedFlag = invoke(model, "I", new Class<?>[]{});
+            if (syncedFlag instanceof Boolean && !((Boolean) syncedFlag)) {
+                renderPlainLyrics(model, textView);
+                return;
+            }
+
             long positionMs = readPlayerPositionMs();
-            int lineIndex = ((Number) invoke(model, "u0", new Class<?>[]{long.class}, positionMs)).intValue();
+            int lineIndex = ((Number) invoke(
+                model, "u0", new Class<?>[]{long.class}, positionMs
+            )).intValue();
             if (lineIndex < 0) {
-                hideText(textView);
+                renderPlainLyrics(model, textView);
                 return;
             }
 
             Object line = invoke(model, "t0", new Class<?>[]{int.class}, lineIndex);
             if (line == null) {
-                hideText(textView);
+                renderPlainLyrics(model, textView);
                 return;
             }
 
-            // Samsung Music's own Lyrics V3 updater reads line text via toString().
             String lyric = line.toString().trim();
             if (lyric.isEmpty()) {
-                hideText(textView);
+                renderPlainLyrics(model, textView);
                 return;
             }
-
-            if (!lyric.contentEquals(textView.getText())) {
-                textView.setText(lyric);
-                if (lineIndex != lastRenderedLineIndex) {
-                    Log.i(TAG, "Rendered synced lyric line; index=" + lineIndex
-                        + ", chars=" + lyric.length());
-                    lastRenderedLineIndex = lineIndex;
-                }
-            }
-            lastRenderFailureSignature = null;
-            if (textView.getVisibility() != View.VISIBLE) {
-                textView.setVisibility(View.VISIBLE);
-            }
+            showCardText(textView, lyric, lineIndex);
         } catch (Exception error) {
-            Throwable cause = error instanceof InvocationTargetException
-                && ((InvocationTargetException) error).getCause() != null
-                ? ((InvocationTargetException) error).getCause()
-                : error;
-            String signature = cause.getClass().getName() + ":" + cause.getMessage();
-            if (!signature.equals(lastRenderFailureSignature)) {
-                lastRenderFailureSignature = signature;
-                Log.e(TAG, "renderCurrentLine failed; model="
-                    + model.getClass().getName() + ", error=" + signature, cause);
+            // Plain lyrics do not expose the synchronized timing lookup.
+            try {
+                renderPlainLyrics(model, textView);
+            } catch (Exception fallbackError) {
+                Throwable cause = error instanceof InvocationTargetException
+                    && ((InvocationTargetException) error).getCause() != null
+                    ? ((InvocationTargetException) error).getCause()
+                    : error;
+                String signature = cause.getClass().getName() + ":" + cause.getMessage();
+                if (!signature.equals(lastRenderFailureSignature)) {
+                    lastRenderFailureSignature = signature;
+                    Log.e(TAG, "renderCurrentLine failed; model="
+                        + model.getClass().getName() + ", error=" + signature, cause);
+                    Log.e(TAG, "Plain-lyrics fallback also failed", fallbackError);
+                }
+                hideText(textView);
             }
-            hideText(textView);
         }
+    }
+
+    private static void renderPlainLyrics(Object model, TextView textView) throws Exception {
+        int count = ((Number) invoke(model, "getCount", new Class<?>[]{})).intValue();
+        StringBuilder lines = new StringBuilder();
+        int appended = 0;
+        for (int i = 0; i < count && appended < 2; i++) {
+            Object line = invoke(model, "t0", new Class<?>[]{int.class}, i);
+            if (line == null) continue;
+            String value = line.toString().trim();
+            if (value.isEmpty()) continue;
+            if (lines.length() > 0) lines.append('\n');
+            lines.append(value);
+            appended++;
+        }
+        if (lines.length() == 0) {
+            hideText(textView);
+            return;
+        }
+        showCardText(textView, lines.toString(), -1);
+    }
+
+    private static void showCardText(TextView textView, String lyric, int lineIndex) {
+        if (!lyric.contentEquals(textView.getText())) {
+            textView.setText(lyric);
+            if (lineIndex != lastRenderedLineIndex) {
+                Log.i(TAG, "Rendered lyric card; index=" + lineIndex
+                    + ", chars=" + lyric.length());
+                lastRenderedLineIndex = lineIndex;
+            }
+        }
+        lastRenderFailureSignature = null;
+        if (textView.getVisibility() != View.VISIBLE) {
+            textView.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private static boolean isNativeLyricsVisible() {
+        Object controller = activeFullPlayerController.get();
+        if (controller == null) return false;
+        try {
+            Object lyricsController = readField(controller, "s");
+            Object nativeView = readField(lyricsController, "g");
+            if (!(nativeView instanceof View)) return false;
+            View view = (View) nativeView;
+            return view.getVisibility() == View.VISIBLE
+                && view.getAlpha() > 0.02f
+                && view.getWidth() > 0
+                && view.getHeight() > 0;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static void resolveNativeLyricsArtworkClickTarget(ViewGroup root) {
+        ImageView artwork = findLargestArtworkView(root, new long[] { 0L });
+        if (artwork == null) {
+            nativeLyricsClickTarget = new WeakReference<>(null);
+            return;
+        }
+
+        View target = artwork;
+        View current = artwork;
+        while (current != null) {
+            if (current.hasOnClickListeners()) {
+                target = current;
+                break;
+            }
+            if (current == root) break;
+            current = current.getParent() instanceof View
+                ? (View) current.getParent()
+                : null;
+        }
+
+        nativeLyricsClickTarget = new WeakReference<>(target);
+        target.setClickable(false);
+        Log.i(TAG, "Native Lyrics click target resolved: " + target.getClass().getName());
+    }
+
+    private static void openNativeLyrics() {
+        View target = nativeLyricsClickTarget.get();
+        if (target == null) {
+            Log.w(TAG, "Cannot open native Lyrics: album artwork click target not found");
+            return;
+        }
+        keepLyricsCardHiddenUntil = SystemClock.uptimeMillis() + 1800L;
+        hideText(activeText);
+        boolean opened = false;
+        try {
+            opened = target.callOnClick();
+            if (!opened) {
+                target.performClick();
+                opened = true;
+            }
+        } catch (RuntimeException error) {
+            Log.e(TAG, "Native Lyrics click forwarding failed", error);
+        }
+        Log.i(TAG, "Native Lyrics open requested through album artwork listener: " + opened);
     }
 
     private static void hideText(TextView textView) {
