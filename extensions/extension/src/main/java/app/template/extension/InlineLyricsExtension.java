@@ -1365,8 +1365,9 @@ public final class InlineLyricsExtension {
                 }
             );
 
-            // PRIORITY_DEFAULT = 0. Lyrics should handle Back before the Activity.
-            register.invoke(dispatcher, 0, callback);
+            // PRIORITY_OVERLAY = 1_000_000. The fullscreen Lyrics overlay must consume
+            // Back before the Activity or the underlying player/library scene.
+            register.invoke(dispatcher, 1_000_000, callback);
             synchronized (NATIVE_LYRICS_BACK_CALLBACKS) {
                 NATIVE_LYRICS_BACK_CALLBACKS.put(
                     root, new NativeLyricsBackCallbackState(dispatcher, callback, unregister)
