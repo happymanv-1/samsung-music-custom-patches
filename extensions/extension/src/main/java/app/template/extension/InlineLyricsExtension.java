@@ -798,8 +798,21 @@ public final class InlineLyricsExtension {
     public static boolean shouldAllowNativeLyricsVisibility(
         Object lyricsController, boolean visible
     ) {
-        if (!visible) return true;
-        if (!nativeLyricsOpenRequested) {
+        if (!visible) {
+            // Let Samsung close its native screen, then release the card-origin state.
+            MAIN.postDelayed(() -> {
+                if (!isNativeLyricsVisible()) {
+                    lyricsOpenedFromCard = false;
+                    keepLyricsCardHiddenUntil = 0L;
+                }
+            }, 400L);
+            return true;
+        }
+
+        boolean cardOwnsNativeScreen = lyricsOpenedFromCard
+            && (isNativeLyricsVisible()
+                || SystemClock.uptimeMillis() < keepLyricsCardHiddenUntil);
+        if (!nativeLyricsOpenRequested && !cardOwnsNativeScreen) {
             Log.i(TAG, "Ignored native Lyrics open not requested by Happy Man card");
             return false;
         }
