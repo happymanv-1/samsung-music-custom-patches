@@ -1310,6 +1310,11 @@ public final class InlineLyricsExtension {
                 original,
                 controller
             );
+            // Publish the rollback state before mutating visibility or constraints, so any
+            // partial failure can restore every change made below.
+            synchronized (NATIVE_LYRICS_PRESENTATIONS) {
+                NATIVE_LYRICS_PRESENTATIONS.put(root, state);
+            }
 
             // Keep only Samsung's native lyrics container and the two artwork/background
             // layers. Hide the toolbar, metadata, progress bar, seek bar, and player controls.
@@ -1336,10 +1341,6 @@ public final class InlineLyricsExtension {
             View headerBack = lyricsContainer.findViewById(NATIVE_LYRICS_HEADER_BACK_ID);
             if (headerBack != null && !headerBack.hasOnClickListeners()) {
                 headerBack.setOnClickListener(v -> closeNativeLyrics(controller));
-            }
-
-            synchronized (NATIVE_LYRICS_PRESENTATIONS) {
-                NATIVE_LYRICS_PRESENTATIONS.put(root, state);
             }
 
             Log.i(TAG, "Native Lyrics expanded using Samsung ConstraintSet; root="
