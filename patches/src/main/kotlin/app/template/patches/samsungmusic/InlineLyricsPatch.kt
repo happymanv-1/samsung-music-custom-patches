@@ -6,22 +6,49 @@ import app.template.patches.shared.Constants.SAMSUNG_MUSIC
 
 private const val EXTENSION_CLASS = "Lapp/template/extension/InlineLyricsExtension;"
 
-@Suppress("unused")
-val inlineSyncedLyricsPatch = patch(
-    name = "Inline synchronized lyrics",
-    description = "Displays the current synchronized lyric line on the Now Playing screen.",
-    default = false
-) {
+/**
+ * Adds the Happy Man Patches entry to Samsung Music's existing Settings screen.
+ * This dependency is intentionally unnamed so it is bundled with the two public
+ * visual patches, rather than appearing as a separate patch in Morphe Manager.
+ */
+private val happyManSettingsPatch = patch(default = false) {
     compatibleWith(SAMSUNG_MUSIC)
     extendWith("extensions/extension.mpe")
 
     execute {
-        // Preserve the original ViewGroup parameter before Samsung Music reuses p1
-        // as a temporary register. The extension posts attach until the scene setup
-        // method has returned, so the overlay is added above the completed UI.
+        MusicSettingsOnViewCreatedFingerprint.method.addInstructions(
+            0,
+            "invoke-static { p0 }, $EXTENSION_CLASS->installSettingsEntry(Ljava/lang/Object;)V"
+        )
+
+        MusicSettingsPreferenceClickFingerprint.method.addInstructions(
+            0,
+            """
+                invoke-static { p0, p1 }, $EXTENSION_CLASS->onPreferenceClicked(Ljava/lang/Object;Ljava/lang/Object;)Z
+                move-result v0
+                if-eqz v0, :happy_man_continue
+                const/4 v0, 0x1
+                return v0
+                :happy_man_continue
+            """.trimIndent()
+        )
+    }
+}
+
+@Suppress("unused")
+val inlineSyncedLyricsPatch = patch(
+    name = "Inline synchronized lyrics",
+    description = "Displays synchronized or plain lyrics inside Now Playing and opens Samsung Music's native lyrics view when tapped.",
+    default = false
+) {
+    compatibleWith(SAMSUNG_MUSIC)
+    dependsOn(happyManSettingsPatch)
+
+    execute {
+        // Preserve the original controller and ViewGroup before Samsung Music reuses p1.
         FullPlayerCreateUiFingerprint.method.addInstructions(
             0,
-            "invoke-static { p1 }, $EXTENSION_CLASS->attachAfter(Landroid/view/ViewGroup;)V"
+            "invoke-static { p0, p1 }, $EXTENSION_CLASS->attachAfter(Ljava/lang/Object;Landroid/view/ViewGroup;)V"
         )
 
         // Capture the incoming metadata object before the app reuses its parameter register.
@@ -30,14 +57,13 @@ val inlineSyncedLyricsPatch = patch(
             "invoke-static { p1 }, $EXTENSION_CLASS->onMetadata(Ljava/lang/Object;)V"
         )
 
-        // Capture the lyric model at method entry; p3 may be reused later in the callback.
+        // Capture the generic lyric model; the extension handles both timed and untimed models.
         SyncedLyricsLoadedFingerprint.method.addInstructions(
             0,
             "invoke-static { p3 }, $EXTENSION_CLASS->setLyrics(Ljava/lang/Object;)V"
         )
 
         // The original ViewGroup is only guaranteed to remain in p1 at method entry.
-        // Samsung Music overwrites this register during teardown (with a Boolean).
         FullPlayerDetachFingerprint.method.addInstructions(
             0,
             "invoke-static { p1 }, $EXTENSION_CLASS->detach(Landroid/view/ViewGroup;)V"
@@ -46,10 +72,7 @@ val inlineSyncedLyricsPatch = patch(
 }
 
 /**
- * Adds a translucent, artwork-tinted glass surface to Samsung Music's Mini Player.
- *
- * The hook passes the controller instance; the extension styles its inflated
- * Mini Player view (field k), not the outer scene container.
+ * Adds an artwork-tinted, adjustable Liquid Glass surface to the Mini Player.
  */
 @Suppress("unused")
 val miniPlayerGlassPatch = patch(
@@ -58,7 +81,7 @@ val miniPlayerGlassPatch = patch(
     default = false
 ) {
     compatibleWith(SAMSUNG_MUSIC)
-    extendWith("extensions/extension.mpe")
+    dependsOn(happyManSettingsPatch)
 
     execute {
         MiniPlayerCreateUiFingerprint.method.addInstructions(
