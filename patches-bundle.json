@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-20T12:26:33",
-  "description": "## [1.0.0-dev.11](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.10...v1.0.0-dev.11) (2026-12-20)\n\n### 🐛 Bug Fixes\n\n* **lyrics:** remove verifier-unsafe teardown hook ([19845be](https://github.com/happymanv-1/samsung-music-custom-patches/commit/19845be9b68f7cc65eed6e543979de8960eab39d))\n* **settings:** implement Happy Man entry and prevent host crash ([39cafc3](https://github.com/happymanv-1/samsung-music-custom-patches/commit/39cafc357c63e66d00b8526a125a39cbb68e4849))",
-  "download_url": "https://github.com/happymanv-1/samsung-music-custom-patches/releases/download/v1.0.0-dev.11/patches-1.0.0-dev.11.mpp",
+  "created_at": "2026-12-20T12:53:39",
+  "description": "## [1.0.0-dev.12](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.11...v1.0.0-dev.12) (2026-12-20)\n\n### 🐛 Bug Fixes\n\n* **lyrics:** stabilize player lifecycle and settings interactions ([3d3afe8](https://github.com/happymanv-1/samsung-music-custom-patches/commit/3d3afe8bc1a7f6b1c0db6feaaf3aa2d5c5764f74))",
+  "download_url": "https://github.com/happymanv-1/samsung-music-custom-patches/releases/download/v1.0.0-dev.12/patches-1.0.0-dev.12.mpp",
   "signature_download_url": "",
-  "version": "1.0.0-dev.11"
+  "version": "1.0.0-dev.12"
 }
