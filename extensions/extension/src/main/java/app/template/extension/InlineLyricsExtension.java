@@ -26,6 +26,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
 import java.util.WeakHashMap;
 
 /**
@@ -877,6 +878,9 @@ public final class InlineLyricsExtension {
             return;
         }
 
+        // Restore native fullscreen state before removing our own overlay.
+        restoreNativeLyricsPresentation(root);
+
         // Release all root-bound observers regardless of whether Android is currently
         // inside its detach dispatch. Do not gate listener cleanup on isAttachedToWindow().
         releaseNativeLyricsCloseObserver(root);
@@ -1048,9 +1052,20 @@ public final class InlineLyricsExtension {
         if (visible) {
             if (!lyricsOpenedFromCard) return;
             nativeLyricsWasVisible = true;
-            // Keep the overlay container and Samsung's scene hierarchy intact.
-            // Only hide our card; detaching the root here interrupts the native transition.
             hideText(activeText);
+
+            // The observer runs before Samsung's method body. Apply the native fullscreen
+            // presentation on the next main-loop turn, after LyricsView visibility is updated.
+            ViewGroup root = fullPlayerRootRef.get();
+            if (root != null) {
+                root.post(() -> {
+                    if (lyricsOpenedFromCard
+                        && activeFullPlayerController.get() == fullPlayer
+                        && isNativeLyricsVisible()) {
+                        presentNativeLyricsFullscreen(fullPlayer, root);
+                    }
+                });
+            }
             return;
         }
 
@@ -1073,6 +1088,51 @@ public final class InlineLyricsExtension {
 
     private static final WeakHashMap<ViewGroup, NativeLyricsCloseObserver>
         NATIVE_LYRICS_CLOSE_OBSERVERS = new WeakHashMap<>();
+
+    private static final int NATIVE_LYRICS_CONTAINER_ID = 0x7f0b0345;
+    private static final int NATIVE_LYRICS_HEADER_BACK_ID = 0x7f0b019c;
+    private static final int PLAYER_BACKGROUND_FRAME_ID = 0x7f0b00c7;
+    private static final int PLAYER_TRANSITION_VIEW_ID = 0x7f0b00c9;
+
+    private static final WeakHashMap<ViewGroup, NativeLyricsPresentationState>
+        NATIVE_LYRICS_PRESENTATIONS = new WeakHashMap<>();
+
+    private static final class ViewVisibilityState {
+        final View view;
+        final int visibility;
+
+        ViewVisibilityState(View view) {
+            this.view = view;
+            this.visibility = view.getVisibility();
+        }
+
+        void restore() {
+            view.setVisibility(visibility);
+        }
+    }
+
+    private static final class NativeLyricsPresentationState {
+        final ViewGroup root;
+        final ViewGroup constraintParent;
+        final View lyricsContainer;
+        final Object originalConstraintSet;
+        final ArrayList<ViewVisibilityState> siblingVisibility = new ArrayList<>();
+        final WeakReference<Object> controllerRef;
+
+        NativeLyricsPresentationState(
+            ViewGroup root,
+            ViewGroup constraintParent,
+            View lyricsContainer,
+            Object originalConstraintSet,
+            Object controller
+        ) {
+            this.root = root;
+            this.constraintParent = constraintParent;
+            this.lyricsContainer = lyricsContainer;
+            this.originalConstraintSet = originalConstraintSet;
+            this.controllerRef = new WeakReference<>(controller);
+        }
+    }
 
     private static final class NativeLyricsCloseObserver
         implements ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener {
@@ -1144,9 +1204,206 @@ public final class InlineLyricsExtension {
         if (!fullPlayerSceneActive
             || activeFullPlayerController.get() != controller
             || fullPlayerRootRef.get() != root) return;
+
+        // Restore Samsung's original ConstraintSet and every sibling's saved visibility
+        // before recreating the inline card.
+        restoreNativeLyricsPresentation(root);
+
         lyricsOpenedFromCard = false;
         nativeLyricsWasVisible = false;
         if (root.isAttachedToWindow()) attach(root);
+    }
+
+    /**
+     * Expands Samsung's existing LyricsView container to the Full Player root without moving
+     * the LyricsView or changing its LayoutParams type. The original ConstraintSet is saved
+     * and restored verbatim when native Lyrics closes.
+     *
+     * APK 16.2.46.0 resource layout full_player identifies this include as lyric_container
+     * (0x7f0b0345); on phone layouts it starts at 1x1 and is constrained to the player content.
+     * The bundled ConstraintSet implementation is obfuscated as androidx.constraintlayout.widget.k:
+     * d(ConstraintLayout) clones; e() connects; g()/h() set dimensions; a(ConstraintLayout) applies.
+     */
+    private static void presentNativeLyricsFullscreen(Object controller, ViewGroup root) {
+        if (controller == null || root == null
+            || activeFullPlayerController.get() != controller
+            || fullPlayerRootRef.get() != root) {
+            return;
+        }
+
+        synchronized (NATIVE_LYRICS_PRESENTATIONS) {
+            if (NATIVE_LYRICS_PRESENTATIONS.containsKey(root)) return;
+        }
+
+        try {
+            View lyricsContainer = root.findViewById(NATIVE_LYRICS_CONTAINER_ID);
+            if (lyricsContainer == null) {
+                Log.w(TAG, "Native fullscreen Lyrics: lyric_container id not found");
+                return;
+            }
+
+            android.view.ViewParent rawParent = lyricsContainer.getParent();
+            if (!(rawParent instanceof ViewGroup)) {
+                Log.w(TAG, "Native fullscreen Lyrics: lyric_container has no ViewGroup parent");
+                return;
+            }
+            ViewGroup constraintParent = (ViewGroup) rawParent;
+
+            Class<?> constraintLayoutClass =
+                Class.forName("androidx.constraintlayout.widget.ConstraintLayout");
+            if (!constraintLayoutClass.isInstance(constraintParent)) {
+                Log.w(TAG, "Native fullscreen Lyrics: unexpected parent type "
+                    + constraintParent.getClass().getName());
+                return;
+            }
+
+            Class<?> constraintSetClass =
+                Class.forName("androidx.constraintlayout.widget.k");
+            Object original = constraintSetClass.getDeclaredConstructor().newInstance();
+            Method cloneMethod = constraintSetClass.getDeclaredMethod(
+                "d", constraintLayoutClass
+            );
+            cloneMethod.setAccessible(true);
+            cloneMethod.invoke(original, constraintParent);
+
+            Object fullscreen = constraintSetClass.getDeclaredConstructor().newInstance();
+            cloneMethod.invoke(fullscreen, constraintParent);
+
+            int lyricsId = lyricsContainer.getId();
+            if (lyricsId == View.NO_ID) {
+                Log.w(TAG, "Native fullscreen Lyrics: lyric_container has no ID");
+                return;
+            }
+
+            Method connect = constraintSetClass.getDeclaredMethod(
+                "e", int.class, int.class, int.class, int.class
+            );
+            Method setWidth = constraintSetClass.getDeclaredMethod(
+                "g", int.class, int.class
+            );
+            Method setHeight = constraintSetClass.getDeclaredMethod(
+                "h", int.class, int.class
+            );
+            Method apply = constraintSetClass.getDeclaredMethod(
+                "a", constraintLayoutClass
+            );
+            connect.setAccessible(true);
+            setWidth.setAccessible(true);
+            setHeight.setAccessible(true);
+            apply.setAccessible(true);
+
+            // ConstraintSet side constants: TOP=3, BOTTOM=4, START=6, END=7.
+            // Parent ID 0 means the containing ConstraintLayout.
+            connect.invoke(fullscreen, lyricsId, 3, 0, 3);
+            connect.invoke(fullscreen, lyricsId, 4, 0, 4);
+            connect.invoke(fullscreen, lyricsId, 6, 0, 6);
+            connect.invoke(fullscreen, lyricsId, 7, 0, 7);
+
+            // MATCH_CONSTRAINT in ConstraintLayout. No Samsung view is reparented.
+            setWidth.invoke(fullscreen, lyricsId, 0);
+            setHeight.invoke(fullscreen, lyricsId, 0);
+
+            NativeLyricsPresentationState state = new NativeLyricsPresentationState(
+                root,
+                constraintParent,
+                lyricsContainer,
+                original,
+                controller
+            );
+
+            // Keep only Samsung's native lyrics container and the two artwork/background
+            // layers. Hide the toolbar, metadata, progress bar, seek bar, and player controls.
+            // Guidelines and barriers remain present because ConstraintLayout needs them.
+            for (int i = 0; i < constraintParent.getChildCount(); i++) {
+                View child = constraintParent.getChildAt(i);
+                if (child == lyricsContainer
+                    || child.getId() == PLAYER_BACKGROUND_FRAME_ID
+                    || child.getId() == PLAYER_TRANSITION_VIEW_ID
+                    || isConstraintHelper(child)) {
+                    continue;
+                }
+
+                state.siblingVisibility.add(new ViewVisibilityState(child));
+                child.setVisibility(View.GONE);
+            }
+
+            apply.invoke(fullscreen, constraintParent);
+            constraintParent.requestLayout();
+
+            // The Lyrics panel header contains the original artwork/title area and back icon.
+            // Leave Samsung's existing click listener untouched; provide a fallback only if
+            // that resource variant does not wire one.
+            View headerBack = lyricsContainer.findViewById(NATIVE_LYRICS_HEADER_BACK_ID);
+            if (headerBack != null && !headerBack.hasOnClickListeners()) {
+                headerBack.setOnClickListener(v -> closeNativeLyrics(controller));
+            }
+
+            synchronized (NATIVE_LYRICS_PRESENTATIONS) {
+                NATIVE_LYRICS_PRESENTATIONS.put(root, state);
+            }
+
+            Log.i(TAG, "Native Lyrics expanded using Samsung ConstraintSet; root="
+                + root.getWidth() + "x" + root.getHeight()
+                + ", lyrics=" + lyricsContainer.getClass().getName());
+        } catch (Throwable error) {
+            Log.e(TAG, "Could not expand Samsung native Lyrics container", error);
+            // If constraint application or sibling hiding failed midway, restore any
+            // recorded visibility and original constraints before returning.
+            restoreNativeLyricsPresentation(root);
+        }
+    }
+
+    private static boolean isConstraintHelper(View view) {
+        String name = view.getClass().getName();
+        return name.contains("Guideline") || name.contains("Barrier");
+    }
+
+    private static void restoreNativeLyricsPresentation(ViewGroup root) {
+        if (root == null) return;
+        NativeLyricsPresentationState state;
+        synchronized (NATIVE_LYRICS_PRESENTATIONS) {
+            state = NATIVE_LYRICS_PRESENTATIONS.remove(root);
+        }
+        if (state == null) return;
+
+        try {
+            Class<?> constraintLayoutClass =
+                Class.forName("androidx.constraintlayout.widget.ConstraintLayout");
+            Class<?> constraintSetClass =
+                Class.forName("androidx.constraintlayout.widget.k");
+            Method apply = constraintSetClass.getDeclaredMethod(
+                "a", constraintLayoutClass
+            );
+            apply.setAccessible(true);
+            apply.invoke(state.originalConstraintSet, state.constraintParent);
+        } catch (Throwable error) {
+            Log.e(TAG, "Could not restore original native Lyrics constraints", error);
+        }
+
+        for (ViewVisibilityState childState : state.siblingVisibility) {
+            try {
+                childState.restore();
+            } catch (RuntimeException error) {
+                Log.w(TAG, "Could not restore a Full Player child visibility", error);
+            }
+        }
+
+        state.constraintParent.requestLayout();
+        Log.i(TAG, "Restored Samsung Full Player layout after native Lyrics");
+    }
+
+    private static void closeNativeLyrics(Object fullPlayer) {
+        if (fullPlayer == null || activeFullPlayerController.get() != fullPlayer) return;
+        try {
+            Object lyricsController = readField(fullPlayer, "s");
+            Method visibilityMethod = lyricsController.getClass().getDeclaredMethod(
+                "e", lyricsController.getClass(), boolean.class
+            );
+            visibilityMethod.setAccessible(true);
+            visibilityMethod.invoke(null, lyricsController, false);
+        } catch (Exception error) {
+            Log.e(TAG, "Could not close Samsung native Lyrics", error);
+        }
     }
 
     /** Opens the original Samsung Lyrics V3 scene using the app's own transition callback. */
@@ -1173,8 +1430,20 @@ public final class InlineLyricsExtension {
             nativeLyricsWasVisible = false;
             hideText(activeText);
 
-            // Samsung's original callback performs the native scene switch and animation.
+            // Samsung's original method still owns LyricsView/model/RecyclerView state.
+            // After it returns, expand only lyric_container via the original ConstraintSet API.
             visibilityMethod.invoke(null, lyricsController, true);
+
+            ViewGroup root = fullPlayerRootRef.get();
+            if (root != null) {
+                root.post(() -> {
+                    if (lyricsOpenedFromCard
+                        && activeFullPlayerController.get() == fullPlayer
+                        && isNativeLyricsVisible()) {
+                        presentNativeLyricsFullscreen(fullPlayer, root);
+                    }
+                });
+            }
         } catch (Exception error) {
             lyricsOpenedFromCard = false;
             nativeLyricsWasVisible = false;
