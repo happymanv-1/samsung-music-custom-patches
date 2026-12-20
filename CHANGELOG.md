@@ -1,3 +1,23 @@
+## [1.0.0-dev.10](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.9...v1.0.0-dev.10) (2026-12-20)
+
+### ✨ New Features
+
+* **lyrics:** attach settings state, real blur background and card click ([60a4d53](https://github.com/happymanv-1/samsung-music-custom-patches/commit/60a4d5361572007dc2228059905d000896a65aa3))
+* **lyrics:** render untimed lyrics and forward card taps to native lyrics ([597914b](https://github.com/happymanv-1/samsung-music-custom-patches/commit/597914ba9d8bd6dd7254de193d1d110ee223ca88))
+* **miniplayer:** fingerprint album-art load callback ([9df5fa2](https://github.com/happymanv-1/samsung-music-custom-patches/commit/9df5fa2a7a2d8ec4a4d8ec38a4bd6999506d8393))
+* **miniplayer:** refresh tint when new album artwork loads ([e10e2fc](https://github.com/happymanv-1/samsung-music-custom-patches/commit/e10e2fc4d500505355e7e56e312308e9e5634981))
+* **settings:** add Happy Man Patches preference and live glass controls ([dc5154b](https://github.com/happymanv-1/samsung-music-custom-patches/commit/dc5154b0efde47e1c74d356389b464483c8d1542))
+* **settings:** add live glass blur preview view ([92425d0](https://github.com/happymanv-1/samsung-music-custom-patches/commit/92425d011639d5bb23e0192e04f104ff5ae07683))
+* **settings:** bundle Happy Man Patches entry with Samsung Music visual patches ([361afbc](https://github.com/happymanv-1/samsung-music-custom-patches/commit/361afbcb27be48c5e8ad6ea2943ecef6bcbaa265))
+* **settings:** fingerprint Samsung Music native preferences callbacks ([6f9cefa](https://github.com/happymanv-1/samsung-music-custom-patches/commit/6f9cefa2ce03d79ec0c903cb6bc079cd8a9ad922))
+* **ui:** add adjustable real backdrop blur drawable ([84d5673](https://github.com/happymanv-1/samsung-music-custom-patches/commit/84d5673e904e33ad47695e5064fe9789c07ec80d))
+
+### 🐛 Bug Fixes
+
+* **lyrics:** disable only the original album-art click target ([44ff9e9](https://github.com/happymanv-1/samsung-music-custom-patches/commit/44ff9e95d93cd63fc8a03f029b62f1777cfecb02))
+* **miniplayer:** sample the exact album switcher after artwork load ([00f9aa5](https://github.com/happymanv-1/samsung-music-custom-patches/commit/00f9aa52da06a51c00d6c5eb61ab63f17c3a6eb6))
+* **ui:** tint Mini Player from current AlbumSwitcher and apply blur settings ([ba5fa01](https://github.com/happymanv-1/samsung-music-custom-patches/commit/ba5fa018836d5bfe2ab9ee2166368cfc58e4a775))
+
 ## [1.0.0-dev.9](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.8...v1.0.0-dev.9) (2026-12-20)
 
 ### 🐛 Bug Fixes
