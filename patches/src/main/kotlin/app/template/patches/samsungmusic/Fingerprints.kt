@@ -100,3 +100,21 @@ object SyncedLyricPositionFingerprint : Fingerprint(
         opcode(Opcode.MOVE_RESULT, MatchAfterImmediately())
     )
 )
+
+
+/** Samsung Music's native Preferences screen lifecycle. */
+object MusicSettingsOnViewCreatedFingerprint : Fingerprint(
+    definingClass = "Lcom/samsung/android/app/music/settings/B;",
+    name = "onViewCreated",
+    returnType = "V",
+    parameters = listOf("Landroid/view/View;", "Landroid/os/Bundle;"),
+    strings = listOf("preferenceKey")
+)
+
+/** Native Preference row click callback; lets Happy Man Patches intercept only its own row. */
+object MusicSettingsPreferenceClickFingerprint : Fingerprint(
+    definingClass = "Lcom/samsung/android/app/music/settings/B;",
+    name = "s0",
+    returnType = "Z",
+    parameters = listOf("Landroidx/preference/Preference;")
+)
