@@ -63,11 +63,9 @@ val inlineSyncedLyricsPatch = patch(
             "invoke-static { p3 }, $EXTENSION_CLASS->setLyrics(Ljava/lang/Object;)V"
         )
 
-        // The original ViewGroup is only guaranteed to remain in p1 at method entry.
-        FullPlayerDetachFingerprint.method.addInstructions(
-            0,
-            "invoke-static { p1 }, $EXTENSION_CLASS->detach(Landroid/view/ViewGroup;)V"
-        )
+        // Cleanup is handled by an OnAttachStateChangeListener on the player root.
+        // Do not inject into Samsung's obfuscated j(ViewGroup) teardown method: its
+        // verifier rejects the modified register state on Android 17.
     }
 }
 
