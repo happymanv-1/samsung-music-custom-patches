@@ -1,6 +1,7 @@
 package app.template.extension;
 
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.widget.LinearLayout;
@@ -1324,7 +1325,7 @@ public final class InlineLyricsExtension {
         }
 
         try {
-            Activity activity = Utils.getActivity();
+            Activity activity = findActivity(root.getContext());
             if (activity == null) {
                 Log.w(TAG, "Cannot register Lyrics Back callback: Activity unavailable");
                 return;
@@ -2014,6 +2015,19 @@ public final class InlineLyricsExtension {
             }
         }
         throw new NoSuchFieldException(type.getName() + "." + fieldName);
+    }
+
+    private static Activity findActivity(Context context) {
+        Context current = context;
+        while (current instanceof ContextWrapper wrapper) {
+            if (current instanceof Activity activity) {
+                return activity;
+            }
+            Context base = wrapper.getBaseContext();
+            if (base == current) break;
+            current = base;
+        }
+        return current instanceof Activity ? (Activity) current : null;
     }
 
     private static int statusBarInsetTop(View view) {
