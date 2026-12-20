@@ -27,6 +27,17 @@ object FullPlayerCreateUiFingerprint : Fingerprint(
     )
 )
 
+/**
+ * Samsung creates Lyrics V3 and installs the album-art G9(action=21) callback in this
+ * static factory. The callback must be replaced only after the factory has assigned it.
+ */
+object FullPlayerLyricsControllerFactoryFingerprint : Fingerprint(
+    definingClass = "Lcom/samsung/android/app/music/player/fullplayer/k;",
+    name = "u",
+    returnType = "Lcom/samsung/android/app/music/lyrics/v3/e;",
+    parameters = listOf("Lcom/samsung/android/app/music/player/fullplayer/k;")
+)
+
 /** Full Player scene detach; preserves the controller and lyrics model for native transitions. */
 object FullPlayerDetachFingerprint : Fingerprint(
     definingClass = "Lcom/samsung/android/app/music/player/fullplayer/k;",
