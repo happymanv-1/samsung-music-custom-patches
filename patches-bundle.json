@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-19T22:44:08",
-  "description": "## [1.0.0-dev.8](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.7...v1.0.0-dev.8) (2026-12-19)\n\n### 🐛 Bug Fixes\n\n* **ui:** wait for Mini Player inflation before styling ([c962f7c](https://github.com/happymanv-1/samsung-music-custom-patches/commit/c962f7c2b736565251fd570ca4c51c2506c9e667))",
-  "download_url": "https://github.com/happymanv-1/samsung-music-custom-patches/releases/download/v1.0.0-dev.8/patches-1.0.0-dev.8.mpp",
+  "created_at": "2026-12-20T11:47:50",
+  "description": "## [1.0.0-dev.9](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.8...v1.0.0-dev.9) (2026-12-20)\n\n### 🐛 Bug Fixes\n\n* **ui:** sample Mini Player tint from artwork drawable only ([90068f3](https://github.com/happymanv-1/samsung-music-custom-patches/commit/90068f3213d5e24b934b327beb35286cf060a042))",
+  "download_url": "https://github.com/happymanv-1/samsung-music-custom-patches/releases/download/v1.0.0-dev.9/patches-1.0.0-dev.9.mpp",
   "signature_download_url": "",
-  "version": "1.0.0-dev.8"
+  "version": "1.0.0-dev.9"
 }
