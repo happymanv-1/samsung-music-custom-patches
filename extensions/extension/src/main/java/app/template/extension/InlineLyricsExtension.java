@@ -1,6 +1,9 @@
 package app.template.extension;
 
 import android.content.Context;
+import android.app.AlertDialog;
+import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -38,6 +41,7 @@ public final class InlineLyricsExtension {
     private static final int FALLBACK_GLASS_COLOR = Color.rgb(78, 55, 52);
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final WeakHashMap<ViewGroup, FrameLayout> OVERLAYS = new WeakHashMap<>();
+    private static final WeakHashMap<ViewGroup, Boolean> DETACH_LISTENERS = new WeakHashMap<>();
 
     private static volatile Object lyricsModel;
     private static volatile long currentTrackId = Long.MIN_VALUE;
@@ -124,8 +128,18 @@ public final class InlineLyricsExtension {
 
         activeRoot = root;
         activeText = nextText;
+        synchronized (DETACH_LISTENERS) {
+            if (!DETACH_LISTENERS.containsKey(root)) {
+                root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                    @Override public void onViewAttachedToWindow(View view) { }
+                    @Override public void onViewDetachedFromWindow(View view) {
+                        detach(root);
+                    }
+                });
+                DETACH_LISTENERS.put(root, Boolean.TRUE);
+            }
+        }
         loadGlassSettings(root.getContext());
-        resolveNativeLyricsArtworkClickTarget(root);
         resolveNativeLyricsArtworkClickTarget(root);
         Log.i(TAG, "attach: overlay ready; root=" + root.getClass().getName()
             + ", children=" + root.getChildCount());
@@ -768,13 +782,133 @@ public final class InlineLyricsExtension {
     private static void loadGlassSettings(Context context) {
         if (context == null) return;
         android.content.SharedPreferences prefs = context.getSharedPreferences(
-            "happymanv_patches",
+            "happyman_patches",
             Context.MODE_PRIVATE
         );
         glassBlurRadiusDp = Math.max(0, Math.min(40,
             prefs.getInt("glass_blur_radius", 18)));
         glassOpacityPercent = Math.max(0, Math.min(90,
             prefs.getInt("glass_opacity", 32)));
+    }
+
+    /**
+     * Adds the "Happy Man" row to Samsung Music's existing AndroidX preference screen.
+     * This method is deliberately defensive: a settings integration failure must not
+     * crash the host application.
+     */
+    public static void installSettingsEntry(Object fragment) {
+        if (fragment == null) return;
+        try {
+            Context context = (Context) invoke(fragment, "getContext", new Class<?>[]{});
+            if (context == null) return;
+            Object screen = invoke(fragment, "getPreferenceScreen", new Class<?>[]{});
+            if (screen == null) return;
+            Class<?> preferenceClass = Class.forName("androidx.preference.Preference");
+            Object existing = null;
+            try {
+                existing = invoke(screen, "findPreference", new Class<?>[]{CharSequence.class}, "happy_man_patches");
+            } catch (Exception ignored) { }
+            if (existing != null) return;
+
+            Object preference = preferenceClass.getConstructor(Context.class).newInstance(context);
+            invoke(preference, "setKey", new Class<?>[]{String.class}, "happy_man_patches");
+            invoke(preference, "setTitle", new Class<?>[]{CharSequence.class}, "Happy Man");
+            invoke(preference, "setSummary", new Class<?>[]{CharSequence.class},
+                "Liquid Glass and inline lyrics settings");
+            invoke(screen, "addPreference", new Class<?>[]{preferenceClass}, preference);
+            Log.i(TAG, "Happy Man settings entry installed");
+        } catch (Throwable error) {
+            Log.e(TAG, "Could not install Happy Man settings entry", error);
+        }
+    }
+
+    /** Intercepts only the Happy Man preference row. */
+    public static boolean onPreferenceClicked(Object fragment, Object preference) {
+        if (preference == null) return false;
+        try {
+            Object key = invoke(preference, "getKey", new Class<?>[]{});
+            if (!"happy_man_patches".equals(key)) return false;
+            Context context = (Context) invoke(fragment, "getContext", new Class<?>[]{});
+            if (context == null) return true;
+            showGlassSettingsDialog(context);
+            return true;
+        } catch (Throwable error) {
+            Log.e(TAG, "Happy Man settings click failed", error);
+            return true;
+        }
+    }
+
+    private static void showGlassSettingsDialog(Context context) {
+        loadGlassSettings(context);
+        int savedBlur = glassBlurRadiusDp;
+        int savedOpacity = glassOpacityPercent;
+
+        LinearLayout content = new LinearLayout(context);
+        content.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(context, 20);
+        content.setPadding(pad, dp(context, 12), pad, dp(context, 8));
+
+        TextView preview = new TextView(context);
+        preview.setText("Happy Man  •  Liquid Glass Preview");
+        preview.setTextColor(Color.WHITE);
+        preview.setTextSize(15);
+        preview.setGravity(Gravity.CENTER);
+        preview.setPadding(pad, dp(context, 24), pad, dp(context, 24));
+        preview.setBackground(createGlassBackground(activeGlassColor, context));
+        content.addView(preview, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 100)));
+
+        TextView blurLabel = new TextView(context);
+        blurLabel.setText("Blur: " + savedBlur + " dp");
+        blurLabel.setPadding(0, dp(context, 18), 0, dp(context, 4));
+        content.addView(blurLabel);
+        SeekBar blur = new SeekBar(context);
+        blur.setMax(40);
+        blur.setProgress(savedBlur);
+        content.addView(blur, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView opacityLabel = new TextView(context);
+        opacityLabel.setText("Glass opacity: " + savedOpacity + "%");
+        opacityLabel.setPadding(0, dp(context, 14), 0, dp(context, 4));
+        content.addView(opacityLabel);
+        SeekBar opacity = new SeekBar(context);
+        opacity.setMax(90);
+        opacity.setProgress(savedOpacity);
+        content.addView(opacity, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        SeekBar.OnSeekBarChangeListener listener = new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
+                blurLabel.setText("Blur: " + blur.getProgress() + " dp");
+                opacityLabel.setText("Glass opacity: " + opacity.getProgress() + "%");
+                preview.setBackground(createGlassBackground(activeGlassColor, context));
+                preview.invalidate();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        };
+        blur.setOnSeekBarChangeListener(listener);
+        opacity.setOnSeekBarChangeListener(listener);
+
+        AlertDialog dialog = new AlertDialog.Builder(context)
+            .setTitle("Happy Man")
+            .setView(content)
+            .setNegativeButton("Cancel", (d, which) -> {
+                updateGlassSettings(savedBlur, savedOpacity);
+            })
+            .setPositiveButton("Save", (d, which) -> {
+                int newBlur = blur.getProgress();
+                int newOpacity = opacity.getProgress();
+                context.getSharedPreferences("happyman_patches", Context.MODE_PRIVATE)
+                    .edit()
+                    .putInt("glass_blur_radius", newBlur)
+                    .putInt("glass_opacity", newOpacity)
+                    .apply();
+                updateGlassSettings(newBlur, newOpacity);
+            })
+            .create();
+        dialog.show();
     }
 
     /** Called by the Happy Man Patches settings page when the user confirms the sliders. */
