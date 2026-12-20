@@ -253,6 +253,21 @@ public final class InlineLyricsExtension {
         }
     };
 
+    private static void enableNativeSyncedLyrics(View nativeLyricsView) {
+        if (nativeLyricsView == null) return;
+        try {
+            Method method = findMethod(
+                nativeLyricsView.getClass(),
+                "setSyncedLyricEnabled",
+                new Class<?>[] { boolean.class }
+            );
+            method.invoke(nativeLyricsView, true);
+            Log.i(TAG, "Enabled Samsung LyricsView synced-line highlighting");
+        } catch (Exception error) {
+            Log.e(TAG, "Could not enable Samsung synced-line highlighting", error);
+        }
+    }
+
     private static void startNativeLyricsSyncTicker() {
         MAIN.removeCallbacks(NATIVE_LYRICS_SYNC_TICKER);
         nativeLyricsTickerScheduled = true;
@@ -1535,6 +1550,7 @@ public final class InlineLyricsExtension {
             nativeLyricsView.setElevation(dp(root.getContext(), 24));
             nativeLyricsView.setVisibility(View.VISIBLE);
             nativeLyricsView.bringToFront();
+            enableNativeSyncedLyrics(nativeLyricsView);
 
             // The common Lyrics layout keeps this header GONE in the compact Now Playing
             // slot. Show the real Samsung header in fullscreen; its title/artist are populated
