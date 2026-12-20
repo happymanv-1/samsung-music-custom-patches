@@ -49,6 +49,7 @@ public final class InlineLyricsExtension {
     private static int activeGlassColor = FALLBACK_GLASS_COLOR;
     private static WeakReference<View> activeMiniPlayerView = new WeakReference<>(null);
     private static WeakReference<Object> activeMiniPlayerController = new WeakReference<>(null);
+    private static WeakReference<Object> activeMiniPlayerAlbumController = new WeakReference<>(null);
     private static WeakReference<Object> activeFullPlayerController = new WeakReference<>(null);
     private static WeakReference<View> nativeLyricsClickTarget = new WeakReference<>(null);
     private static long keepLyricsCardHiddenUntil;
@@ -297,6 +298,10 @@ public final class InlineLyricsExtension {
         }
         activeMiniPlayerController = new WeakReference<>(controller);
         try {
+            Object albumController = readField(controller, "m");
+            if (albumController != null) {
+                activeMiniPlayerAlbumController = new WeakReference<>(albumController);
+            }
             Object host = readField(controller, "j");
             if (host instanceof View) {
                 loadGlassSettings(((View) host).getContext());
@@ -348,11 +353,24 @@ public final class InlineLyricsExtension {
         }, delayMs);
     }
 
-    /** Reads the current image from MiniPlayerAlbumSwitcher, not a random large ImageView. */
+    /** Called at the start of MiniPlayerAlbumSwitcher controller's metadata/artwork callback. */
+    public static void onMiniPlayerAlbumUpdated(Object albumController) {
+        if (albumController == null) return;
+        activeMiniPlayerAlbumController = new WeakReference<>(albumController);
+        // Glide loads asynchronously; sample the currently displayed ImageSwitcher child
+        // after the new drawable has had a chance to arrive.
+        scheduleMiniPlayerTintUpdate(450L);
+        scheduleMiniPlayerTintUpdate(900L);
+    }
+
+    /** Reads the exact current child of Samsung Music's MiniPlayerAlbumSwitcher. */
     private static ImageView currentMiniPlayerArtwork() throws Exception {
-        Object controller = activeMiniPlayerController.get();
-        if (controller == null) return null;
-        Object albumController = readField(controller, "m");
+        Object albumController = activeMiniPlayerAlbumController.get();
+        if (albumController == null) {
+            Object controller = activeMiniPlayerController.get();
+            if (controller == null) return null;
+            albumController = readField(controller, "m");
+        }
         Object albumSwitcher = readField(albumController, "a");
         Object currentView = invoke(albumSwitcher, "getCurrentView", new Class<?>[]{});
         return currentView instanceof ImageView ? (ImageView) currentView : null;
