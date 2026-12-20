@@ -1,3 +1,9 @@
+## [1.0.0-dev.16](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.15...v1.0.0-dev.16) (2026-12-20)
+
+### 🐛 Bug Fixes
+
+* **lyrics:** keep Samsung LyricsView in its native layout hierarchy ([11cffdc](https://github.com/happymanv-1/samsung-music-custom-patches/commit/11cffdc23cc008169afa601da3b10f543cffb9d8))
+
 ## [1.0.0-dev.15](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.14...v1.0.0-dev.15) (2026-12-20)
 
 ### 🐛 Bug Fixes
