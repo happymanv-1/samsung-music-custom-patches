@@ -47,6 +47,13 @@ public final class InlineLyricsExtension {
     private static int lastRenderedLineIndex = Integer.MIN_VALUE;
     private static int activeGlassColor = FALLBACK_GLASS_COLOR;
     private static WeakReference<View> activeMiniPlayerView = new WeakReference<>(null);
+    private static WeakReference<Object> activeMiniPlayerController = new WeakReference<>(null);
+    private static WeakReference<Object> activeFullPlayerController = new WeakReference<>(null);
+    private static WeakReference<View> nativeLyricsClickTarget = new WeakReference<>(null);
+    private static long keepLyricsCardHiddenUntil;
+    private static int glassBlurRadiusDp = 18;
+    private static int glassOpacityPercent = 32;
+    private static final WeakHashMap<View, GlassBackdropDrawable> GLASS_BACKDROPS = new WeakHashMap<>();
 
     private static final Runnable TICKER = new Runnable() {
         @Override
@@ -68,10 +75,14 @@ public final class InlineLyricsExtension {
      * Posting defers overlay creation until that method has finished adding its own views,
      * while preserving the original ViewGroup before Samsung Music reuses the parameter register.
      */
-    public static void attachAfter(ViewGroup root) {
+    public static void attachAfter(Object controller, ViewGroup root) {
         if (root == null) {
             return;
         }
+        if (controller != null) {
+            activeFullPlayerController = new WeakReference<>(controller);
+        }
+        loadGlassSettings(root.getContext());
         Log.i(TAG, "attachAfter: root=" + root.getClass().getName()
             + ", attached=" + root.isAttachedToWindow());
         boolean posted = root.post(() -> {
@@ -111,6 +122,8 @@ public final class InlineLyricsExtension {
 
         activeRoot = root;
         activeText = nextText;
+        loadGlassSettings(root.getContext());
+        resolveNativeLyricsArtworkClickTarget(root);
         Log.i(TAG, "attach: overlay ready; root=" + root.getClass().getName()
             + ", children=" + root.getChildCount());
         scheduleGlassTintUpdate(root, 180L);
@@ -138,6 +151,9 @@ public final class InlineLyricsExtension {
         if (activeRoot == root) {
             activeRoot = null;
             activeText = null;
+            activeFullPlayerController = new WeakReference<>(null);
+            nativeLyricsClickTarget = new WeakReference<>(null);
+            keepLyricsCardHiddenUntil = 0L;
             MAIN.removeCallbacks(TICKER);
             tickerScheduled = false;
         }
@@ -229,8 +245,9 @@ public final class InlineLyricsExtension {
         textView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         textView.setLineSpacing(dp(context, 2), 1.0f);
         textView.setPadding(dp(context, 18), dp(context, 11), dp(context, 18), dp(context, 11));
-        textView.setClickable(false);
-        textView.setFocusable(false);
+        textView.setClickable(true);
+        textView.setFocusable(true);
+        textView.setOnClickListener(v -> openNativeLyrics());
         textView.setVisibility(View.GONE);
         textView.setShadowLayer(
             dp(context, 2),
@@ -239,9 +256,18 @@ public final class InlineLyricsExtension {
             Color.argb(150, 0, 0, 0)
         );
 
-        // Keep the subtle translucent glass treatment, but tint it from the
-        // current track's large artwork/background ImageView instead of a fixed gray.
-        textView.setBackground(createGlassBackground(activeGlassColor, context));
+        // The real backdrop is recorded from the parent and clipped to this rounded card.
+        GlassBackdropDrawable lyricGlass = new GlassBackdropDrawable(
+            textView,
+            root,
+            overlay,
+            activeGlassColor,
+            glassBlurRadiusDp,
+            glassOpacityPercent,
+            dp(context, 22)
+        );
+        GLASS_BACKDROPS.put(textView, lyricGlass);
+        textView.setBackground(lyricGlass);
         textView.setElevation(dp(context, 8));
 
         FrameLayout.LayoutParams textParams = new FrameLayout.LayoutParams(
