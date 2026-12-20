@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-20T17:14:25",
-  "description": "## [1.0.0-dev.20](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.19...v1.0.0-dev.20) (2026-12-20)\n\n### 🐛 Bug Fixes\n\n* **lyrics:** follow Samsung native transitions and lifecycle safely ([27f3036](https://github.com/happymanv-1/samsung-music-custom-patches/commit/27f303633a0ae472e0aba999e70549372ff4b62e))\n* **lyrics:** repair inline lyrics lifecycle and album-art routing ([073e5ba](https://github.com/happymanv-1/samsung-music-custom-patches/commit/073e5ba030eee8950232816bb1daf7b7c05bd8a6))",
-  "download_url": "https://github.com/happymanv-1/samsung-music-custom-patches/releases/download/v1.0.0-dev.20/patches-1.0.0-dev.20.mpp",
+  "created_at": "2026-12-20T18:22:52",
+  "description": "## [1.0.0-dev.21](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.20...v1.0.0-dev.21) (2026-12-20)\n\n### 🐛 Bug Fixes\n\n* **lyrics:** expand native Lyrics V3 to fullscreen ([115474e](https://github.com/happymanv-1/samsung-music-custom-patches/commit/115474e8942777f3febf0f66d24e56bb2ca69ce9))",
+  "download_url": "https://github.com/happymanv-1/samsung-music-custom-patches/releases/download/v1.0.0-dev.21/patches-1.0.0-dev.21.mpp",
   "signature_download_url": "",
-  "version": "1.0.0-dev.20"
+  "version": "1.0.0-dev.21"
 }
