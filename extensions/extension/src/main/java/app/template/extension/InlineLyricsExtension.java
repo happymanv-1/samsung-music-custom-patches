@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
@@ -406,11 +407,18 @@ public final class InlineLyricsExtension {
         try {
             sample = Bitmap.createBitmap(sampleSize, sampleSize, Bitmap.Config.ARGB_8888);
             Canvas canvas = new Canvas(sample);
-            canvas.scale(
-                sampleSize / (float) Math.max(1, imageView.getWidth()),
-                sampleSize / (float) Math.max(1, imageView.getHeight())
-            );
-            imageView.draw(canvas);
+            Drawable artwork = imageView.getDrawable();
+            if (artwork == null) {
+                return FALLBACK_GLASS_COLOR;
+            }
+
+            // Sample the artwork drawable itself, not ImageView.draw(). Drawing the
+            // whole ImageView also includes its background, padding and overlays,
+            // which can swamp the album-art colours with the old dark card colour.
+            android.graphics.Rect oldBounds = new android.graphics.Rect(artwork.getBounds());
+            artwork.setBounds(0, 0, sampleSize, sampleSize);
+            artwork.draw(canvas);
+            artwork.setBounds(oldBounds);
 
             long red = 0L;
             long green = 0L;
