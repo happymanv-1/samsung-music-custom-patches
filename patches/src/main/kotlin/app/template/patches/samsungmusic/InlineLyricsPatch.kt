@@ -64,12 +64,8 @@ val inlineSyncedLyricsPatch = patch(
             "invoke-static { p3 }, $EXTENSION_CLASS->setLyrics(Ljava/lang/Object;)V"
         )
 
-        // Remove only the inline overlay during scene changes; preserve the lyrics session.
-        FullPlayerDetachFingerprint.method.addInstructions(
-            0,
-            "invoke-static { p0, p1 }, $EXTENSION_CLASS->onFullPlayerSceneDetaching(Ljava/lang/Object;Landroid/view/ViewGroup;)V"
-        )
-
+        // Do not hook FullPlayer.detachScene: Samsung also uses it during the native
+        // Lyrics transition. The root's attach-state listener handles real detach/re-attach.
         // release() is the final controller-disposal boundary.
         FullPlayerReleaseFingerprint.method.addInstructions(
             0,
