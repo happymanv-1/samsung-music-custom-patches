@@ -315,6 +315,15 @@ public final class InlineLyricsExtension {
         if (observer != null) observer.release();
     }
 
+    private static void releaseNativeLyricsCloseObserver(ViewGroup root) {
+        if (root == null) return;
+        NativeLyricsCloseObserver observer;
+        synchronized (NATIVE_LYRICS_CLOSE_OBSERVERS) {
+            observer = NATIVE_LYRICS_CLOSE_OBSERVERS.get(root);
+        }
+        if (observer != null) observer.release();
+    }
+
     /** Internal scene detach: remove our overlay immediately but preserve the Lyrics session. */
     public static void onFullPlayerSceneDetaching(
         Object controller, ViewGroup sceneContainer
@@ -862,6 +871,9 @@ public final class InlineLyricsExtension {
             return;
         }
 
+        // Release all root-bound observers regardless of whether Android is currently
+        // inside its detach dispatch. Do not gate listener cleanup on isAttachedToWindow().
+        releaseNativeLyricsCloseObserver(root);
         TextView oldText = activeRoot == root ? activeText : null;
         if (oldText != null) {
             hideText(oldText);
