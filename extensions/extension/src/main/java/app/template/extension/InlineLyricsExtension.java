@@ -1300,6 +1300,11 @@ public final class InlineLyricsExtension {
         }
     }
 
+    private static void setField(Object target, String fieldName, Object value) throws Exception {
+        Field field = findField(target.getClass(), fieldName);
+        field.set(target, value);
+    }
+
     private static Object readStaticField(String className, String fieldName) throws Exception {
         Class<?> type = Class.forName(className);
         Field field = findField(type, fieldName);
