@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-20T18:22:52",
-  "description": "## [1.0.0-dev.21](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.20...v1.0.0-dev.21) (2026-12-20)\n\n### 🐛 Bug Fixes\n\n* **lyrics:** expand native Lyrics V3 to fullscreen ([115474e](https://github.com/happymanv-1/samsung-music-custom-patches/commit/115474e8942777f3febf0f66d24e56bb2ca69ce9))",
-  "download_url": "https://github.com/happymanv-1/samsung-music-custom-patches/releases/download/v1.0.0-dev.21/patches-1.0.0-dev.21.mpp",
+  "created_at": "2026-12-20T19:21:12",
+  "description": "## [1.0.0-dev.22](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.21...v1.0.0-dev.22) (2026-12-20)\n\n### 🐛 Bug Fixes\n\n* **lyrics:** host native Samsung LyricsView fullscreen ([de4f4d6](https://github.com/happymanv-1/samsung-music-custom-patches/commit/de4f4d6425519dcc8970d631d7582239b12ec6fa))",
+  "download_url": "https://github.com/happymanv-1/samsung-music-custom-patches/releases/download/v1.0.0-dev.22/patches-1.0.0-dev.22.mpp",
   "signature_download_url": "",
-  "version": "1.0.0-dev.21"
+  "version": "1.0.0-dev.22"
 }
