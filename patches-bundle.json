@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-20T14:03:33",
-  "description": "## [1.0.0-dev.16](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.15...v1.0.0-dev.16) (2026-12-20)\n\n### 🐛 Bug Fixes\n\n* **lyrics:** keep Samsung LyricsView in its native layout hierarchy ([11cffdc](https://github.com/happymanv-1/samsung-music-custom-patches/commit/11cffdc23cc008169afa601da3b10f543cffb9d8))",
-  "download_url": "https://github.com/happymanv-1/samsung-music-custom-patches/releases/download/v1.0.0-dev.16/patches-1.0.0-dev.16.mpp",
+  "created_at": "2026-12-20T14:24:21",
+  "description": "## [1.0.0-dev.17](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.16...v1.0.0-dev.17) (2026-12-20)\n\n### 🐛 Bug Fixes\n\n* **lyrics:** hand native scene transitions back to Samsung Music ([cfb55d4](https://github.com/happymanv-1/samsung-music-custom-patches/commit/cfb55d405800e3c2ef425d0c7a4f64681efb2031))",
+  "download_url": "https://github.com/happymanv-1/samsung-music-custom-patches/releases/download/v1.0.0-dev.17/patches-1.0.0-dev.17.mpp",
   "signature_download_url": "",
-  "version": "1.0.0-dev.16"
+  "version": "1.0.0-dev.17"
 }
