@@ -1,3 +1,9 @@
+## [1.0.0-dev.23](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.22...v1.0.0-dev.23) (2026-12-20)
+
+### 🐛 Bug Fixes
+
+* **lyrics:** re-enable synced fullscreen lyrics and system back ([88d304a](https://github.com/happymanv-1/samsung-music-custom-patches/commit/88d304ae3f6b092ecf9cba30f27d37360ffc7fac))
+
 ## [1.0.0-dev.22](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.21...v1.0.0-dev.22) (2026-12-20)
 
 ### 🐛 Bug Fixes
