@@ -66,6 +66,7 @@ public final class InlineLyricsExtension {
     private static boolean nativeLyricsWasVisible;
     private static volatile long latestPlayerPositionMs = -1L;
     private static long fullPlayerAttachGeneration;
+    private static boolean fullPlayerSceneActive;
 
     private static int glassBlurRadiusDp = 18;
     private static int glassOpacityPercent = 32;
@@ -91,7 +92,8 @@ public final class InlineLyricsExtension {
             ViewGroup root = rootRef.get();
             Object controller = controllerRef.get();
             if (root == null || controller == null) return;
-            if (fullPlayerRootRef.get() != root
+            if (!fullPlayerSceneActive
+                || fullPlayerRootRef.get() != root
                 || activeFullPlayerController.get() != controller) return;
             attach(root);
         }
@@ -222,6 +224,7 @@ public final class InlineLyricsExtension {
         final long requestGeneration = ++fullPlayerAttachGeneration;
         activeFullPlayerController = new WeakReference<>(controller);
         fullPlayerRootRef = new WeakReference<>(root);
+        fullPlayerSceneActive = true;
         loadGlassSettings(root.getContext());
 
         boolean posted = root.post(() -> {
@@ -242,7 +245,8 @@ public final class InlineLyricsExtension {
         }
 
         Object controller = activeFullPlayerController.get();
-        if (controller == null || fullPlayerRootRef.get() != root) return;
+        if (!fullPlayerSceneActive
+            || controller == null || fullPlayerRootRef.get() != root) return;
 
         if (activeRoot != null && activeRoot != root) {
             TextView oldText = activeText;
@@ -346,6 +350,7 @@ public final class InlineLyricsExtension {
             return;
         }
 
+        fullPlayerSceneActive = false;
         Log.i(TAG, "Full Player scene detaching outside Lyrics; removing inline overlay");
         detach(root);
     }
@@ -364,6 +369,7 @@ public final class InlineLyricsExtension {
         }
 
         fullPlayerAttachGeneration++;
+        fullPlayerSceneActive = false;
         activeRoot = null;
         activeText = null;
         fullPlayerRootRef.clear();
@@ -1135,7 +1141,8 @@ public final class InlineLyricsExtension {
     }
 
     private static void restoreInlineCardAfterNativeLyrics(Object controller, ViewGroup root) {
-        if (activeFullPlayerController.get() != controller
+        if (!fullPlayerSceneActive
+            || activeFullPlayerController.get() != controller
             || fullPlayerRootRef.get() != root) return;
         lyricsOpenedFromCard = false;
         nativeLyricsWasVisible = false;
