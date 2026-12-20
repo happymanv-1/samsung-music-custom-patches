@@ -118,3 +118,16 @@ object MusicSettingsPreferenceClickFingerprint : Fingerprint(
     returnType = "Z",
     parameters = listOf("Landroidx/preference/Preference;")
 )
+
+
+/** Mini Player album-art loader; invoked whenever a new track's artwork is requested. */
+object MiniPlayerAlbumUpdatedFingerprint : Fingerprint(
+    definingClass = "Lcom/samsung/android/app/music/player/miniplayer/h;",
+    name = "e",
+    returnType = "V",
+    parameters = listOf("Lcom/samsung/android/app/musiclibrary/core/service/v3/aidl/model/d;"),
+    strings = listOf(
+        "com.samsung.android.app.music.metadata.ALBUM_ID",
+        "com.samsung.android.app.music.metadata.CP_ATTRS"
+    )
+)
