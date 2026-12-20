@@ -370,7 +370,7 @@ public final class InlineLyricsExtension {
     }
 
     /**
-     * FullPlayer.k.u() installs G9(action=21, lyricsController, lyricsController) as albumview.k.s.
+     * FullPlayer.k.u() installs G9(action=21, lyricsController, fullPlayer) as albumview.k.s.
      * G9.onClick() switches the player state to "albumView"; it is not the Lyrics V3 opener.
      * Samsung's D.a singleton implements albumview.E with a no-op onClick, so installing it
      * disables only the album-art tap callback while leaving the RecyclerView swipe machinery
@@ -397,16 +397,16 @@ public final class InlineLyricsExtension {
 
             int action = ((Number) readField(currentCallback, "a")).intValue();
             Object callbackLyricsController = readField(currentCallback, "b");
-            Object callbackContext = readField(currentCallback, "c");
+            Object callbackFullPlayer = readField(currentCallback, "c");
             Object activeLyricsController = readField(fullPlayer, "s");
 
-            // FullPlayer.k.u() constructs G9 with the LyricsController in both Object
-            // constructor slots; it does not pass the FullPlayer as the third argument.
-            // Verify both stored references against the current FullPlayer.s field.
+            // DEX 35c register order in FullPlayer.k.u() is
+            // {new G9, LyricsController, action=21, FullPlayer}.
+            // Verify both owner objects before replacing this exact callback.
             if (action != 21
                 || activeLyricsController == null
                 || callbackLyricsController != activeLyricsController
-                || callbackContext != activeLyricsController
+                || callbackFullPlayer != fullPlayer
                 || !"com.samsung.android.app.music.lyrics.v3.e".equals(
                     activeLyricsController.getClass().getName())) {
                 return;
