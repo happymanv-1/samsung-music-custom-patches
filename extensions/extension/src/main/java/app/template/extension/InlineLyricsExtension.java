@@ -23,6 +23,7 @@ import android.widget.TextView;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.lang.ref.WeakReference;
 import java.util.WeakHashMap;
 
@@ -55,8 +56,9 @@ public final class InlineLyricsExtension {
     private static WeakReference<Object> activeMiniPlayerController = new WeakReference<>(null);
     private static WeakReference<Object> activeMiniPlayerAlbumController = new WeakReference<>(null);
     private static WeakReference<Object> activeFullPlayerController = new WeakReference<>(null);
-    private static WeakReference<View> nativeLyricsClickTarget = new WeakReference<>(null);
     private static long keepLyricsCardHiddenUntil;
+    private static boolean lyricsOpenedFromCard;
+    private static volatile long latestPlayerPositionMs = -1L;
     private static int glassBlurRadiusDp = 18;
     private static int glassOpacityPercent = 32;
     private static final WeakHashMap<View, GlassBackdropDrawable> GLASS_BACKDROPS = new WeakHashMap<>();
@@ -140,7 +142,8 @@ public final class InlineLyricsExtension {
             }
         }
         loadGlassSettings(root.getContext());
-        resolveNativeLyricsArtworkClickTarget(root);
+        scheduleAlbumArtworkTapBlock(root);
+        lyricsOpenedFromCard = false;
         Log.i(TAG, "attach: overlay ready; root=" + root.getClass().getName()
             + ", children=" + root.getChildCount());
         scheduleGlassTintUpdate(root, 180L);
@@ -173,15 +176,35 @@ public final class InlineLyricsExtension {
             activeRoot = null;
             activeText = null;
             activeFullPlayerController = new WeakReference<>(null);
-            nativeLyricsClickTarget = new WeakReference<>(null);
+            lyricsModel = null;
+            latestPlayerPositionMs = -1L;
+            lyricsOpenedFromCard = false;
             keepLyricsCardHiddenUntil = 0L;
             MAIN.removeCallbacks(TICKER);
             tickerScheduled = false;
         }
     }
 
-    /**
-     * Called for every Full Player metadata event. Samsung Music can repeat the
+    /** Called with the stable Full Player controller reference during scene teardown. */
+    public static void detachActive(Object controller) {
+        if (controller == null) return;
+        Object activeController = activeFullPlayerController.get();
+        if (activeController != null && activeController != controller) return;
+        ViewGroup root = activeRoot;
+        if (root != null) {
+            detach(root);
+        } else {
+            lyricsModel = null;
+            latestPlayerPositionMs = -1L;
+            lyricsOpenedFromCard = false;
+            MAIN.removeCallbacks(TICKER);
+            tickerScheduled = false;
+            activeFullPlayerController = new WeakReference<>(null);
+        }
+        Log.i(TAG, "detachActive: Full Player controller detached");
+    }
+
+    /** Called for every Full Player metadata event. Samsung Music can repeat the
      * same metadata event, so clear the active model only when its media id changes.
      */
     public static void onMetadata(Object metadata) {
@@ -464,7 +487,12 @@ public final class InlineLyricsExtension {
 
         TextView textView = activeText;
         if (textView != null) {
-            textView.setBackground(createGlassBackground(sampledColor, root.getContext()));
+            GlassBackdropDrawable backdrop = GLASS_BACKDROPS.get(textView);
+            if (backdrop != null) {
+                backdrop.setTintColor(sampledColor);
+            } else {
+                textView.setBackground(createGlassBackground(sampledColor, root.getContext()));
+            }
         }
 
         Log.i(TAG, "glass tint updated; source="
@@ -615,9 +643,14 @@ public final class InlineLyricsExtension {
         Object model = lyricsModel;
 
         if (textView == null) return;
-        if (isNativeLyricsVisible() || SystemClock.uptimeMillis() < keepLyricsCardHiddenUntil) {
-            hideText(textView);
-            return;
+        if (lyricsOpenedFromCard) {
+            if (isNativeLyricsVisible()
+                || SystemClock.uptimeMillis() < keepLyricsCardHiddenUntil) {
+                hideText(textView);
+                return;
+            }
+            lyricsOpenedFromCard = false;
+            keepLyricsCardHiddenUntil = 0L;
         }
         if (model == null) {
             hideText(textView);
@@ -632,8 +665,16 @@ public final class InlineLyricsExtension {
             }
 
             long positionMs = readPlayerPositionMs();
+            Object fullPlayer = activeFullPlayerController.get();
+            if (fullPlayer == null) {
+                hideText(textView);
+                return;
+            }
+            Object lyricsController = readField(fullPlayer, "s");
+            Object positionHelper = readField(lyricsController, "p");
+            Object timingModel = readField(positionHelper, "b");
             int lineIndex = ((Number) invoke(
-                model, "u0", new Class<?>[]{long.class}, positionMs
+                timingModel, "u0", new Class<?>[]{long.class}, positionMs
             )).intValue();
             if (lineIndex < 0) {
                 renderPlainLyrics(model, textView);
@@ -725,58 +766,95 @@ public final class InlineLyricsExtension {
         }
     }
 
-    private static void resolveNativeLyricsArtworkClickTarget(ViewGroup root) {
-        ImageView artwork = findLargestArtworkView(root, new long[] { 0L });
+    /**
+     * Album artwork is inside Samsung's RecyclerView/ViewPager gesture path rather
+     * than a normal OnClickListener. Suppress taps on the artwork itself, while
+     * permitting the parent to take over swipes.
+     */
+    private static void scheduleAlbumArtworkTapBlock(ViewGroup root) {
+        long[] delays = new long[] {250L, 650L, 1200L};
+        for (long delay : delays) {
+            root.postDelayed(() -> {
+                if (root == activeRoot) blockAlbumArtworkTap(root);
+            }, delay);
+        }
+    }
+
+    private static void blockAlbumArtworkTap(ViewGroup root) {
+        ImageView artwork = findLargestArtworkView(root, new long[] {0L});
         if (artwork == null) {
-            nativeLyricsClickTarget = new WeakReference<>(null);
+            Log.w(TAG, "Album artwork not ready for tap suppression");
             return;
         }
-
-        View target = null;
-        View current = artwork;
-        while (current != null) {
-            if (current.hasOnClickListeners()) {
-                target = current;
-                break;
+        final float[] down = new float[] {0.0f, 0.0f};
+        final boolean[] moved = new boolean[] {false};
+        final int slop = android.view.ViewConfiguration.get(
+            artwork.getContext()
+        ).getScaledTouchSlop();
+        artwork.setOnTouchListener((view, event) -> {
+            int action = event.getActionMasked();
+            if (action == android.view.MotionEvent.ACTION_DOWN) {
+                down[0] = event.getX();
+                down[1] = event.getY();
+                moved[0] = false;
+                if (view.getParent() != null) {
+                    view.getParent().requestDisallowInterceptTouchEvent(true);
+                }
+                return true;
             }
-            if (current == root) break;
-            current = current.getParent() instanceof View
-                ? (View) current.getParent()
-                : null;
-        }
-
-        if (target == null) {
-            nativeLyricsClickTarget = new WeakReference<>(null);
-            Log.w(TAG, "No original album-art OnClickListener found; leaving artwork taps untouched");
-            return;
-        }
-
-        nativeLyricsClickTarget = new WeakReference<>(target);
-        // Keep the original listener installed for callOnClick(), but stop direct
-        // album-art taps from opening Lyrics. The new card becomes the only entry point.
-        target.setClickable(false);
-        Log.i(TAG, "Native Lyrics click target resolved: " + target.getClass().getName());
+            if (action == android.view.MotionEvent.ACTION_MOVE) {
+                float dx = Math.abs(event.getX() - down[0]);
+                float dy = Math.abs(event.getY() - down[1]);
+                if (dx > slop || dy > slop) {
+                    moved[0] = true;
+                    if (view.getParent() != null) {
+                        view.getParent().requestDisallowInterceptTouchEvent(false);
+                    }
+                    return false;
+                }
+                return true;
+            }
+            if (action == android.view.MotionEvent.ACTION_UP
+                || action == android.view.MotionEvent.ACTION_CANCEL) {
+                if (view.getParent() != null) {
+                    view.getParent().requestDisallowInterceptTouchEvent(false);
+                }
+                return !moved[0];
+            }
+            return !moved[0];
+        });
+        Log.i(TAG, "Album artwork tap suppression installed; inline card owns Lyrics entry");
     }
 
     private static void openNativeLyrics() {
-        View target = nativeLyricsClickTarget.get();
-        if (target == null) {
-            Log.w(TAG, "Cannot open native Lyrics: album artwork click target not found");
+        Object fullPlayer = activeFullPlayerController.get();
+        if (fullPlayer == null) {
+            Log.w(TAG, "Cannot open native Lyrics: Full Player controller unavailable");
             return;
         }
-        keepLyricsCardHiddenUntil = SystemClock.uptimeMillis() + 1800L;
-        hideText(activeText);
-        boolean opened = false;
         try {
-            opened = target.callOnClick();
-            if (!opened) {
-                target.performClick();
-                opened = true;
+            Object lyricsController = readField(fullPlayer, "s");
+            View nativeView = (View) readField(lyricsController, "g");
+            Method visibilityMethod = lyricsController.getClass().getDeclaredMethod(
+                "e", lyricsController.getClass(), boolean.class
+            );
+            visibilityMethod.setAccessible(true);
+            visibilityMethod.invoke(null, lyricsController, true);
+
+            if (nativeView != null && nativeView.getVisibility() != View.VISIBLE) {
+                nativeView.setVisibility(View.VISIBLE);
+                nativeView.setAlpha(1.0f);
             }
-        } catch (RuntimeException error) {
-            Log.e(TAG, "Native Lyrics click forwarding failed", error);
+
+            lyricsOpenedFromCard = true;
+            keepLyricsCardHiddenUntil = SystemClock.uptimeMillis() + 1800L;
+            hideText(activeText);
+            Log.i(TAG, "Native Lyrics view opened from Happy Man inline card");
+        } catch (Exception error) {
+            lyricsOpenedFromCard = false;
+            keepLyricsCardHiddenUntil = 0L;
+            Log.e(TAG, "Native Lyrics open failed", error);
         }
-        Log.i(TAG, "Native Lyrics open requested through album artwork listener: " + opened);
     }
 
     private static void loadGlassSettings(Context context) {
@@ -791,123 +869,172 @@ public final class InlineLyricsExtension {
             prefs.getInt("glass_opacity", 32)));
     }
 
-    /**
-     * Adds the "Happy Man" row to Samsung Music's existing AndroidX preference screen.
-     * This method is deliberately defensive: a settings integration failure must not
-     * crash the host application.
-     */
+    private static final String SETTINGS_CATEGORY_KEY = "happy_man_category";
+    private static final String SETTINGS_ENTRY_KEY = "happy_man_patches";
+    private static final String SETTINGS_PREFS = "happyman_patches";
+
+    /** Retry because onViewCreated runs before PreferenceFragmentCompat restores its screen. */
     public static void installSettingsEntry(Object fragment) {
         if (fragment == null) return;
+        MAIN.postDelayed(() -> tryInstallSettingsEntry(fragment, 0), 300L);
+    }
+
+    private static void tryInstallSettingsEntry(Object fragment, int attempt) {
         try {
             Context context = (Context) invoke(fragment, "getContext", new Class<?>[]{});
-            if (context == null) return;
             Object screen = invoke(fragment, "getPreferenceScreen", new Class<?>[]{});
-            if (screen == null) return;
-            Class<?> preferenceClass = Class.forName("androidx.preference.Preference");
-            Object existing = null;
-            try {
-                existing = invoke(screen, "findPreference", new Class<?>[]{CharSequence.class}, "happy_man_patches");
-            } catch (Exception ignored) { }
-            if (existing != null) return;
+            if (context == null || screen == null) {
+                retrySettingsInstall(fragment, attempt);
+                return;
+            }
 
-            Object preference = preferenceClass.getConstructor(Context.class).newInstance(context);
-            invoke(preference, "setKey", new Class<?>[]{String.class}, "happy_man_patches");
-            invoke(preference, "setTitle", new Class<?>[]{CharSequence.class}, "Happy Man");
-            invoke(preference, "setSummary", new Class<?>[]{CharSequence.class},
-                "Liquid Glass and inline lyrics settings");
-            invoke(screen, "addPreference", new Class<?>[]{preferenceClass}, preference);
-            Log.i(TAG, "Happy Man settings entry installed");
+            Class<?> preferenceClass = Class.forName("androidx.preference.Preference");
+            Object category = invoke(screen, "findPreference",
+                new Class<?>[]{CharSequence.class}, SETTINGS_CATEGORY_KEY);
+            if (category == null) {
+                Class<?> categoryClass = Class.forName("androidx.preference.PreferenceCategory");
+                category = categoryClass.getConstructor(Context.class).newInstance(context);
+                invoke(category, "setKey", new Class<?>[]{String.class}, SETTINGS_CATEGORY_KEY);
+                invoke(category, "setTitle", new Class<?>[]{CharSequence.class}, "Happy Man");
+                invoke(screen, "addPreference", new Class<?>[]{preferenceClass}, category);
+            }
+
+            Object entry = invoke(screen, "findPreference",
+                new Class<?>[]{CharSequence.class}, SETTINGS_ENTRY_KEY);
+            if (entry == null) {
+                entry = preferenceClass.getConstructor(Context.class).newInstance(context);
+                invoke(entry, "setKey", new Class<?>[]{String.class}, SETTINGS_ENTRY_KEY);
+                invoke(entry, "setTitle", new Class<?>[]{CharSequence.class}, "Happy Man Patches");
+                invoke(entry, "setSummary", new Class<?>[]{CharSequence.class},
+                    "Liquid Glass appearance and inline lyrics");
+                invoke(category, "addPreference", new Class<?>[]{preferenceClass}, entry);
+            }
+
+            installSettingsClickListener(entry, fragment);
+            Log.i(TAG, "Happy Man Patches category and settings row installed");
         } catch (Throwable error) {
             Log.e(TAG, "Could not install Happy Man settings entry", error);
+            retrySettingsInstall(fragment, attempt);
         }
     }
 
-    /** Intercepts only the Happy Man preference row. */
-    public static boolean onPreferenceClicked(Object fragment, Object preference) {
-        if (preference == null) return false;
-        try {
-            Object key = invoke(preference, "getKey", new Class<?>[]{});
-            if (!"happy_man_patches".equals(key)) return false;
-            Context context = (Context) invoke(fragment, "getContext", new Class<?>[]{});
-            if (context == null) return true;
-            showGlassSettingsDialog(context);
-            return true;
-        } catch (Throwable error) {
-            Log.e(TAG, "Happy Man settings click failed", error);
-            return true;
+    private static void retrySettingsInstall(Object fragment, int attempt) {
+        if (attempt < 10) {
+            MAIN.postDelayed(() -> tryInstallSettingsEntry(fragment, attempt + 1), 300L);
+        } else {
+            Log.w(TAG, "Happy Man settings entry was not installed after lifecycle retries");
         }
+    }
+
+    private static void installSettingsClickListener(Object preference, Object fragment)
+        throws Exception {
+        Class<?> listenerType = Class.forName(
+            "androidx.preference.Preference$OnPreferenceClickListener"
+        );
+        Object listener = Proxy.newProxyInstance(
+            listenerType.getClassLoader(),
+            new Class<?>[] {listenerType},
+            (proxy, method, args) -> {
+                String name = method.getName();
+                if ("onPreferenceClick".equals(name)) {
+                    Context context = (Context) invoke(fragment, "getContext", new Class<?>[]{});
+                    if (context == null) return false;
+                    showGlassSettingsDialog(context);
+                    return true;
+                }
+                if ("toString".equals(name)) return "HappyManPreferenceClickListener";
+                if ("hashCode".equals(name)) return System.identityHashCode(proxy);
+                if ("equals".equals(name)) {
+                    return args != null && args.length == 1 && proxy == args[0];
+                }
+                return false;
+            }
+        );
+        Method setter = findMethod(preference.getClass(), "setOnPreferenceClickListener",
+            new Class<?>[]{listenerType});
+        setter.invoke(preference, listener);
     }
 
     private static void showGlassSettingsDialog(Context context) {
-        loadGlassSettings(context);
-        int savedBlur = glassBlurRadiusDp;
-        int savedOpacity = glassOpacityPercent;
+        android.content.SharedPreferences stored = context.getSharedPreferences(
+            SETTINGS_PREFS, Context.MODE_PRIVATE
+        );
+        int savedBlur = stored.getInt("glass_blur_radius", 18);
+        int savedOpacity = stored.getInt("glass_opacity", 32);
 
         LinearLayout content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(context, 20);
         content.setPadding(pad, dp(context, 12), pad, dp(context, 8));
 
-        TextView preview = new TextView(context);
-        preview.setText("Happy Man  •  Liquid Glass Preview");
-        preview.setTextColor(Color.WHITE);
-        preview.setTextSize(15);
-        preview.setGravity(Gravity.CENTER);
-        preview.setPadding(pad, dp(context, 24), pad, dp(context, 24));
-        preview.setBackground(createGlassBackground(activeGlassColor, context));
-        content.addView(preview, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 100)));
+        GlassPreviewView preview = new GlassPreviewView(context);
+        preview.setSettings(savedBlur, savedOpacity);
+        LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 150)
+        );
+        previewParams.bottomMargin = dp(context, 16);
+        content.addView(preview, previewParams);
 
         TextView blurLabel = new TextView(context);
-        blurLabel.setText("Blur: " + savedBlur + " dp");
-        blurLabel.setPadding(0, dp(context, 18), 0, dp(context, 4));
+        blurLabel.setText("Backdrop blur: " + savedBlur + " dp");
         content.addView(blurLabel);
         SeekBar blur = new SeekBar(context);
         blur.setMax(40);
         blur.setProgress(savedBlur);
         content.addView(blur, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
 
         TextView opacityLabel = new TextView(context);
-        opacityLabel.setText("Glass opacity: " + savedOpacity + "%");
-        opacityLabel.setPadding(0, dp(context, 14), 0, dp(context, 4));
+        opacityLabel.setText("Glass tint: " + savedOpacity + "%");
         content.addView(opacityLabel);
         SeekBar opacity = new SeekBar(context);
         opacity.setMax(90);
         opacity.setProgress(savedOpacity);
         content.addView(opacity, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
 
-        SeekBar.OnSeekBarChangeListener listener = new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
-                blurLabel.setText("Blur: " + blur.getProgress() + " dp");
-                opacityLabel.setText("Glass opacity: " + opacity.getProgress() + "%");
-                preview.setBackground(createGlassBackground(activeGlassColor, context));
-                preview.invalidate();
-            }
-            @Override public void onStartTrackingTouch(SeekBar bar) { }
-            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        Runnable refreshPreview = () -> {
+            blurLabel.setText("Backdrop blur: " + blur.getProgress() + " dp");
+            opacityLabel.setText("Glass tint: " + opacity.getProgress() + "%");
+            preview.setSettings(blur.getProgress(), opacity.getProgress());
         };
-        blur.setOnSeekBarChangeListener(listener);
-        opacity.setOnSeekBarChangeListener(listener);
+        SeekBar.OnSeekBarChangeListener sliderListener = new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
+                refreshPreview.run();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) {}
+            @Override public void onStopTrackingTouch(SeekBar bar) {}
+        };
+        blur.setOnSeekBarChangeListener(sliderListener);
+        opacity.setOnSeekBarChangeListener(sliderListener);
+        refreshPreview.run();
 
         AlertDialog dialog = new AlertDialog.Builder(context)
-            .setTitle("Happy Man")
+            .setTitle("Happy Man Patches")
             .setView(content)
-            .setNegativeButton("Cancel", (d, which) -> {
-                updateGlassSettings(savedBlur, savedOpacity);
-            })
+            .setNegativeButton("Cancel", (d, which) -> updateGlassSettings(savedBlur, savedOpacity))
+            .setNeutralButton("Reset", null)
             .setPositiveButton("Save", (d, which) -> {
                 int newBlur = blur.getProgress();
                 int newOpacity = opacity.getProgress();
-                context.getSharedPreferences("happyman_patches", Context.MODE_PRIVATE)
-                    .edit()
+                stored.edit()
                     .putInt("glass_blur_radius", newBlur)
                     .putInt("glass_opacity", newOpacity)
                     .apply();
                 updateGlassSettings(newBlur, newOpacity);
             })
             .create();
+        dialog.setOnShowListener(ignored -> {
+            android.widget.Button reset = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
+            if (reset != null) {
+                reset.setOnClickListener(view -> {
+                    blur.setProgress(18);
+                    opacity.setProgress(32);
+                });
+            }
+        });
         dialog.show();
     }
 
@@ -937,15 +1064,17 @@ public final class InlineLyricsExtension {
      * Mirrors the same source chain found in Lyrics V3's time-to-line lookup:
      * service-v3.a.b -> player.x.a -> player.k.b -> player.source.v.position().
      */
+    /** Uses the same player-position repository path as Samsung's LyricsPosition helper. */
     private static long readPlayerPositionMs() throws Exception {
-        Object playerRepository = readStaticField(
-            "com.samsung.android.app.musiclibrary.core.service.v3.a",
-            "b"
-        );
-        Object player = readField(playerRepository, "a");
-        Object source = readField(player, "b");
+        Class<?> accessor = Class.forName("com.samsung.android.app.music.repository.player.x");
+        Method getPlayer = accessor.getDeclaredMethod("f");
+        getPlayer.setAccessible(true);
+        Object playerRepository = getPlayer.invoke(null);
+        Object source = readField(playerRepository, "a");
         Object position = invoke(source, "position", new Class<?>[]{});
-        return ((Number) position).longValue();
+        long value = ((Number) position).longValue();
+        latestPlayerPositionMs = value;
+        return value;
     }
 
     private static Object invoke(Object target, String name, Class<?>[] parameterTypes, Object... args)

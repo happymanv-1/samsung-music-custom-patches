@@ -32,9 +32,9 @@ import java.util.WeakHashMap;
 @SuppressWarnings({"unused", "WeakerAccess"})
 public final class HappyManSettings {
     private static final String TAG = "HappyManSettings";
-    private static final String CATEGORY_KEY = "happymanv_patches_category";
-    private static final String ENTRY_KEY = "happymanv_patches_entry";
-    private static final String PREFS_NAME = "happymanv_patches";
+    private static final String CATEGORY_KEY = "happyman_patches_category";
+    private static final String ENTRY_KEY = "happyman_patches_entry";
+    private static final String PREFS_NAME = "happyman_patches";
     private static final String KEY_BLUR = "glass_blur_radius";
     private static final String KEY_OPACITY = "glass_opacity";
     private static final int DEFAULT_BLUR = 18;
@@ -109,7 +109,7 @@ public final class HappyManSettings {
             Object category = categoryConstructor.newInstance(context);
             Object entry = preferenceConstructor.newInstance(context);
 
-            setPreferenceFields(category, "happymanv", CATEGORY_KEY,
+            setPreferenceFields(category, "Happy Man", CATEGORY_KEY,
                 "Glass appearance, lyrics and playback cards.", Integer.MAX_VALUE - 10);
             setPreferenceFields(entry, "Happy Man Patches", ENTRY_KEY,
                 "Blur, transparency and live glass preview.", Integer.MAX_VALUE - 9);
@@ -258,7 +258,7 @@ public final class HappyManSettings {
             ViewGroup.LayoutParams.WRAP_CONTENT
         ));
 
-        TextView heading = text(context, "happymanv", 20, true);
+        TextView heading = text(context, "Happy Man", 20, true);
         content.addView(heading, matchWrap());
         TextView subtitle = text(context, "Samsung Music • Glass & lyrics", 13, false);
         subtitle.setAlpha(0.72f);

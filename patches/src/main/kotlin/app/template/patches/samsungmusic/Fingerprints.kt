@@ -111,14 +111,6 @@ object MusicSettingsOnViewCreatedFingerprint : Fingerprint(
     strings = listOf("preferenceKey")
 )
 
-/** Native Preference row click callback; lets Happy Man Patches intercept only its own row. */
-object MusicSettingsPreferenceClickFingerprint : Fingerprint(
-    definingClass = "Lcom/samsung/android/app/music/settings/B;",
-    name = "s0",
-    returnType = "Z",
-    parameters = listOf("Landroidx/preference/Preference;")
-)
-
 
 /** Mini Player album-art loader; invoked whenever a new track's artwork is requested. */
 object MiniPlayerAlbumUpdatedFingerprint : Fingerprint(

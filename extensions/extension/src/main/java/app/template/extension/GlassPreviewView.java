@@ -94,7 +94,7 @@ public final class GlassPreviewView extends View {
         canvas.restoreToCount(save);
 
         textPaint.setTextAlign(Paint.Align.CENTER);
-        canvas.drawText("happymanv", width / 2.0f, card.centerY() - dp(2), textPaint);
+        canvas.drawText("Happy Man", width / 2.0f, card.centerY() - dp(2), textPaint);
         textPaint.setTextSize(dp(11));
         textPaint.setColor(Color.argb(220, 255, 255, 255));
         canvas.drawText("Live glass preview", width / 2.0f, card.centerY() + dp(22), textPaint);

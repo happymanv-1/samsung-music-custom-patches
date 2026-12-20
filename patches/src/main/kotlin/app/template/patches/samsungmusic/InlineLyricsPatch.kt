@@ -21,17 +21,6 @@ private val happyManSettingsPatch = patch(default = false) {
             "invoke-static { p0 }, $EXTENSION_CLASS->installSettingsEntry(Ljava/lang/Object;)V"
         )
 
-        MusicSettingsPreferenceClickFingerprint.method.addInstructions(
-            0,
-            """
-                invoke-static { p0, p1 }, $EXTENSION_CLASS->onPreferenceClicked(Ljava/lang/Object;Ljava/lang/Object;)Z
-                move-result v0
-                if-eqz v0, :happy_man_continue
-                const/4 v0, 0x1
-                return v0
-                :happy_man_continue
-            """.trimIndent()
-        )
     }
 }
 
@@ -63,9 +52,12 @@ val inlineSyncedLyricsPatch = patch(
             "invoke-static { p3 }, $EXTENSION_CLASS->setLyrics(Ljava/lang/Object;)V"
         )
 
-        // Cleanup is handled by an OnAttachStateChangeListener on the player root.
-        // Do not inject into Samsung's obfuscated j(ViewGroup) teardown method: its
-        // verifier rejects the modified register state on Android 17.
+        // Use p0 (the Full Player controller), not p1 (a reused ViewGroup register).
+        // This avoids the register-type VerifyError previously seen on Android 17.
+        FullPlayerDetachFingerprint.method.addInstructions(
+            0,
+            "invoke-static { p0 }, $EXTENSION_CLASS->detachActive(Ljava/lang/Object;)V"
+        )
     }
 }
 
