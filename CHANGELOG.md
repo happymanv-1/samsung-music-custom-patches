@@ -1,3 +1,9 @@
+## [1.0.0-dev.19](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.18...v1.0.0-dev.19) (2026-12-20)
+
+### 🐛 Bug Fixes
+
+* **lyrics:** preserve controller updates while native lyrics are open ([46b481f](https://github.com/happymanv-1/samsung-music-custom-patches/commit/46b481f017cb282be2edb0a5eca1e9cbb2928467))
+
 ## [1.0.0-dev.18](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.17...v1.0.0-dev.18) (2026-12-20)
 
 ### 🐛 Bug Fixes
