@@ -1,3 +1,10 @@
+## [1.0.0-dev.20](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.19...v1.0.0-dev.20) (2026-12-20)
+
+### 🐛 Bug Fixes
+
+* **lyrics:** follow Samsung native transitions and lifecycle safely ([27f3036](https://github.com/happymanv-1/samsung-music-custom-patches/commit/27f303633a0ae472e0aba999e70549372ff4b62e))
+* **lyrics:** repair inline lyrics lifecycle and album-art routing ([073e5ba](https://github.com/happymanv-1/samsung-music-custom-patches/commit/073e5ba030eee8950232816bb1daf7b7c05bd8a6))
+
 ## [1.0.0-dev.19](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.18...v1.0.0-dev.19) (2026-12-20)
 
 ### 🐛 Bug Fixes
