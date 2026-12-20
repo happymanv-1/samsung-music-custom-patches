@@ -3,6 +3,7 @@ package app.template.patches.samsungmusic
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.patch
 import app.template.patches.shared.Constants.SAMSUNG_MUSIC
+import com.android.tools.smali.dexlib2.Opcode
 
 private const val EXTENSION_CLASS = "Lapp/template/extension/InlineLyricsExtension;"
 
@@ -64,7 +65,8 @@ val inlineSyncedLyricsPatch = patch(
             "invoke-static { p3 }, $EXTENSION_CLASS->setLyrics(Ljava/lang/Object;)V"
         )
 
-        // Remove only the inline overlay during scene changes; preserve the lyrics session.
+        // Scene detach also happens when Samsung switches into its native Lyrics scene.
+        // The extension distinguishes a card-originated Lyrics transition from a real exit.
         FullPlayerDetachFingerprint.method.addInstructions(
             0,
             "invoke-static { p0, p1 }, $EXTENSION_CLASS->onFullPlayerSceneDetaching(Ljava/lang/Object;Landroid/view/ViewGroup;)V"
@@ -74,6 +76,22 @@ val inlineSyncedLyricsPatch = patch(
         FullPlayerReleaseFingerprint.method.addInstructions(
             0,
             "invoke-static { p0 }, $EXTENSION_CLASS->onFullPlayerReleased(Ljava/lang/Object;)V"
+        )
+
+        // FullPlayer.k.u() creates the G9(action=21) album-art callback. Install the
+        // Samsung no-op callback at the factory's return point, after Samsung assigns G9.
+        val lyricsFactory = FullPlayerLyricsControllerFactoryFingerprint.method
+        val factoryInstructions = lyricsFactory.implementation?.instructions
+            ?: error("FullPlayer.k.u() has no implementation")
+        val returnObjectIndex = factoryInstructions.indexOfLast {
+            it.opcode == Opcode.RETURN_OBJECT
+        }
+        check(returnObjectIndex >= 0) {
+            "Could not find RETURN_OBJECT in FullPlayer.k.u()"
+        }
+        lyricsFactory.addInstructions(
+            returnObjectIndex,
+            "invoke-static { p0 }, $EXTENSION_CLASS->onAlbumViewCallbackInstalled(Ljava/lang/Object;)V"
         )
 
         // Observe native Lyrics visibility without returning early or blocking Samsung callbacks.

@@ -16,6 +16,7 @@ import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -65,6 +66,7 @@ public final class InlineLyricsExtension {
     private static boolean nativeLyricsWasVisible;
     private static volatile long latestPlayerPositionMs = -1L;
     private static long fullPlayerAttachGeneration;
+    private static boolean fullPlayerSceneActive;
 
     private static int glassBlurRadiusDp = 18;
     private static int glassOpacityPercent = 32;
@@ -90,7 +92,8 @@ public final class InlineLyricsExtension {
             ViewGroup root = rootRef.get();
             Object controller = controllerRef.get();
             if (root == null || controller == null) return;
-            if (fullPlayerRootRef.get() != root
+            if (!fullPlayerSceneActive
+                || fullPlayerRootRef.get() != root
                 || activeFullPlayerController.get() != controller) return;
             attach(root);
         }
@@ -221,6 +224,7 @@ public final class InlineLyricsExtension {
         final long requestGeneration = ++fullPlayerAttachGeneration;
         activeFullPlayerController = new WeakReference<>(controller);
         fullPlayerRootRef = new WeakReference<>(root);
+        fullPlayerSceneActive = true;
         loadGlassSettings(root.getContext());
 
         boolean posted = root.post(() -> {
@@ -241,7 +245,8 @@ public final class InlineLyricsExtension {
         }
 
         Object controller = activeFullPlayerController.get();
-        if (controller == null || fullPlayerRootRef.get() != root) return;
+        if (!fullPlayerSceneActive
+            || controller == null || fullPlayerRootRef.get() != root) return;
 
         if (activeRoot != null && activeRoot != root) {
             TextView oldText = activeText;
@@ -265,8 +270,8 @@ public final class InlineLyricsExtension {
         ensureCardPositionObserver(root, nextText);
         loadGlassSettings(root.getContext());
 
-        // FullPlayer.k.u() replaces albumview.k.s with a Lyrics-opening callback.
-        // Restore Samsung's own no-op callback after Full Player setup has completed.
+        // FullPlayer.k.u() is hooked at its return point as well. This attach-time
+        // check is a safe fallback in case Samsung recreates its album controller.
         suppressAlbumArtworkLyricsTap(controller);
 
         Log.i(TAG, "attach: overlay ready; root=" + root.getClass().getName()
@@ -314,12 +319,39 @@ public final class InlineLyricsExtension {
         if (observer != null) observer.release();
     }
 
+    private static void releaseNativeLyricsCloseObserver(ViewGroup root) {
+        if (root == null) return;
+        NativeLyricsCloseObserver observer;
+        synchronized (NATIVE_LYRICS_CLOSE_OBSERVERS) {
+            observer = NATIVE_LYRICS_CLOSE_OBSERVERS.get(root);
+        }
+        if (observer != null) observer.release();
+    }
+
     /** Internal scene detach: remove our overlay immediately but preserve the Lyrics session. */
-    public static void onFullPlayerSceneDetaching(Object controller, ViewGroup root) {
-        if (controller == null || root == null) return;
-        if (activeFullPlayerController.get() != controller
-            || fullPlayerRootRef.get() != root) return;
-        Log.i(TAG, "Full Player scene detaching; removing inline overlay synchronously");
+    public static void onFullPlayerSceneDetaching(
+        Object controller, ViewGroup sceneContainer
+    ) {
+        if (controller == null || activeFullPlayerController.get() != controller) return;
+
+        // The scene callback's ViewGroup parameter is not guaranteed to be the exact
+        // overlay host on every Samsung transition. Use the root captured by createUi.
+        ViewGroup root = fullPlayerRootRef.get();
+        if (root == null) root = sceneContainer;
+        if (root == null) return;
+
+        if (lyricsOpenedFromCard) {
+            // Samsung also uses detachScene while entering/leaving native Lyrics.
+            // Keep the container and model; suspend only the card and its polling.
+            hideText(activeText);
+            MAIN.removeCallbacks(TICKER);
+            tickerScheduled = false;
+            Log.i(TAG, "Full Player scene detaching for native Lyrics; overlay suspended");
+            return;
+        }
+
+        fullPlayerSceneActive = false;
+        Log.i(TAG, "Full Player scene detaching outside Lyrics; removing inline overlay");
         detach(root);
     }
 
@@ -337,6 +369,7 @@ public final class InlineLyricsExtension {
         }
 
         fullPlayerAttachGeneration++;
+        fullPlayerSceneActive = false;
         activeRoot = null;
         activeText = null;
         fullPlayerRootRef.clear();
@@ -352,29 +385,62 @@ public final class InlineLyricsExtension {
     }
 
     /**
-     * The real album artwork tap does not use an ImageView listener. albumview.k routes
-     * RecyclerView single taps through its E callback (field s). FullPlayer.k.u() installs
-     * G9 there; G9 switches the Player to "albumView". The original D.a singleton is the
-     * app's own no-op E implementation. Restoring it consumes the tap without breaking swipes.
+     * FullPlayer.k.u() installs G9(action=21, lyricsController, fullPlayer) as albumview.k.s.
+     * G9.onClick() switches the player state to "albumView"; it is not the Lyrics V3 opener.
+     * Samsung's D.a singleton implements albumview.E with a no-op onClick, so installing it
+     * disables only the album-art tap callback while leaving the RecyclerView swipe machinery
+     * and ViewPager2 navigation intact.
      */
+    public static void onAlbumViewCallbackInstalled(Object fullPlayer) {
+        suppressAlbumArtworkLyricsTap(fullPlayer);
+    }
+
     private static void suppressAlbumArtworkLyricsTap(Object fullPlayer) {
         if (fullPlayer == null) return;
         try {
             Object albumViewController = readField(fullPlayer, "I");
             if (albumViewController == null) return;
-            Object defaultNoOpListener = readStaticField(
-                "com.samsung.android.app.music.player.v3.fullplayer.albumview.D", "a"
-            );
-            if (defaultNoOpListener == null) return;
 
             Field clickCallback = findField(albumViewController.getClass(), "s");
             Object currentCallback = clickCallback.get(albumViewController);
-            if (currentCallback != defaultNoOpListener) {
-                clickCallback.set(albumViewController, defaultNoOpListener);
-                Log.i(TAG, "Album artwork tap restored to Samsung's native no-op callback");
+            if (currentCallback == null) return;
+
+            // Do not replace an unrelated Samsung callback. Only suppress the exact G9
+            // callback created by FullPlayer.k.u() for this controller.
+            if (!"com.google.android.gms.internal.ads.G9".equals(
+                    currentCallback.getClass().getName())) return;
+
+            int action = ((Number) readField(currentCallback, "a")).intValue();
+            Object callbackLyricsController = readField(currentCallback, "b");
+            Object callbackFullPlayer = readField(currentCallback, "c");
+            Object activeLyricsController = readField(fullPlayer, "s");
+
+            // DEX 35c register order in FullPlayer.k.u() is
+            // {new G9, LyricsController, action=21, FullPlayer}.
+            // Verify both owner objects before replacing this exact callback.
+            if (action != 21
+                || activeLyricsController == null
+                || callbackLyricsController != activeLyricsController
+                || callbackFullPlayer != fullPlayer
+                || !"com.samsung.android.app.music.lyrics.v3.e".equals(
+                    activeLyricsController.getClass().getName())) {
+                return;
             }
+
+            Object defaultNoOpListener = readStaticField(
+                "com.samsung.android.app.music.player.v3.fullplayer.albumview.D", "a"
+            );
+            if (defaultNoOpListener == null
+                || !clickCallback.getType().isInstance(defaultNoOpListener)) {
+                Log.w(TAG, "Samsung album-art no-op callback did not match albumview.E");
+                return;
+            }
+
+            clickCallback.set(albumViewController, defaultNoOpListener);
+            Log.i(TAG,
+                "Disabled album-art tap source: replaced G9(action=21) with Samsung D.a no-op");
         } catch (Exception error) {
-            Log.w(TAG, "Could not disable the album-art Lyrics callback", error);
+            Log.w(TAG, "Could not disable the album-art tap callback", error);
         }
     }
 
@@ -800,6 +866,34 @@ public final class InlineLyricsExtension {
         );
     }
 
+    /**
+     * Removes only our overlay when the Full Player root is actually detached or released.
+     * The native Lyrics transition must not call this: it keeps Samsung's own scene tree intact.
+     */
+    public static void detach(ViewGroup root) {
+        if (root == null) return;
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            MAIN.post(() -> detach(root));
+            return;
+        }
+
+        // Release all root-bound observers regardless of whether Android is currently
+        // inside its detach dispatch. Do not gate listener cleanup on isAttachedToWindow().
+        releaseNativeLyricsCloseObserver(root);
+        TextView oldText = activeRoot == root ? activeText : null;
+        if (oldText != null) {
+            hideText(oldText);
+            GLASS_BACKDROPS.remove(oldText);
+        }
+        removeOverlay(root);
+        if (activeRoot == root) {
+            activeRoot = null;
+            activeText = null;
+            MAIN.removeCallbacks(TICKER);
+            tickerScheduled = false;
+        }
+    }
+
     private static void removeOverlay(ViewGroup root) {
         releaseCardPositionObserver(root);
         FrameLayout overlay = OVERLAYS.remove(root);
@@ -954,24 +1048,105 @@ public final class InlineLyricsExtension {
         if (visible) {
             if (!lyricsOpenedFromCard) return;
             nativeLyricsWasVisible = true;
-            ViewGroup root = activeRoot;
-            if (root != null) detach(root);
+            // Keep the overlay container and Samsung's scene hierarchy intact.
+            // Only hide our card; detaching the root here interrupts the native transition.
+            hideText(activeText);
             return;
         }
 
         if (!lyricsOpenedFromCard && !nativeLyricsWasVisible) return;
 
         MAIN.post(() -> {
-            if (isNativeLyricsVisible()) return;
-            lyricsOpenedFromCard = false;
-            nativeLyricsWasVisible = false;
-
             ViewGroup root = fullPlayerRootRef.get();
-            if (root != null && root.isAttachedToWindow()
-                && activeFullPlayerController.get() == fullPlayer) {
-                attach(root);
+            if (activeFullPlayerController.get() != fullPlayer || root == null) return;
+
+            if (isNativeLyricsVisible()) {
+                // The visibility callback runs before Samsung finishes its animation.
+                // Observe pre-draws until the native LyricsView is actually gone.
+                installNativeLyricsCloseObserver(fullPlayer, root);
+                return;
             }
+
+            restoreInlineCardAfterNativeLyrics(fullPlayer, root);
         });
+    }
+
+    private static final WeakHashMap<ViewGroup, NativeLyricsCloseObserver>
+        NATIVE_LYRICS_CLOSE_OBSERVERS = new WeakHashMap<>();
+
+    private static final class NativeLyricsCloseObserver
+        implements ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener {
+        private final WeakReference<ViewGroup> rootRef;
+        private final WeakReference<Object> controllerRef;
+        private ViewTreeObserver observer;
+
+        NativeLyricsCloseObserver(Object controller, ViewGroup root) {
+            controllerRef = new WeakReference<>(controller);
+            rootRef = new WeakReference<>(root);
+            root.addOnAttachStateChangeListener(this);
+            observer = root.getViewTreeObserver();
+            if (observer.isAlive()) observer.addOnPreDrawListener(this);
+        }
+
+        @Override
+        public boolean onPreDraw() {
+            ViewGroup root = rootRef.get();
+            Object controller = controllerRef.get();
+            if (root == null || controller == null
+                || activeFullPlayerController.get() != controller) {
+                release();
+                return true;
+            }
+            if (!isNativeLyricsVisible()) {
+                release();
+                restoreInlineCardAfterNativeLyrics(controller, root);
+            }
+            return true;
+        }
+
+        @Override public void onViewAttachedToWindow(View view) {}
+
+        @Override
+        public void onViewDetachedFromWindow(View view) {
+            release();
+        }
+
+        void release() {
+            ViewGroup root = rootRef.get();
+            if (root != null) root.removeOnAttachStateChangeListener(this);
+            ViewTreeObserver current = observer;
+            if (current != null && current.isAlive()) {
+                current.removeOnPreDrawListener(this);
+            }
+            observer = null;
+            if (root != null) {
+                synchronized (NATIVE_LYRICS_CLOSE_OBSERVERS) {
+                    if (NATIVE_LYRICS_CLOSE_OBSERVERS.get(root) == this) {
+                        NATIVE_LYRICS_CLOSE_OBSERVERS.remove(root);
+                    }
+                }
+            }
+            rootRef.clear();
+            controllerRef.clear();
+        }
+    }
+
+    private static void installNativeLyricsCloseObserver(Object controller, ViewGroup root) {
+        synchronized (NATIVE_LYRICS_CLOSE_OBSERVERS) {
+            NativeLyricsCloseObserver existing = NATIVE_LYRICS_CLOSE_OBSERVERS.get(root);
+            if (existing != null) return;
+            NativeLyricsCloseObserver observer = new NativeLyricsCloseObserver(controller, root);
+            NATIVE_LYRICS_CLOSE_OBSERVERS.put(root, observer);
+        }
+    }
+
+    private static void restoreInlineCardAfterNativeLyrics(Object controller, ViewGroup root) {
+        if (!fullPlayerSceneActive
+            || activeFullPlayerController.get() != controller
+            || fullPlayerRootRef.get() != root) return;
+        lyricsOpenedFromCard = false;
+        nativeLyricsWasVisible = false;
+        if (root.isAttachedToWindow()) attach(root);
     }
 
     /** Opens the original Samsung Lyrics V3 scene using the app's own transition callback. */
