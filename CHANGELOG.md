@@ -1,3 +1,9 @@
+## [1.0.0-dev.12](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.11...v1.0.0-dev.12) (2026-12-20)
+
+### 🐛 Bug Fixes
+
+* **lyrics:** stabilize player lifecycle and settings interactions ([3d3afe8](https://github.com/happymanv-1/samsung-music-custom-patches/commit/3d3afe8bc1a7f6b1c0db6feaaf3aa2d5c5764f74))
+
 ## [1.0.0-dev.11](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.10...v1.0.0-dev.11) (2026-12-20)
 
 ### 🐛 Bug Fixes
