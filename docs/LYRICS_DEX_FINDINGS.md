@@ -18,7 +18,7 @@ These findings are version-specific and were inspected against the supplied Sams
 - The G9 instance contains:
   - `a`: action discriminator (the relevant artwork callback uses value 21);
   - `b`: the Lyrics V3 controller;
-  - `c`: the same Lyrics V3 controller (the factory passes the controller into both Object slots).
+  - `c`: the Full Player controller.
 - For action 21, G9 switches the player state to `albumView`. It does not directly open the full Lyrics V3 view. This explains the empty/blank AlbumView page observed when the artwork tap was allowed to reach this callback.
 - `albumview.D.a` is Samsung's own singleton implementation of `albumview.E`; its `onClick(View)` body is effectively a no-op. Replacing only the matching G9(action=21) callback with this native no-op is a targeted way to suppress the artwork tap without disabling RecyclerView swipes or unrelated gestures.
 
@@ -26,7 +26,7 @@ These findings are version-specific and were inspected against the supplied Sams
 
 The callback is installed by `FullPlayer.k.u(FullPlayer)`, which is called during Full Player initialization after some UI setup can already have run. Replacing `albumview.k.s` from the generic overlay attach callback is too early: Samsung can overwrite the replacement when `u()` executes.
 
-The current candidate patch therefore injects a call immediately before the factory's `return-object`, passing the existing `p0` Full Player reference to `InlineLyricsExtension.onAlbumViewCallbackInstalled(Object)`. The Java method verifies the callback class, action value, and that both G9 object fields are exactly the active `FullPlayer.s` Lyrics controller before replacing the field with Samsung's `D.a` singleton. It does not blindly replace an unrelated callback.
+The current candidate patch therefore injects a call immediately before the factory's `return-object`, passing the existing `p0` Full Player reference to `InlineLyricsExtension.onAlbumViewCallbackInstalled(Object)`. In DEX `invoke` register order, the G9 constructor receives `(LyricsController, 21, FullPlayer)`. The Java method verifies the callback class, action value, Lyrics controller identity, and Full Player identity before replacing the field with Samsung's `D.a` singleton. It does not blindly replace an unrelated callback.
 
 ## Lifecycle and native Lyrics visibility
 
