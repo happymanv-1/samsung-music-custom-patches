@@ -150,6 +150,10 @@ public final class InlineLyricsExtension {
         }
 
         Log.i(TAG, "detach called; root=" + root.getClass().getName());
+        TextView oldText = activeRoot == root ? activeText : null;
+        if (oldText != null) {
+            GLASS_BACKDROPS.remove(oldText);
+        }
         removeOverlay(root);
         if (activeRoot == root) {
             activeRoot = null;
@@ -381,6 +385,7 @@ public final class InlineLyricsExtension {
             return;
         }
         try {
+            GLASS_BACKDROPS.remove(miniPlayerView);
             ImageView artwork = null;
             try {
                 artwork = currentMiniPlayerArtwork();
@@ -713,7 +718,7 @@ public final class InlineLyricsExtension {
             return;
         }
 
-        View target = artwork;
+        View target = null;
         View current = artwork;
         while (current != null) {
             if (current.hasOnClickListeners()) {
@@ -726,7 +731,15 @@ public final class InlineLyricsExtension {
                 : null;
         }
 
+        if (target == null) {
+            nativeLyricsClickTarget = new WeakReference<>(null);
+            Log.w(TAG, "No original album-art OnClickListener found; leaving artwork taps untouched");
+            return;
+        }
+
         nativeLyricsClickTarget = new WeakReference<>(target);
+        // Keep the original listener installed for callOnClick(), but stop direct
+        // album-art taps from opening Lyrics. The new card becomes the only entry point.
         target.setClickable(false);
         Log.i(TAG, "Native Lyrics click target resolved: " + target.getClass().getName());
     }
