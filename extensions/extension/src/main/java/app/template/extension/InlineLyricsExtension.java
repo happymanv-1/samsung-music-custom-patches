@@ -1128,6 +1128,7 @@ public final class InlineLyricsExtension {
         final boolean overlayClickable;
         final boolean overlayFocusable;
         final int overlayImportantForAccessibility;
+        final Drawable overlayBackground;
         final ArrayList<ViewVisibilityState> siblingVisibility = new ArrayList<>();
         final WeakReference<Object> controllerRef;
 
@@ -1153,6 +1154,7 @@ public final class InlineLyricsExtension {
             this.overlayFocusable = overlay.isFocusable();
             this.overlayImportantForAccessibility =
                 overlay.getImportantForAccessibility();
+            this.overlayBackground = overlay.getBackground();
             this.controllerRef = new WeakReference<>(controller);
         }
     }
@@ -1320,6 +1322,7 @@ public final class InlineLyricsExtension {
             for (int i = 0; i < originalParent.getChildCount(); i++) {
                 View child = originalParent.getChildAt(i);
                 if (child == nativeLyricsView
+                    || child == overlay
                     || child.getId() == PLAYER_BACKGROUND_FRAME_ID
                     || child.getId() == PLAYER_TRANSITION_VIEW_ID
                     || isConstraintHelper(child)) {
@@ -1416,7 +1419,7 @@ public final class InlineLyricsExtension {
         state.overlay.setClickable(state.overlayClickable);
         state.overlay.setFocusable(state.overlayFocusable);
         state.overlay.setImportantForAccessibility(state.overlayImportantForAccessibility);
-        state.overlay.setBackground(null);
+        state.overlay.setBackground(state.overlayBackground);
         state.overlay.requestLayout();
         state.originalParent.requestLayout();
 
