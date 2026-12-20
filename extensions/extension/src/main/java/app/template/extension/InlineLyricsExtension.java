@@ -295,7 +295,14 @@ public final class InlineLyricsExtension {
         if (controller == null) {
             return;
         }
-        // The hook runs at the beginning of the controller's setup method.
+        activeMiniPlayerController = new WeakReference<>(controller);
+        try {
+            Object host = readField(controller, "j");
+            if (host instanceof View) {
+                loadGlassSettings(((View) host).getContext());
+            }
+        } catch (Exception ignored) {
+        }
         // Wait until Samsung Music has inflated and measured field k before reading it.
         MAIN.postDelayed(() -> resolveMiniPlayerView(controller, 0), 180L);
     }
@@ -341,33 +348,63 @@ public final class InlineLyricsExtension {
         }, delayMs);
     }
 
+    /** Reads the current image from MiniPlayerAlbumSwitcher, not a random large ImageView. */
+    private static ImageView currentMiniPlayerArtwork() throws Exception {
+        Object controller = activeMiniPlayerController.get();
+        if (controller == null) return null;
+        Object albumController = readField(controller, "m");
+        Object albumSwitcher = readField(albumController, "a");
+        Object currentView = invoke(albumSwitcher, "getCurrentView", new Class<?>[]{});
+        return currentView instanceof ImageView ? (ImageView) currentView : null;
+    }
+
     private static void applyMiniPlayerGlass(View miniPlayerView) {
         if (miniPlayerView == null) {
             return;
         }
         try {
-            ImageView artwork = findLargestArtworkView(
-                miniPlayerView,
-                new long[] { 0L }
-            );
-            int tint = artwork == null
-                ? FALLBACK_GLASS_COLOR
-                : sampleViewColor(artwork);
+            ImageView artwork = null;
+            try {
+                artwork = currentMiniPlayerArtwork();
+            } catch (Exception error) {
+                Log.w(TAG, "Could not read current album switcher image", error);
+            }
+            if (artwork == null || artwork.getDrawable() == null) {
+                artwork = findLargestArtworkView(miniPlayerView, new long[] { 0L });
+            }
+            int tint = artwork == null ? FALLBACK_GLASS_COLOR : sampleViewColor(artwork);
+            activeGlassColor = tint;
 
-            GradientDrawable glass = createGlassBackground(
-                tint,
-                miniPlayerView.getContext()
-            );
-            glass.setCornerRadius(dp(miniPlayerView.getContext(), 18));
+            ViewGroup parent = miniPlayerView.getParent() instanceof ViewGroup
+                ? (ViewGroup) miniPlayerView.getParent()
+                : null;
+            Drawable glass;
+            if (parent != null) {
+                GlassBackdropDrawable backdrop = new GlassBackdropDrawable(
+                    miniPlayerView,
+                    parent,
+                    miniPlayerView,
+                    tint,
+                    glassBlurRadiusDp,
+                    glassOpacityPercent,
+                    dp(miniPlayerView.getContext(), 18)
+                );
+                GLASS_BACKDROPS.put(miniPlayerView, backdrop);
+                glass = backdrop;
+            } else {
+                GradientDrawable fallback = createGlassBackground(tint, miniPlayerView.getContext());
+                fallback.setCornerRadius(dp(miniPlayerView.getContext(), 18));
+                glass = fallback;
+            }
+
             miniPlayerView.setBackground(glass);
             miniPlayerView.setClipToOutline(true);
             miniPlayerView.setElevation(dp(miniPlayerView.getContext(), 4));
             miniPlayerView.invalidate();
 
-            Log.i(TAG, "Mini Player glass applied; source="
-                + (artwork == null ? "fallback" : artwork.getClass().getName())
-                + ", tint=#" + Integer.toHexString(tint));
-        } catch (RuntimeException error) {
+            Log.i(TAG, "Mini Player glass applied from current album switcher; tint=#"
+                + Integer.toHexString(tint));
+        } catch (Exception error) {
             Log.e(TAG, "Mini Player glass styling failed", error);
         }
     }
@@ -695,6 +732,34 @@ public final class InlineLyricsExtension {
             Log.e(TAG, "Native Lyrics click forwarding failed", error);
         }
         Log.i(TAG, "Native Lyrics open requested through album artwork listener: " + opened);
+    }
+
+    private static void loadGlassSettings(Context context) {
+        if (context == null) return;
+        android.content.SharedPreferences prefs = context.getSharedPreferences(
+            "happymanv_patches",
+            Context.MODE_PRIVATE
+        );
+        glassBlurRadiusDp = Math.max(0, Math.min(40,
+            prefs.getInt("glass_blur_radius", 18)));
+        glassOpacityPercent = Math.max(0, Math.min(90,
+            prefs.getInt("glass_opacity", 32)));
+    }
+
+    /** Called by the Happy Man Patches settings page when the user confirms the sliders. */
+    public static void updateGlassSettings(int blurRadiusDp, int opacityPercent) {
+        glassBlurRadiusDp = Math.max(0, Math.min(40, blurRadiusDp));
+        glassOpacityPercent = Math.max(0, Math.min(90, opacityPercent));
+
+        synchronized (GLASS_BACKDROPS) {
+            for (GlassBackdropDrawable drawable : GLASS_BACKDROPS.values()) {
+                drawable.setBlurRadiusDp(glassBlurRadiusDp);
+                drawable.setOpacityPercent(glassOpacityPercent);
+            }
+        }
+        if (activeRoot != null) activeRoot.invalidate();
+        View mini = activeMiniPlayerView.get();
+        if (mini != null) applyMiniPlayerGlass(mini);
     }
 
     private static void hideText(TextView textView) {
