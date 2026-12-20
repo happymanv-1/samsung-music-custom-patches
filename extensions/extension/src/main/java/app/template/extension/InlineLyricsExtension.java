@@ -1026,11 +1026,12 @@ public final class InlineLyricsExtension {
             Object nativeView = readField(lyricsController, "g");
             if (!(nativeView instanceof View)) return false;
             View view = (View) nativeView;
+            // The compact ConstraintLayout slot can still be 1x1 (or not yet measured)
+            // when Samsung announces visibility. Do not use width/height as a visibility gate;
+            // the fullscreen host supplies MATCH_PARENT dimensions after reparenting.
             return view.getVisibility() == View.VISIBLE
                 && view.isShown()
-                && view.getAlpha() > 0.02f
-                && view.getWidth() > 0
-                && view.getHeight() > 0;
+                && view.getAlpha() > 0.02f;
         } catch (Exception ignored) {
             return false;
         }
