@@ -1,3 +1,9 @@
+## [1.0.0-dev.13](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.12...v1.0.0-dev.13) (2026-12-20)
+
+### 🐛 Bug Fixes
+
+* **lyrics:** read player position from Samsung service repository ([a3ea27c](https://github.com/happymanv-1/samsung-music-custom-patches/commit/a3ea27cb8878edb6907276dc33bd5e7bff1bfba7))
+
 ## [1.0.0-dev.12](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.11...v1.0.0-dev.12) (2026-12-20)
 
 ### 🐛 Bug Fixes
