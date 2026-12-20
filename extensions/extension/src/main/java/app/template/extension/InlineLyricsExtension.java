@@ -316,14 +316,20 @@ public final class InlineLyricsExtension {
     }
 
     /** Internal scene detach: remove our overlay immediately but preserve the Lyrics session. */
-    public static void onFullPlayerSceneDetaching(Object controller, ViewGroup root) {
-        if (controller == null || root == null) return;
-        if (activeFullPlayerController.get() != controller
-            || fullPlayerRootRef.get() != root) return;
+    public static void onFullPlayerSceneDetaching(
+        Object controller, ViewGroup sceneContainer
+    ) {
+        if (controller == null || activeFullPlayerController.get() != controller) return;
+
+        // The scene callback's ViewGroup parameter is not guaranteed to be the exact
+        // overlay host on every Samsung transition. Use the root captured by createUi.
+        ViewGroup root = fullPlayerRootRef.get();
+        if (root == null) root = sceneContainer;
+        if (root == null) return;
 
         if (lyricsOpenedFromCard) {
-            // Samsung also uses detachScene while entering/leaving its native Lyrics scene.
-            // Keep the extension container and controller session; only suspend the card.
+            // Samsung also uses detachScene while entering/leaving native Lyrics.
+            // Keep the container and model; suspend only the card and its polling.
             hideText(activeText);
             MAIN.removeCallbacks(TICKER);
             tickerScheduled = false;
