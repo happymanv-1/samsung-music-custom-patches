@@ -1,3 +1,9 @@
+## [1.0.0-dev.22](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.21...v1.0.0-dev.22) (2026-12-20)
+
+### 🐛 Bug Fixes
+
+* **lyrics:** host native Samsung LyricsView fullscreen ([de4f4d6](https://github.com/happymanv-1/samsung-music-custom-patches/commit/de4f4d6425519dcc8970d631d7582239b12ec6fa))
+
 ## [1.0.0-dev.21](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.20...v1.0.0-dev.21) (2026-12-20)
 
 ### 🐛 Bug Fixes
