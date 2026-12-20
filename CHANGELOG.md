@@ -1,3 +1,9 @@
+## [1.0.0-dev.18](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.17...v1.0.0-dev.18) (2026-12-20)
+
+### 🐛 Bug Fixes
+
+* **lyrics:** scope inline card to Full Player and gate native lyrics entry ([5c879a0](https://github.com/happymanv-1/samsung-music-custom-patches/commit/5c879a0be368073d836c238935e31b1d68e68317))
+
 ## [1.0.0-dev.17](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.16...v1.0.0-dev.17) (2026-12-20)
 
 ### 🐛 Bug Fixes
