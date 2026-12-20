@@ -1,3 +1,9 @@
+## [1.0.0-dev.17](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.16...v1.0.0-dev.17) (2026-12-20)
+
+### 🐛 Bug Fixes
+
+* **lyrics:** hand native scene transitions back to Samsung Music ([cfb55d4](https://github.com/happymanv-1/samsung-music-custom-patches/commit/cfb55d405800e3c2ef425d0c7a4f64681efb2031))
+
 ## [1.0.0-dev.16](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.15...v1.0.0-dev.16) (2026-12-20)
 
 ### 🐛 Bug Fixes
