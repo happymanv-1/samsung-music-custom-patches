@@ -59,6 +59,8 @@ public final class InlineLyricsExtension {
     private static long keepLyricsCardHiddenUntil;
     private static boolean lyricsOpenedFromCard;
     private static volatile long latestPlayerPositionMs = -1L;
+    private static long fullPlayerAttachGeneration;
+    private static volatile boolean nativeLyricsOpenRequested;
 
     private static int glassBlurRadiusDp = 18;
     private static int glassOpacityPercent = 32;
@@ -114,7 +116,10 @@ public final class InlineLyricsExtension {
             return;
         }
 
+        fullPlayerAttachGeneration++;
         if (activeRoot != null && activeRoot != root) {
+            TextView oldText = activeText;
+            if (oldText != null) GLASS_BACKDROPS.remove(oldText);
             removeOverlay(activeRoot);
         }
 
@@ -174,14 +179,28 @@ public final class InlineLyricsExtension {
         if (activeRoot == root) {
             activeRoot = null;
             activeText = null;
-            activeFullPlayerController = new WeakReference<>(null);
-            lyricsModel = null;
-            latestPlayerPositionMs = -1L;
-            lyricsOpenedFromCard = false;
-            keepLyricsCardHiddenUntil = 0L;
+            fullPlayerAttachGeneration++;
             MAIN.removeCallbacks(TICKER);
             tickerScheduled = false;
         }
+    }
+
+    /**
+     * FullPlayer.detachScene is also part of Samsung's native Lyrics transition.
+     * Defer removing only our overlay until the transition has completed. A later
+     * attach increments the generation, cancelling stale cleanup.
+     */
+    public static void onFullPlayerSceneDetaching(Object controller) {
+        if (controller == null) return;
+        final long generation = fullPlayerAttachGeneration;
+        MAIN.postDelayed(() -> {
+            if (generation != fullPlayerAttachGeneration) return;
+            if (activeFullPlayerController.get() != controller) return;
+            ViewGroup root = activeRoot;
+            if (root == null) return;
+            Log.i(TAG, "Full Player detached; removing Happy Man inline overlay");
+            detach(root);
+        }, 500L);
     }
 
     /** Called with the stable Full Player controller reference during scene teardown. */
@@ -642,9 +661,14 @@ public final class InlineLyricsExtension {
         Object model = lyricsModel;
 
         if (textView == null) return;
+        // Hide the inline card on the native Lyrics screen even when Samsung opened it
+        // through a gesture other than our own card.
+        if (isNativeLyricsVisible()) {
+            hideText(textView);
+            return;
+        }
         if (lyricsOpenedFromCard) {
-            if (isNativeLyricsVisible()
-                || SystemClock.uptimeMillis() < keepLyricsCardHiddenUntil) {
+            if (SystemClock.uptimeMillis() < keepLyricsCardHiddenUntil) {
                 hideText(textView);
                 return;
             }
@@ -767,68 +791,25 @@ public final class InlineLyricsExtension {
     }
 
     /**
-     * Called from Samsung's AlbumViewAdapter.onBindViewHolder with the actual
-     * RecyclerView ViewHolder. The image click is consumed while horizontal swipes
-     * remain available to the parent ViewPager.
+     * Permit the native Lyrics screen only when the inline card explicitly requested it.
+     * Samsung's other artwork/profile gestures call the same native entry point and are
+     * rejected here; hiding Lyrics is always allowed.
      */
-    public static void blockAlbumViewHolder(Object holder) {
-        if (holder == null) return;
+    public static boolean shouldAllowNativeLyricsVisibility(
+        Object lyricsController, boolean visible
+    ) {
+        if (!visible) return true;
+        if (!nativeLyricsOpenRequested) {
+            Log.i(TAG, "Ignored native Lyrics open not requested by Happy Man card");
+            return false;
+        }
+        Object fullPlayer = activeFullPlayerController.get();
+        if (fullPlayer == null) return false;
         try {
-            Object itemObject = readField(holder, "a");
-            Object artworkObject = readField(holder, "x");
-            View.OnClickListener blocker = view ->
-                Log.d(TAG, "Album artwork click ignored; use the inline Lyrics card");
-
-            if (itemObject instanceof View) {
-                View item = (View) itemObject;
-                item.setOnClickListener(blocker);
-                item.setClickable(true);
-                final float[] down = new float[] {0.0f, 0.0f};
-                final boolean[] moved = new boolean[] {false};
-                final int slop = android.view.ViewConfiguration.get(
-                    item.getContext()
-                ).getScaledTouchSlop();
-                item.setOnTouchListener((view, event) -> {
-                    int action = event.getActionMasked();
-                    if (action == android.view.MotionEvent.ACTION_DOWN) {
-                        down[0] = event.getX();
-                        down[1] = event.getY();
-                        moved[0] = false;
-                        if (view.getParent() != null) {
-                            view.getParent().requestDisallowInterceptTouchEvent(true);
-                        }
-                        return true;
-                    }
-                    if (action == android.view.MotionEvent.ACTION_MOVE) {
-                        float dx = Math.abs(event.getX() - down[0]);
-                        float dy = Math.abs(event.getY() - down[1]);
-                        if (dx > slop || dy > slop) {
-                            moved[0] = true;
-                            if (view.getParent() != null) {
-                                view.getParent().requestDisallowInterceptTouchEvent(false);
-                            }
-                            return false;
-                        }
-                        return true;
-                    }
-                    if (action == android.view.MotionEvent.ACTION_UP
-                        || action == android.view.MotionEvent.ACTION_CANCEL) {
-                        if (view.getParent() != null) {
-                            view.getParent().requestDisallowInterceptTouchEvent(false);
-                        }
-                        return !moved[0];
-                    }
-                    return !moved[0];
-                });
-            }
-            if (artworkObject instanceof ImageView) {
-                ImageView artwork = (ImageView) artworkObject;
-                artwork.setOnClickListener(blocker);
-                artwork.setClickable(true);
-            }
-            Log.i(TAG, "AlbumView holder tap handler replaced with no-op");
+            return readField(fullPlayer, "s") == lyricsController;
         } catch (Exception error) {
-            Log.w(TAG, "Could not suppress AlbumView holder click", error);
+            Log.w(TAG, "Could not verify native LyricsController identity", error);
+            return false;
         }
     }
 
@@ -866,8 +847,13 @@ public final class InlineLyricsExtension {
             keepLyricsCardHiddenUntil = SystemClock.uptimeMillis() + 2600L;
             hideText(activeText);
 
-            // Use Samsung's own callback. It also coordinates the original scene swap.
-            visibilityMethod.invoke(null, lyricsController, true);
+            // Permit this synchronous call through the LyricsController visibility gate.
+            nativeLyricsOpenRequested = true;
+            try {
+                visibilityMethod.invoke(null, lyricsController, true);
+            } finally {
+                nativeLyricsOpenRequested = false;
+            }
 
             MAIN.postDelayed(() -> {
                 boolean visible = isNativeLyricsVisible();

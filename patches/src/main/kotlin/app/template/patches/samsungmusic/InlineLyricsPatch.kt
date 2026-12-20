@@ -64,12 +64,23 @@ val inlineSyncedLyricsPatch = patch(
             "invoke-static { p3 }, $EXTENSION_CLASS->setLyrics(Ljava/lang/Object;)V"
         )
 
-        AlbumViewArtworkBoundFingerprint.method.addInstructions(
+        // Remove the inline overlay after Samsung completes its native scene transition.
+        FullPlayerDetachFingerprint.method.addInstructions(
             0,
-            "invoke-static { p1 }, $EXTENSION_CLASS->blockAlbumViewHolder(Ljava/lang/Object;)V"
+            "invoke-static { p0 }, $EXTENSION_CLASS->onFullPlayerSceneDetaching(Ljava/lang/Object;)V"
         )
 
-        // Let Samsung Music own its Full Player/Lyrics scene transition and cleanup.
+        // Block native Lyrics opens from non-card gestures, while permitting the inline-card request.
+        NativeLyricsVisibilityFingerprint.method.addInstructions(
+            0,
+            """
+                invoke-static { p0, p1 }, $EXTENSION_CLASS->shouldAllowNativeLyricsVisibility(Ljava/lang/Object;Z)Z
+                move-result v0
+                if-nez v0, :happy_man_allow_native_lyrics
+                return-void
+                :happy_man_allow_native_lyrics
+            """.trimIndent()
+        )
     }
 }
 
