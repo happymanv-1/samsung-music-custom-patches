@@ -1,3 +1,10 @@
+## [1.0.0-dev.14](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.13...v1.0.0-dev.14) (2026-12-20)
+
+### 🐛 Bug Fixes
+
+* **settings:** add reflection field writer for preference values ([e2b25e7](https://github.com/happymanv-1/samsung-music-custom-patches/commit/e2b25e7a0c391ac2de0238dfe733f0447e3b308e))
+* **settings:** use Samsung's obfuscated preferences and fullscreen native lyrics ([6f5ed6b](https://github.com/happymanv-1/samsung-music-custom-patches/commit/6f5ed6ba21caa93264de53a6993a81debb3de8b4))
+
 ## [1.0.0-dev.13](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.12...v1.0.0-dev.13) (2026-12-20)
 
 ### 🐛 Bug Fixes
