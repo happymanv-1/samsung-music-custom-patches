@@ -88,5 +88,11 @@ val miniPlayerGlassPatch = patch(
             0,
             "invoke-static { p0 }, $EXTENSION_CLASS->styleMiniPlayer(Ljava/lang/Object;)V"
         )
+
+        // Refresh the tint when Samsung Music starts loading another album artwork.
+        MiniPlayerAlbumUpdatedFingerprint.method.addInstructions(
+            0,
+            "invoke-static { p0 }, $EXTENSION_CLASS->onMiniPlayerAlbumUpdated(Ljava/lang/Object;)V"
+        )
     }
 }
