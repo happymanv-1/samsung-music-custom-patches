@@ -1482,7 +1482,8 @@ public final class InlineLyricsExtension {
 
         try {
             Object lyricsController = readField(fullPlayer, "s");
-            if (readField(lyricsController, "g") == null) {
+            View nativeLyricsView = (View) readField(lyricsController, "g");
+            if (nativeLyricsView == null) {
                 Log.w(TAG, "Cannot open native Lyrics: LyricsView is null");
                 return;
             }
@@ -1509,7 +1510,6 @@ public final class InlineLyricsExtension {
             // Its visibility observer moves the same native LyricsView into our full-screen host.
             visibilityMethod.invoke(null, lyricsController, true);
 
-            ViewGroup root = fullPlayerRootRef.get();
             if (root != null) {
                 root.post(() -> {
                     if (lyricsOpenedFromCard
