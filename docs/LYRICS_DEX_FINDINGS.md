@@ -38,6 +38,13 @@ The current candidate patch therefore injects a call immediately before the fact
 - Position the custom card relative to the actual seek-bar anchor after layout, rather than relying on a fixed screen-specific bottom margin.
 - Never cast Samsung's ConstraintLayout LayoutParams to FrameLayout.LayoutParams. The card's own LayoutParams may be cast only after confirming that the card is a child of the extension-owned FrameLayout.
 
+## Native lyrics row-click target
+
+- The native LyricsView exposes its RecyclerView through `getRecyclerView()`; its adapter is Samsung's `com.samsung.android.app.music.lyrics.v3.view.d`.
+- Its row holder is `com.samsung.android.app.music.lyrics.v3.view.c`. The holder's field `v` is the row's `TextView`.
+- The native row binder `com.samsung.android.app.music.lyrics.v3.view.binder.d.b(...)` assigns the row tag and `View.OnClickListener` to that TextView. Therefore, a programmatic fallback must call `holder.v.performClick()`; calling only `holder.itemView.performClick()` can miss Samsung's actual click listener.
+- The extension now tries the exact native TextView first and retains `itemView` only as a compatibility fallback. It does not replace the listener or alter Samsung's adapter, lyric model, timing, highlighting, or scrolling logic.
+
 ## Smali injection safety
 
 The factory `u(FullPlayer)` is static and has a single reference parameter, so `p0` is the existing Full Player object. The proposed tail injection is a no-result static call immediately before `return-object`; it does not overwrite `p0` or introduce a result register.
