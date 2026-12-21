@@ -84,7 +84,7 @@ Device acceptance must cover artwork changes, rapid track skipping, dark / brigh
 - Keep native row bounds, LayoutParams, backgrounds, click listeners, and touch targets unchanged. Additional row/grid spacing is deferred until it can be implemented without changing native hit regions.
 - Give the active My Music tab label a slightly stronger weight while retaining Samsung's native tab selection state and colours.
 - Preserve native adapters, list rows, checkbox / multi-selection behaviour, now-playing indicators, More buttons, popup actions, and accessibility. Do not replace row backgrounds or click listeners.
-- Keep the patch opt-in and restore artwork outlines, tab typography, observers, and item decorations when My Music detaches.
+- Keep the patch opt-in and restore artwork outlines, tab typography, and observers when My Music detaches.
 - Inspect popup-menu hosting and selection visuals as a separate follow-up only after their exact runtime owners are confirmed. Do not theme menus by changing a global popup style shared with other screens.
 - Avoid duplicate library modes or unnecessary new navigation.
 
