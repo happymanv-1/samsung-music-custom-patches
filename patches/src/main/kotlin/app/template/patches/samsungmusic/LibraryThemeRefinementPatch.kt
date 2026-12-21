@@ -11,8 +11,8 @@ private const val LIBRARY_THEME_EXTENSION =
  * Adds restrained artwork clipping and clearer active-tab typography to Samsung Music's native My Music library.
  *
  * The native list/grid adapters, row layouts, selection controls, popup actions,
- * and navigation remain unchanged. The extension adds RecyclerView item offsets,
- * reversible artwork clipping, and selected-tab typography only.
+ * and navigation remain unchanged. The extension adds reversible artwork clipping
+ * and selected-tab typography only; it does not change item bounds or touch targets.
  */
 @Suppress("unused")
 val libraryThemeRefinementPatch = patch(
