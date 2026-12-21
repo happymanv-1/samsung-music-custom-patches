@@ -134,11 +134,13 @@ public final class NowPlayingRefinementExtension {
 
     /** Called before Samsung processes metadata for the next track. */
     public static void onTrackChanged(Object controller) {
-        PlayerState state = activeState;
-        if (state == null || !state.active || state.controller.get() != controller) return;
-        scheduleRefresh(state, 260L);
-        scheduleRefresh(state, 700L);
-        scheduleRefresh(state, 1250L);
+        MAIN.post(() -> {
+            PlayerState state = activeState;
+            if (state == null || !state.active || state.controller.get() != controller) return;
+            scheduleRefresh(state, 260L);
+            scheduleRefresh(state, 700L);
+            scheduleRefresh(state, 1250L);
+        });
     }
 
     private static void scheduleRefresh(PlayerState state, long delayMs) {
