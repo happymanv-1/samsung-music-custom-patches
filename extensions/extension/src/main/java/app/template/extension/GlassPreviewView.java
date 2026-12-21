@@ -28,6 +28,7 @@ public final class GlassPreviewView extends View {
     private final RenderNode backdrop;
     private int blurRadiusDp = 18;
     private int opacityPercent = 32;
+    private int cornerRadiusDp = 18;
 
     public GlassPreviewView(Context context) {
         super(context);
@@ -39,8 +40,13 @@ public final class GlassPreviewView extends View {
     }
 
     public void setSettings(int blur, int opacity) {
+        setSettings(blur, opacity, 18);
+    }
+
+    public void setSettings(int blur, int opacity, int cornerRadius) {
         blurRadiusDp = Math.max(0, Math.min(40, blur));
         opacityPercent = Math.max(0, Math.min(90, opacity));
+        cornerRadiusDp = Math.max(0, Math.min(28, cornerRadius));
         invalidate();
     }
 
@@ -68,7 +74,7 @@ public final class GlassPreviewView extends View {
         }
 
         card.set(dp(16), height * 0.18f, width - dp(16), height * 0.84f);
-        float corner = dp(17);
+        float corner = Math.min(dp(cornerRadiusDp), card.height() / 2.0f);
         clip.reset();
         clip.addRoundRect(card, corner, corner, Path.Direction.CW);
         int save = canvas.save();
