@@ -1832,7 +1832,7 @@ public final class InlineLyricsExtension {
                 entry = preferenceClass.getConstructor(Context.class).newInstance(context);
                 setField(entry, "l", SETTINGS_ENTRY_KEY);
                 setField(entry, "h", "Appearance");
-                setField(entry, "i", "Adjust the glass preview, blur and tint.");
+                setField(entry, "i", "Adjust glass blur, tint and Mini Player corner radius.");
                 setField(entry, "g", Integer.MAX_VALUE - 99);
                 invoke(category, "G", new Class<?>[]{preferenceClass}, entry);
             }
@@ -1893,7 +1893,7 @@ public final class InlineLyricsExtension {
         ));
 
         TextView subtitle = new TextView(context);
-        subtitle.setText("A subtle finish for the Mini Player and lyrics card.");
+        subtitle.setText("Tune the glass finish for the Mini Player and lyrics card. Corner radius applies to the Mini Player.");
         subtitle.setTextSize(12);
         subtitle.setAlpha(0.72f);
         LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(
