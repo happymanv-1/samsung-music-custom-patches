@@ -66,7 +66,7 @@ The Full Player resource hierarchy and view IDs below were read from the binary 
 - `res/_Q.xml` is the primary `full_player` layout. It includes `full_player_album`, `full_player_title`, `full_player_artist`, and `full_player_controller`.
 - `res/xk.xml` includes the album-view layout. `res/PS1.xml` contains the album `ViewPager2` at view ID `0x7f0b02b3`; the transition image is `album_transition_view` at `0x7f0b007e`.
 - The title include is `title` (`0x7f0b062d`); the artist include is `artist` (`0x7f0b00ad`).
-- The `full_player_controller` resource (`0x7f0e01e0`) resolves to `res/Or2.xml` (a merge layout). It contains the seek bar (`0x7f0b04f2`), shuffle (`0x7f0b055b`), previous (`0x7f0b0470`), play/pause (`0x7f0b045e`), next (`0x7f0b0409`), and repeat (`0x7f0b04b0`) controls. `res/FV1.xml` is not the resource referenced by `full_player_controller`.
+- The `full_player_controller` resource (`0x7f0e01e0`) resolves to `res/Or2.xml` (a merge layout). It contains the list / queue action (`list_button`, `0x7f0b032a`), favourite (`favorite_button`, `0x7f0b0270`), add-to-playlist (`add_to_playlist_button`, `0x7f0b006a`), seek bar (`0x7f0b04f2`), shuffle (`0x7f0b055b`), previous (`0x7f0b0470`), play/pause (`0x7f0b045e`), next (`0x7f0b0409`), and repeat (`0x7f0b04b0`) controls. `res/FV1.xml` is not the resource referenced by `full_player_controller`.
 - `res/351.xml` is the native `AppCompatSeekBar`; `res/pB.xml` and `res/C3.xml` are the native title and artist `FixedWidthTextView` layouts. The previous / next controls use Samsung's `MusicImageButton`; play/pause uses `MusicAnimationButton`.
 
 The Dev28 patch looks up only these existing views. It does not replace Samsung's layouts, move controls, install click listeners, or modify playback / seek callbacks. Resource names and obfuscated details are specific to version `16.2.46.0`.
@@ -74,9 +74,9 @@ The Dev28 patch looks up only these existing views. It does not replace Samsung'
 ### Native transport-row geometry
 
 - The five transport views are siblings in the same native `ConstraintLayout` chain. The original XML gives them match-constraint widths and an 84dp control-row height; the shuffle control is the chain head and uses the `spread_inside` chain style.
-- The current inline lyrics card is extension-owned and lives in a separate transparent overlay. Its position observer aligns its bottom edge to 12dp above the actual seek-bar top; it never becomes a child of Samsung's controller layout.
+- The current inline lyrics card is extension-owned and lives in a separate transparent overlay. The original implementation aligned it to the seek bar, which placed the capsule over the list / favourite / add-to-playlist action row. The follow-up correction anchors it to those three native action views and centres it in the gap between the artist label and that row; it never becomes a child of Samsung's controller layout.
 - Therefore, the safe control area is below the seek bar. The Dev28.1 candidate checks the measured top of every visible transport control and requires it to remain at least 8dp below the seek bar's lower edge before applying dimensions or margins.
-- When the native `ConstraintLayout.LayoutParams` are present and the measured row is wide enough, the candidate uses 48dp shuffle/repeat buttons, 52dp previous/next buttons, and a 60dp play button, with 4dp side margins. It switches the existing chain to `spread`; it does not reparent controls or replace native listeners.
+- When the native `ConstraintLayout.LayoutParams` are present and the measured row is wide enough, the candidate uses 44dp shuffle/repeat buttons, 48dp previous/next buttons, and a 56dp play button, with 3dp side margins. It switches the existing chain to `spread`; it does not reparent controls or replace native listeners. Previous / next retain their native background; only play receives a restrained tinted glass surface.
 - The five control IDs and parent layout are verified in the supplied APK. Device acceptance is still required to confirm runtime positions and touch behaviour across screen sizes.
 
 ## Implementation plan
