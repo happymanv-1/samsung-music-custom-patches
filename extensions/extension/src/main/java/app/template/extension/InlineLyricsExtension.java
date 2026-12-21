@@ -83,7 +83,7 @@ public final class InlineLyricsExtension {
     private static int lyricsPanelNativeOriginalVisibility = -1;
     private static volatile long latestPlayerPositionMs = -1L;
 
-private static long fullPlayerAttachGeneration;
+    private static long fullPlayerAttachGeneration;
     private static boolean fullPlayerSceneActive;
 
     private static int glassBlurRadiusDp = 18;
@@ -892,7 +892,7 @@ private static long fullPlayerAttachGeneration;
 
     /**
      * Removes only our extension-owned overlay when the Full Player scene exits.
-     * Native Lyrics transitions are handled separately and preserve Samsung's view tree.
+     * The independent lyrics Dialog is dismissed before the player host is removed.
      */
     public static void detach(ViewGroup root) {
         if (root == null) return;
@@ -1044,9 +1044,8 @@ private static long fullPlayerAttachGeneration;
             Object nativeView = readField(lyricsController, "g");
             if (!(nativeView instanceof View)) return false;
             View view = (View) nativeView;
-            // The compact ConstraintLayout slot can still be 1x1 (or not yet measured)
-            // when Samsung announces visibility. Do not use width/height as a visibility gate;
-            // Samsung's native scene controls the view size and parent.
+            // Samsung controls the native view's own visibility. The independent panel
+            // reads the model and player position directly and does not depend on this flag.
             return view.getVisibility() == View.VISIBLE
                 && view.isShown()
                 && view.getAlpha() > 0.02f;
@@ -1395,8 +1394,8 @@ private static long fullPlayerAttachGeneration;
     private static boolean invokeSeekIfPresent(Object target, String name, long targetMs) {
         try {
             Method method = findMethod(target.getClass(), name, new Class<?>[] { long.class });
-            method.invoke(target, targetMs);
-            return true;
+            Object result = method.invoke(target, targetMs);
+            return !(result instanceof Boolean) || (Boolean) result;
         } catch (NoSuchMethodException ignored) {
         } catch (Exception error) {
             Log.w(TAG, "Seek method " + target.getClass().getName() + "." + name + "(long) failed",
@@ -1407,8 +1406,8 @@ private static long fullPlayerAttachGeneration;
         if (targetMs <= Integer.MAX_VALUE) {
             try {
                 Method method = findMethod(target.getClass(), name, new Class<?>[] { int.class });
-                method.invoke(target, (int) targetMs);
-                return true;
+                Object result = method.invoke(target, (int) targetMs);
+                return !(result instanceof Boolean) || (Boolean) result;
             } catch (NoSuchMethodException ignored) {
             } catch (Exception error) {
                 Log.w(TAG, "Seek method " + target.getClass().getName() + "." + name + "(int) failed",
@@ -1432,11 +1431,15 @@ private static long fullPlayerAttachGeneration;
             int adapterCount = ((Number) invoke(adapter, "getItemCount", new Class<?>[]{})).intValue();
             int modelCount = ((Number) invoke(model, "getCount", new Class<?>[]{})).intValue();
             int adapterOffset = Math.max(0, adapterCount - modelCount);
-            int adapterPosition = modelIndex + adapterOffset;
-            if (adapterPosition < 0 || adapterPosition >= adapterCount) return false;
+            int offsetPosition = modelIndex + adapterOffset;
+            if (offsetPosition < 0 || offsetPosition >= adapterCount) return false;
+            int directPosition = modelIndex >= 0 && modelIndex < adapterCount
+                ? modelIndex : offsetPosition;
 
-            invoke(recycler, "scrollToPosition", new Class<?>[] { int.class }, adapterPosition);
-            MAIN.postDelayed(() -> performNativeLyricsRecyclerClick(recycler, adapterPosition, 0), 120L);
+            invoke(recycler, "scrollToPosition", new Class<?>[] { int.class }, offsetPosition);
+            MAIN.postDelayed(() -> performNativeLyricsRecyclerClick(
+                recycler, offsetPosition, directPosition, 0
+            ), 120L);
             return true;
         } catch (Exception error) {
             Log.w(TAG, "Could not prepare Samsung native lyric row click", error);
@@ -1445,9 +1448,9 @@ private static long fullPlayerAttachGeneration;
     }
 
     private static void performNativeLyricsRecyclerClick(
-        Object recycler, int adapterPosition, int attempt
+        Object recycler, int adapterPosition, int fallbackPosition, int attempt
     ) {
-        if (attempt >= 6 || !lyricsPanelOpen || lyricsDialog == null || !lyricsDialog.isShowing()) return;
+        if (!lyricsPanelOpen || lyricsDialog == null || !lyricsDialog.isShowing()) return;
 
         try {
             Object holder = invoke(
@@ -1466,8 +1469,29 @@ private static long fullPlayerAttachGeneration;
             Log.w(TAG, "Native Lyrics RecyclerView click attempt failed", error);
         }
 
+        if (attempt == 5 && fallbackPosition != adapterPosition) {
+            try {
+                invoke(recycler, "scrollToPosition", new Class<?>[] { int.class }, fallbackPosition);
+            } catch (Exception ignored) {
+            }
+            MAIN.postDelayed(
+                () -> performNativeLyricsRecyclerClick(recycler, fallbackPosition,
+                    fallbackPosition, 0),
+                120L
+            );
+            return;
+        }
+
+        if (attempt >= 6) {
+            Log.e(TAG, "Could not activate Samsung's native lyric row click at adapter positions "
+                + adapterPosition + " or " + fallbackPosition);
+            return;
+        }
+
         MAIN.postDelayed(
-            () -> performNativeLyricsRecyclerClick(recycler, adapterPosition, attempt + 1),
+            () -> performNativeLyricsRecyclerClick(
+                recycler, adapterPosition, fallbackPosition, attempt + 1
+            ),
             90L
         );
     }
