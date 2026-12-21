@@ -1,6 +1,6 @@
 # Development Roadmap
 
-Baseline: Samsung Music `16.2.46.0`, Morphe patch project Dev27.
+Baseline: Samsung Music `16.2.46.0`, Morphe patch project Dev28.
 
 The roadmap is deliberately incremental. Each runtime feature should be developed on its own branch, built in CI, and tested on the target Samsung Music version before the next dependent feature starts.
 
@@ -19,7 +19,7 @@ The settings UI should stay compact: one preview, blur, tint opacity, and Save /
 
 ## Dev28 — Now Playing refinement
 
-**Implementation added; device acceptance is pending.** The first pass is intentionally limited to styling verified native views rather than restructuring Samsung's player hierarchy.
+**Implemented; device acceptance completed by the project user.** This first pass styles verified native views without restructuring Samsung's player hierarchy.
 
 - Round the existing album ViewPager's clipping outline without moving or wrapping its children.
 - Derive a muted accent from the current album artwork and use it for the native seek-bar progress / thumb.
@@ -28,7 +28,20 @@ The settings UI should stay compact: one preview, blur, tint opacity, and Save /
 - Restore original outlines, tint lists, foregrounds, and alpha when the Full Player scene exits.
 - Keep the patch opt-in and separate from all lyrics hooks and playback / seek logic.
 
-Device acceptance must cover bright and dark artwork, repeated track changes, seek-bar dragging, all playback controls, inline lyrics visible / hidden, and Full Player teardown / re-entry. No view is reparented and no native click listener is replaced.
+## Dev28.1 — Full Player control layout refinement
+
+**Implementation candidate; device acceptance is pending.** This is the visible layout pass that follows Dev28's styling-only work.
+
+- Give shuffle / repeat 48dp touch targets, previous / next 52dp targets, and the primary play control a 60dp target.
+- Add balanced horizontal margins and distribute the existing native control chain evenly.
+- Give previous / next restrained circular surfaces and the play control a subtle artwork-tinted surface.
+- Apply a medium-weight title face without overriding its native size, colour, marquee behaviour, or accessibility.
+- Before changing geometry, verify that the row is measured below the seek bar. The independent lyrics rectangle stays above the seek bar; controls remain below it.
+- Restore original backgrounds, dimensions, margins, chain style, and typeface on scene teardown.
+- Do not reparent controls, replace Samsung click listeners, or modify playback / seek callbacks.
+- Keep the patch opt-in until the target device passes the layout and regression checklist.
+
+Device acceptance must cover portrait and landscape / resized layouts where supported, narrow and wide screen widths, short and long titles, bright and dark artwork, all five transport controls, seek-bar dragging, inline lyrics visible / hidden, and Full Player teardown / re-entry. Confirm that the lyric card never covers a playback control or intercepts its touch.
 
 ## Dev29 — Mini Player refinement
 
