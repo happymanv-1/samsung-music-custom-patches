@@ -71,8 +71,9 @@ The resource table contains named resources for the existing player surfaces, in
 
 ## Important limits
 
-- No runtime hook is currently declared as tested.
-- The APK has been inspected with a local DEX table/instruction-reference parser; a full JADX source reconstruction and on-device test have not been performed.
+- The runtime hooks and patch fingerprints have passed the repository's CI build for the Dev26 baseline.
+- The APK was inspected with a local DEX table/instruction-reference parser; a full JADX source reconstruction has not been performed.
+- The user has confirmed the Dev26 independent lyrics screen and active-line behaviour on the target Galaxy device. Broader lifecycle and visual regression coverage remains an ongoing requirement.
 - Do not infer method behavior solely from obfuscated names.
 - Do not add speculative method fingerprints, resource IDs, or extension calls.
 - Keep the APK, extracted proprietary resources, signing keys, and personal data out of Git.
@@ -94,33 +95,36 @@ This identifies the result of `data/h.u0(J)` as the active line index inside the
 
 These declarations are source groundwork only. They have not yet been executed against Morphe Patcher or checked by CI, and no UI injection is wired to them yet.
 
-## Experimental inline-lyrics source implementation
+## Dev26 inline-lyrics implementation
 
-The `dev` branch now contains an opt-in source implementation:
+The current opt-in implementation is maintained in:
 
 - Patch: `patches/src/main/kotlin/app/template/patches/samsungmusic/InlineLyricsPatch.kt`
 - Extension: `extensions/extension/src/main/java/app/template/extension/InlineLyricsExtension.java`
-- Patch default: disabled (`default = false`) until validated.
-- The extension adds a non-clickable overlay to the Full Player container and removes it when that scene detaches.
-- It stores the `data/c` lyric model passed to the lyrics-loaded callback. The target callback itself casts this object to Samsung's `SyncedLyrics` before passing it to the native `Lyrics V3` controller.
-- Every 250 ms, the extension reads the current player position through the same repository/source chain used by Samsung Music's own helper, calls `u0(position)` for the active line index, and obtains the line with `t0(index)`.
-- The line is rendered using `toString()`, matching the exact call used by Samsung Music's own Lyrics V3 helper.
-- Metadata events are compared using the media ID returned by `model/d.a():J`; duplicate events for the same track do not clear the current lyric line.
-- Reflection lookup checks class methods, superclasses, and implemented interfaces.
 
-### Current device validation and remaining limitations
+The implementation uses the Samsung Music 16.2.46.0 lyrics model and player-position chain. It does not request or parse a second lyrics source.
 
-- The patch was applied to Samsung Music 16.2.46.0 on a Galaxy SM-A266B running Android 17.
-- The initial lifecycle hook placement caused a device-side `VerifyError`; it was traced to Samsung Music reusing the `p1/v6` register as a Boolean and fixed by capturing the ViewGroup at method entry.
-- CI successfully built the release containing that lifecycle fix, and the user confirmed that Samsung Music opens and an inline lyric line is rendered.
-- The first rendered layout placed the lyric card over the seek bar. The current `dev` source moves it upward to a 235 dp bottom margin and changes the opaque charcoal pill into a narrower translucent glass-style surface. This visual revision still needs a fresh release and visual confirmation on-device.
-- Lyrics are currently refreshed through a reflective player-position lookup every 250 ms. This is a prototype; the next performance pass should consider reusing Samsung Music's own position/timing callback instead of polling.
-- Track changes, switching repeatedly between Mini Player and Full Player, rotation/resizing, and long-duration playback still need systematic testing.
-- No Liquid Glass mini-player, full Now Playing redesign, Library, list, or dialog patch has been implemented. Only the Mini Player setup fingerprint is recorded.
+### Inline card and independent lyrics panel
 
-Do not mark the complete project as finished until the lyric layout is visually accepted, lifecycle and playback cases are tested, and the remaining Liquid Glass surfaces have been implemented and verified.
+- The Full Player hosts a small extension-owned inline card.
+- Tapping the card opens an independent full-screen Android `Dialog` populated from the already-loaded lyric model.
+- The extension's panel refreshes the active line from the actual player position and the model's `u0(position)` lookup; its UI ticker runs at 100 ms while the panel is open.
+- Rows are obtained using `t0(index)`. The original Samsung `LyricsView` is not moved, wrapped, or assigned new LayoutParams.
+- The row tap first attempts a player-source seek; a native RecyclerView row-click route is retained as a fallback.
+- Closing the panel restores the previous visibility of the native LyricsView and resumes the inline card when the Full Player is still active.
+- Untimed lyrics do not receive a fabricated active-line highlight.
 
+### Device status and remaining validation
 
+- The initial lifecycle-hook register-reuse VerifyError was reproduced on the target device and corrected by capturing lifecycle arguments before Samsung reuses the parameter register.
+- The user has confirmed that the Dev26 separate lyrics screen and active-line behaviour now work on the target Galaxy device.
+- The CI build for Dev26 completed successfully.
+- Continue testing row-seek behaviour, timed and untimed tracks, rapid track changes, repeated open/close, Full Player teardown, rotation/resizing, and long-duration playback.
+- The Mini Player glass patch remains opt-in and needs its own device-acceptance pass.
+- Full Player and Library redesigns are not yet implemented.
+
+Do not infer runtime correctness for a new feature from compilation alone. Keep each future runtime change isolated and reversible.
+ 
 ## Crash fix — lifecycle register reuse
 
 A device-side VerifyError on Android 17 identified a concrete issue in the first inline-lyrics hook layout:
@@ -148,4 +152,4 @@ A separate opt-in patch, `Mini Player Liquid Glass`, has been added using the ve
 - The controller's field `j` is the outer scene `ViewGroup`; field `k` is the inflated Mini Player view returned by the layout-inflation path.
 - The patch passes the controller instance at method entry. The extension reflects field `k` and styles that view rather than applying a background to the outer host.
 - The translucent glass colour is sampled from the largest visible artwork `ImageView` in the Mini Player view; the same treatment is reused for the inline-lyrics card.
-- Patch is opt-in (`default = false`) and has not yet been tested on-device. Verify it does not replace required touch feedback, clipping, or the mini-player's existing rounded shape before marking it stable.
+- Patch is opt-in (`default = false`). It still requires a dedicated device-acceptance pass for touch feedback, clipping, rounded shape, and lifecycle before being marked stable.
