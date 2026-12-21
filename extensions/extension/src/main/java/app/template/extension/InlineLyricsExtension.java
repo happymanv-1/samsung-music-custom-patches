@@ -4,17 +4,25 @@ import android.content.Context;
 import android.content.ContextWrapper;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
+import android.widget.ScrollView;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.Window;
+import android.view.WindowManager;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -26,6 +34,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.ref.WeakReference;
 import java.util.WeakHashMap;
+import java.util.ArrayList;
 
 /**
  * Small, optional inline-lyrics overlay for Samsung Music 16.2.46.0.
@@ -61,8 +70,17 @@ public final class InlineLyricsExtension {
     private static WeakReference<Object> activeMiniPlayerAlbumController = new WeakReference<>(null);
     private static WeakReference<Object> activeFullPlayerController = new WeakReference<>(null);
     private static WeakReference<ViewGroup> fullPlayerRootRef = new WeakReference<>(null);
-    private static boolean lyricsOpenedFromCard;
-    private static boolean nativeLyricsWasVisible;
+    private static boolean lyricsPanelOpen;
+    private static Dialog lyricsDialog;
+    private static ScrollView lyricsPanelScrollView;
+    private static LinearLayout lyricsPanelRowsContainer;
+    private static final ArrayList<TextView> LYRICS_PANEL_ROWS = new ArrayList<>();
+    private static final ArrayList<Integer> LYRICS_PANEL_MODEL_INDICES = new ArrayList<>();
+    private static Object lyricsPanelModel;
+    private static int activeLyricsPanelIndex = Integer.MIN_VALUE;
+    private static long manualLyricsScrollUntilUptimeMs;
+    private static View lyricsPanelNativeView;
+    private static int lyricsPanelNativeOriginalVisibility = -1;
     private static volatile long latestPlayerPositionMs = -1L;
 
 private static long fullPlayerAttachGeneration;
@@ -105,16 +123,7 @@ private static long fullPlayerAttachGeneration;
             if (root == null || controller == null) return;
             if (fullPlayerRootRef.get() != root
                 || activeFullPlayerController.get() != controller) return;
-            // Samsung detaches the Full Player root while switching to its native Lyrics
-            // scene. Keep only our passive card overlay alive during that transition; the
-            // native LyricsView remains in Samsung's original parent and owns its lifecycle.
-            if (fullPlayerSceneActive && lyricsOpenedFromCard && nativeLyricsWasVisible) {
-                hideText(activeText);
-                MAIN.removeCallbacks(TICKER);
-                tickerScheduled = false;
-                Log.i(TAG, "Full Player root detached for native Lyrics; preserving Samsung hierarchy");
-                return;
-            }
+            dismissLyricsPanel();
             detach(root);
         }
     }
@@ -307,7 +316,7 @@ private static long fullPlayerAttachGeneration;
             + ", children=" + root.getChildCount());
         scheduleGlassTintUpdate(root, 180L);
 
-        if (!lyricsOpenedFromCard && !tickerScheduled) {
+        if (!lyricsPanelOpen && !tickerScheduled) {
             tickerScheduled = true;
             MAIN.removeCallbacks(TICKER);
             MAIN.post(TICKER);
@@ -353,32 +362,22 @@ private static long fullPlayerAttachGeneration;
         Object controller, ViewGroup sceneContainer
     ) {
         if (controller == null || activeFullPlayerController.get() != controller) return;
-
-        // The scene callback's ViewGroup parameter is not guaranteed to be the exact
-        // overlay host on every Samsung transition. Use the root captured by createUi.
         ViewGroup root = fullPlayerRootRef.get();
         if (root == null) root = sceneContainer;
-        if (root == null) return;
-
-        if (lyricsOpenedFromCard && nativeLyricsWasVisible) {
-            // This is the native Lyrics scene transition, not a Full Player exit.
-            // Preserve only the extension card host; Samsung's LyricsView stays native.
-            hideText(activeText);
-            MAIN.removeCallbacks(TICKER);
-            tickerScheduled = false;
-            Log.i(TAG, "Full Player scene detaching for native Lyrics; Samsung hierarchy preserved");
-            return;
-        }
-
         fullPlayerSceneActive = false;
-        Log.i(TAG, "Full Player scene detaching outside Lyrics; removing inline overlay");
-        detach(root);
+        dismissLyricsPanel();
+        if (root != null) {
+            Log.i(TAG, "Full Player scene detaching; closing lyrics panel and removing inline overlay");
+            detach(root);
+        }
     }
 
     /** Final disposal; unlike detachScene(), release() ends the Full Player controller. */
     public static void onFullPlayerReleased(Object controller) {
         if (controller == null || activeFullPlayerController.get() != controller) return;
 
+        fullPlayerSceneActive = false;
+        dismissLyricsPanel();
         ViewGroup root = fullPlayerRootRef.get();
         if (root != null) {
             removeRootAttachListener(root);
@@ -397,8 +396,7 @@ private static long fullPlayerAttachGeneration;
         lyricsModel = null;
         currentTrackId = Long.MIN_VALUE;
         latestPlayerPositionMs = -1L;
-        lyricsOpenedFromCard = false;
-        nativeLyricsWasVisible = false;
+        lyricsPanelOpen = false;
         lastRenderedLineIndex = Integer.MIN_VALUE;
         lastRenderFailureSignature = null;
         Log.i(TAG, "Full Player released; inline lyrics session cleared");
@@ -897,6 +895,8 @@ private static long fullPlayerAttachGeneration;
             return;
         }
 
+        if (fullPlayerRootRef.get() == root) dismissLyricsPanel();
+
         // The native Samsung LyricsView is never reparented or modified by this extension.
         // Detach only the extension-owned card and its listeners.
         TextView oldText = activeRoot == root ? activeText : null;
@@ -930,7 +930,7 @@ private static long fullPlayerAttachGeneration;
         Object model = lyricsModel;
         if (textView == null) return;
 
-        if (isNativeLyricsVisible() || lyricsOpenedFromCard) {
+        if (isNativeLyricsVisible() || lyricsPanelOpen) {
             hideText(textView);
             return;
         }
@@ -1066,8 +1066,7 @@ private static long fullPlayerAttachGeneration;
         }
 
         if (visible) {
-            if (!lyricsOpenedFromCard) return;
-            nativeLyricsWasVisible = true;
+            if (!lyricsPanelOpen) return;
             hideText(activeText);
             MAIN.removeCallbacks(TICKER);
             tickerScheduled = false;
@@ -1085,11 +1084,11 @@ private static long fullPlayerAttachGeneration;
             return;
         }
 
-        if (!lyricsOpenedFromCard) return;
+        if (!lyricsPanelOpen) return;
         MAIN.post(() -> {
             ViewGroup root = fullPlayerRootRef.get();
             if (activeFullPlayerController.get() != fullPlayer || root == null
-                || !lyricsOpenedFromCard) return;
+                || !lyricsPanelOpen) return;
             Log.i(TAG, "Samsung reported native Lyrics closed; restoring inline card only");
             restoreInlineCardAfterNativeLyrics(fullPlayer, root);
         });
@@ -1101,8 +1100,7 @@ private static long fullPlayerAttachGeneration;
 
         // Samsung has already restored its native Lyrics visibility and scene state.
         // We only resume the extension's inline card; no native View hierarchy rollback exists.
-        lyricsOpenedFromCard = false;
-        nativeLyricsWasVisible = false;
+        lyricsPanelOpen = false;
         MAIN.removeCallbacks(TICKER);
         tickerScheduled = false;
 
@@ -1132,8 +1130,7 @@ private static long fullPlayerAttachGeneration;
             );
             visibilityMethod.setAccessible(true);
 
-            lyricsOpenedFromCard = true;
-            nativeLyricsWasVisible = true;
+            lyricsPanelOpen = true;
             hideText(activeText);
             MAIN.removeCallbacks(TICKER);
             tickerScheduled = false;
@@ -1149,15 +1146,14 @@ private static long fullPlayerAttachGeneration;
             ViewGroup root = fullPlayerRootRef.get();
             if (root != null) {
                 root.post(() -> {
-                    if (lyricsOpenedFromCard
+                    if (lyricsPanelOpen
                         && activeFullPlayerController.get() == fullPlayer) {
                         enableNativeSyncedLyrics(nativeLyricsView);
                     }
                 });
             }
         } catch (Exception error) {
-            lyricsOpenedFromCard = false;
-            nativeLyricsWasVisible = false;
+            lyricsPanelOpen = false;
             Log.e(TAG, "Native Samsung Lyrics transition failed", error);
             ViewGroup root = fullPlayerRootRef.get();
             if (root != null && root.isAttachedToWindow()) attach(root);
