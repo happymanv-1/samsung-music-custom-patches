@@ -1,3 +1,16 @@
+## [1.0.0-dev.31](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.30...v1.0.0-dev.31) (2026-12-21)
+
+### ✨ New Features
+
+* **miniplayer:** add scene detach fingerprint ([13a768a](https://github.com/happymanv-1/samsung-music-custom-patches/commit/13a768a5b9b217506a2be789c77803753a20a5fd))
+* **miniplayer:** restore native view on scene detach ([f7babd7](https://github.com/happymanv-1/samsung-music-custom-patches/commit/f7babd7e78fdbf1ebd8075044b0392b13d60dd48))
+* **miniplayer:** reuse glass surface and restore native styling ([27c0bb8](https://github.com/happymanv-1/samsung-music-custom-patches/commit/27c0bb8e3b7146ce64879e4af8d0577dbf46acd6))
+
+### 🐛 Bug Fixes
+
+* **miniplayer:** pass generation to tint refresh ([5323fa1](https://github.com/happymanv-1/samsung-music-custom-patches/commit/5323fa167e615c2d3e78d4a0399142eea42ddb7e))
+* **miniplayer:** remove obsolete duplicate glass renderer ([10b06b0](https://github.com/happymanv-1/samsung-music-custom-patches/commit/10b06b0b208e6bb9c29ddbc4d6874e3bd53b82b0))
+
 ## [1.0.0-dev.30](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.29...v1.0.0-dev.30) (2026-12-21)
 
 ### 🐛 Bug Fixes
