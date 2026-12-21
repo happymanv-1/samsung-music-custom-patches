@@ -107,46 +107,18 @@ public final class LibraryThemeRefinementExtension {
     }
 
     /**
-     * Holds reversible spacing/artwork state for one native row. The listener
-     * is attached to the row itself, not the RecyclerView, so no AndroidX
-     * listener interface needs to be loaded.
+     * Tracks only the original artwork clipping. No row LayoutParams, bounds,
+     * backgrounds, click listeners, or touch targets are changed.
      */
     private static final class ItemState implements View.OnAttachStateChangeListener {
         final WeakReference<View> item;
         final WeakReference<ViewGroup> list;
         ArtworkState artwork;
 
-        boolean marginsCaptured;
-        boolean originalRelativeMargins;
-        int originalLeftMargin;
-        int originalTopMargin;
-        int originalRightMargin;
-        int originalBottomMargin;
-        int originalStartMargin;
-        int originalEndMargin;
-
         ItemState(ViewGroup list, View item) {
             this.list = new WeakReference<>(list);
             this.item = new WeakReference<>(item);
-            captureOriginalMargins(item);
             item.addOnAttachStateChangeListener(this);
-        }
-
-        private void captureOriginalMargins(View view) {
-            ViewGroup.LayoutParams raw = view.getLayoutParams();
-            if (!(raw instanceof ViewGroup.MarginLayoutParams)) return;
-
-            ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) raw;
-            originalLeftMargin = params.leftMargin;
-            originalTopMargin = params.topMargin;
-            originalRightMargin = params.rightMargin;
-            originalBottomMargin = params.bottomMargin;
-            originalRelativeMargins = params.isMarginRelative();
-            if (originalRelativeMargins) {
-                originalStartMargin = params.getMarginStart();
-                originalEndMargin = params.getMarginEnd();
-            }
-            marginsCaptured = true;
         }
 
         @Override
@@ -452,8 +424,6 @@ public final class LibraryThemeRefinementExtension {
         ViewGroup list = state.list.get();
         if (item == null || list == null || item.getParent() != list) return;
 
-        applyItemSpacing(state, item, isGrid(list));
-
         View thumbnail = item.findViewById(THUMBNAIL_ID);
         if (!(thumbnail instanceof ImageView)) return;
 
@@ -471,49 +441,6 @@ public final class LibraryThemeRefinementExtension {
         image.setOutlineProvider(new RoundedArtworkOutline(radius));
         image.setClipToOutline(true);
         image.invalidateOutline();
-    }
-
-    private static void applyItemSpacing(ItemState state, View item, boolean grid) {
-        ViewGroup.LayoutParams raw = item.getLayoutParams();
-        if (!(raw instanceof ViewGroup.MarginLayoutParams)) return;
-
-        ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) raw;
-        if (!state.marginsCaptured) state.captureOriginalMargins(item);
-        if (!state.marginsCaptured) return;
-
-        int horizontal = grid ? dp(item, 4) : 0;
-        int top = dp(item, grid ? 5 : 1);
-        int bottom = dp(item, grid ? 5 : 3);
-
-        boolean changed;
-        if (state.originalRelativeMargins) {
-            int start = state.originalStartMargin + horizontal;
-            int end = state.originalEndMargin + horizontal;
-            changed = params.getMarginStart() != start
-                || params.getMarginEnd() != end
-                || params.topMargin != state.originalTopMargin + top
-                || params.bottomMargin != state.originalBottomMargin + bottom;
-            if (changed) {
-                params.setMarginStart(start);
-                params.setMarginEnd(end);
-                params.topMargin = state.originalTopMargin + top;
-                params.bottomMargin = state.originalBottomMargin + bottom;
-            }
-        } else {
-            int left = state.originalLeftMargin + horizontal;
-            int right = state.originalRightMargin + horizontal;
-            changed = params.leftMargin != left
-                || params.rightMargin != right
-                || params.topMargin != state.originalTopMargin + top
-                || params.bottomMargin != state.originalBottomMargin + bottom;
-            if (changed) {
-                params.setMargins(left,
-                    state.originalTopMargin + top,
-                    right,
-                    state.originalBottomMargin + bottom);
-            }
-        }
-        if (changed) item.setLayoutParams(params);
     }
 
     private static boolean isGrid(ViewGroup list) {
@@ -551,29 +478,6 @@ public final class LibraryThemeRefinementExtension {
 
     private static void restoreItemStyle(ItemState state) {
         if (state == null) return;
-        View item = state.item.get();
-        if (item != null && state.marginsCaptured) {
-            ViewGroup.LayoutParams raw = item.getLayoutParams();
-            if (raw instanceof ViewGroup.MarginLayoutParams) {
-                ViewGroup.MarginLayoutParams params =
-                    (ViewGroup.MarginLayoutParams) raw;
-                if (state.originalRelativeMargins) {
-                    params.setMarginStart(state.originalStartMargin);
-                    params.setMarginEnd(state.originalEndMargin);
-                    params.topMargin = state.originalTopMargin;
-                    params.bottomMargin = state.originalBottomMargin;
-                } else {
-                    params.setMargins(
-                        state.originalLeftMargin,
-                        state.originalTopMargin,
-                        state.originalRightMargin,
-                        state.originalBottomMargin
-                    );
-                }
-                item.setLayoutParams(params);
-            }
-        }
-
         restoreArtwork(state.artwork);
         state.artwork = null;
     }
