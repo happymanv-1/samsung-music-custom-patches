@@ -65,8 +65,7 @@ val inlineSyncedLyricsPatch = patch(
             "invoke-static { p3 }, $EXTENSION_CLASS->setLyrics(Ljava/lang/Object;)V"
         )
 
-        // Scene detach also happens when Samsung switches into its native Lyrics scene.
-        // The extension distinguishes a card-originated Lyrics transition from a real exit.
+        // Close the extension-owned lyrics Dialog and remove its inline card at Full Player teardown.
         FullPlayerDetachFingerprint.method.addInstructions(
             0,
             "invoke-static { p0, p1 }, $EXTENSION_CLASS->onFullPlayerSceneDetaching(Ljava/lang/Object;Landroid/view/ViewGroup;)V"
