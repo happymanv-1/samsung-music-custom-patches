@@ -1,22 +1,23 @@
 # Development Roadmap
 
-Baseline: Samsung Music `16.2.46.0`, Morphe patch project Dev26.
+Baseline: Samsung Music `16.2.46.0`, Morphe patch project Dev27.
 
 The roadmap is deliberately incremental. Each runtime feature should be developed on its own branch, built in CI, and tested on the target Samsung Music version before the next dependent feature starts.
 
 ## Dev27 — Foundation and compact settings
 
-**First step in progress:** make the source of truth clear before adding more UI code.
+**Completed:** establish the source of truth and compact settings surface before adding player UI.
 
 - Remove duplicated, unreferenced settings implementation.
 - Bring README and reverse-engineering notes up to date with Dev26.
 - Establish one restrained visual direction for all future patches.
-- Simplify the existing Happy Man settings surface while keeping its current blur and tint behaviour.
+- Replace the abstract preview with a quiet Mini Player preview featuring small floating controls.
+- Keep the existing blur and tint ranges and the Save / Cancel / Reset behaviour unchanged.
 - Keep settings limited to installed features; do not add decorative or non-functional toggles.
 
 The settings UI should stay compact: one preview, blur, tint opacity, and Save / Cancel / Reset. A future option is added only when its runtime behaviour and rollback path are implemented.
 
-## Dev28 — Now Playing refinement
+## Next — Now Playing refinement
 
 - Refine spacing, hierarchy, and artwork presentation.
 - Add small floating controls only where they improve reachability or clarity.
