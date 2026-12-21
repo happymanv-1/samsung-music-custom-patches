@@ -1,3 +1,10 @@
+## [1.0.0-dev.29](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.28...v1.0.0-dev.29) (2026-12-21)
+
+### ✨ New Features
+
+* **full-player:** add compact native control layout refinement ([9d020f9](https://github.com/happymanv-1/samsung-music-custom-patches/commit/9d020f993d44c8dba12d1d85b12d87c5a1b6e342))
+* **full-player:** add opt-in native layout patch ([295eb5a](https://github.com/happymanv-1/samsung-music-custom-patches/commit/295eb5a78a809bb2fc8d20a7d23677e3e713b13c))
+
 ## [1.0.0-dev.28](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.27...v1.0.0-dev.28) (2026-12-21)
 
 ### ✨ New Features
