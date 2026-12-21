@@ -98,6 +98,8 @@ public final class InlineLyricsExtension {
 
     private static int glassBlurRadiusDp = 18;
     private static int glassOpacityPercent = 32;
+    // 0dp keeps the Mini Player rectangular; higher values round its outer surface.
+    private static int miniPlayerCornerRadiusDp = 18;
     private static final WeakHashMap<View, GlassBackdropDrawable> GLASS_BACKDROPS = new WeakHashMap<>();
     private static final WeakHashMap<View, MiniPlayerGlassState> MINI_PLAYER_GLASS_STATES =
         new WeakHashMap<>();
@@ -109,6 +111,7 @@ public final class InlineLyricsExtension {
         final boolean originalClipToOutline;
         final float originalElevation;
         final ViewOutlineProvider glassOutlineProvider;
+        float cornerRadiusPx;
         WeakReference<ViewGroup> parent = new WeakReference<>(null);
         GlassBackdropDrawable backdrop;
 
@@ -118,7 +121,7 @@ public final class InlineLyricsExtension {
             originalClipToOutline = view.getClipToOutline();
             originalElevation = view.getElevation();
 
-            final float radius = dp(view.getContext(), 18);
+            cornerRadiusPx = dp(view.getContext(), miniPlayerCornerRadiusDp);
             glassOutlineProvider = new ViewOutlineProvider() {
                 @Override
                 public void getOutline(View target, Outline outline) {
@@ -126,6 +129,10 @@ public final class InlineLyricsExtension {
                         outline.setEmpty();
                         return;
                     }
+                    float radius = Math.min(
+                        cornerRadiusPx,
+                        Math.min(target.getWidth(), target.getHeight()) / 2.0f
+                    );
                     outline.setRoundRect(
                         0, 0, target.getWidth(), target.getHeight(), radius
                     );
@@ -825,6 +832,8 @@ public final class InlineLyricsExtension {
             int tint = artwork == null
                 ? FALLBACK_GLASS_COLOR
                 : sampleViewColor(artwork);
+            float cornerRadius = dp(miniPlayerView.getContext(), miniPlayerCornerRadiusDp);
+            state.cornerRadiusPx = cornerRadius;
 
             ViewGroup parent = miniPlayerView.getParent() instanceof ViewGroup
                 ? (ViewGroup) miniPlayerView.getParent()
@@ -844,7 +853,7 @@ public final class InlineLyricsExtension {
                         tint,
                         glassBlurRadiusDp,
                         glassOpacityPercent,
-                        dp(miniPlayerView.getContext(), 18)
+                        cornerRadius
                     );
                     // A quieter edge and highlight keep the surface glass-like,
                     // not a bright bordered card.
@@ -856,6 +865,7 @@ public final class InlineLyricsExtension {
                     state.backdrop.setTintColor(tint);
                     state.backdrop.setBlurRadiusDp(glassBlurRadiusDp);
                     state.backdrop.setOpacityPercent(glassOpacityPercent);
+                    state.backdrop.setCornerRadiusPx(cornerRadius);
                 }
 
                 if (miniPlayerView.getBackground() != state.backdrop) {
@@ -869,7 +879,7 @@ public final class InlineLyricsExtension {
                 GLASS_BACKDROPS.remove(miniPlayerView);
                 GradientDrawable fallback =
                     createGlassBackground(tint, miniPlayerView.getContext());
-                fallback.setCornerRadius(dp(miniPlayerView.getContext(), 18));
+                fallback.setCornerRadius(cornerRadius);
                 miniPlayerView.setBackground(fallback);
             }
 
@@ -877,6 +887,7 @@ public final class InlineLyricsExtension {
             // click listener, accessibility node, or native LayoutParams is changed.
             miniPlayerView.setOutlineProvider(state.glassOutlineProvider);
             miniPlayerView.setClipToOutline(true);
+            miniPlayerView.invalidateOutline();
             miniPlayerView.setElevation(dp(miniPlayerView.getContext(), 3));
             miniPlayerView.invalidate();
 
@@ -1773,6 +1784,8 @@ public final class InlineLyricsExtension {
             prefs.getInt("glass_blur_radius", 18)));
         glassOpacityPercent = Math.max(0, Math.min(90,
             prefs.getInt("glass_opacity", 32)));
+        miniPlayerCornerRadiusDp = Math.max(0, Math.min(28,
+            prefs.getInt("glass_corner_radius", 18)));
     }
 
     private static final String SETTINGS_CATEGORY_KEY = "happy_man_category";
@@ -1819,7 +1832,7 @@ public final class InlineLyricsExtension {
                 entry = preferenceClass.getConstructor(Context.class).newInstance(context);
                 setField(entry, "l", SETTINGS_ENTRY_KEY);
                 setField(entry, "h", "Appearance");
-                setField(entry, "i", "Adjust the glass preview, blur and tint.");
+                setField(entry, "i", "Adjust glass blur, tint and Mini Player corner radius.");
                 setField(entry, "g", Integer.MAX_VALUE - 99);
                 invoke(category, "G", new Class<?>[]{preferenceClass}, entry);
             }
@@ -1863,6 +1876,8 @@ public final class InlineLyricsExtension {
         );
         int savedBlur = stored.getInt("glass_blur_radius", 18);
         int savedOpacity = stored.getInt("glass_opacity", 32);
+        int savedCornerRadius = Math.max(0, Math.min(28,
+            stored.getInt("glass_corner_radius", 18)));
 
         LinearLayout content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -1878,7 +1893,7 @@ public final class InlineLyricsExtension {
         ));
 
         TextView subtitle = new TextView(context);
-        subtitle.setText("A subtle finish for the Mini Player and lyrics card.");
+        subtitle.setText("Tune the glass finish for the Mini Player and lyrics card. Corner radius applies to the Mini Player.");
         subtitle.setTextSize(12);
         subtitle.setAlpha(0.72f);
         LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(
@@ -1889,7 +1904,7 @@ public final class InlineLyricsExtension {
 
         GlassPreviewView preview = new GlassPreviewView(context);
         preview.setContentDescription("Live Mini Player appearance preview");
-        preview.setSettings(savedBlur, savedOpacity);
+        preview.setSettings(savedBlur, savedOpacity, savedCornerRadius);
         LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 138)
         );
@@ -1929,10 +1944,32 @@ public final class InlineLyricsExtension {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ));
 
+        TextView cornerRadiusLabel = new TextView(context);
+        cornerRadiusLabel.setText("Mini Player corner radius  •  " + savedCornerRadius + " dp");
+        cornerRadiusLabel.setTextSize(13);
+        LinearLayout.LayoutParams cornerRadiusLabelParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        cornerRadiusLabelParams.topMargin = dp(context, 8);
+        content.addView(cornerRadiusLabel, cornerRadiusLabelParams);
+
+        SeekBar cornerRadius = new SeekBar(context);
+        cornerRadius.setMax(28);
+        cornerRadius.setProgress(savedCornerRadius);
+        cornerRadius.setContentDescription("Mini Player corner radius");
+        content.addView(cornerRadius, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
         Runnable refreshPreview = () -> {
             blurLabel.setText("Backdrop blur  •  " + blur.getProgress() + " dp");
             opacityLabel.setText("Glass tint  •  " + opacity.getProgress() + "%");
-            preview.setSettings(blur.getProgress(), opacity.getProgress());
+            cornerRadiusLabel.setText(
+                "Mini Player corner radius  •  " + cornerRadius.getProgress() + " dp"
+            );
+            preview.setSettings(
+                blur.getProgress(), opacity.getProgress(), cornerRadius.getProgress()
+            );
         };
         SeekBar.OnSeekBarChangeListener sliderListener = new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
@@ -1943,20 +1980,24 @@ public final class InlineLyricsExtension {
         };
         blur.setOnSeekBarChangeListener(sliderListener);
         opacity.setOnSeekBarChangeListener(sliderListener);
+        cornerRadius.setOnSeekBarChangeListener(sliderListener);
         refreshPreview.run();
 
         AlertDialog dialog = new AlertDialog.Builder(context)
             .setView(content)
-            .setNegativeButton("Cancel", (d, which) -> updateGlassSettings(savedBlur, savedOpacity))
+            .setNegativeButton("Cancel", (d, which) ->
+                updateGlassSettings(savedBlur, savedOpacity, savedCornerRadius))
             .setNeutralButton("Reset", null)
             .setPositiveButton("Save", (d, which) -> {
                 int newBlur = blur.getProgress();
                 int newOpacity = opacity.getProgress();
+                int newCornerRadius = cornerRadius.getProgress();
                 stored.edit()
                     .putInt("glass_blur_radius", newBlur)
                     .putInt("glass_opacity", newOpacity)
+                    .putInt("glass_corner_radius", newCornerRadius)
                     .apply();
-                updateGlassSettings(newBlur, newOpacity);
+                updateGlassSettings(newBlur, newOpacity, newCornerRadius);
             })
             .create();
         dialog.setOnShowListener(ignored -> {
@@ -1965,6 +2006,7 @@ public final class InlineLyricsExtension {
                 reset.setOnClickListener(view -> {
                     blur.setProgress(18);
                     opacity.setProgress(32);
+                    cornerRadius.setProgress(18);
                 });
             }
         });
@@ -1973,8 +2015,16 @@ public final class InlineLyricsExtension {
 
     /** Called by the Happy Man Patches settings page when the user confirms the sliders. */
     public static void updateGlassSettings(int blurRadiusDp, int opacityPercent) {
+        updateGlassSettings(blurRadiusDp, opacityPercent, miniPlayerCornerRadiusDp);
+    }
+
+    /** Updates glass appearance while keeping the corner radius specific to the Mini Player. */
+    public static void updateGlassSettings(
+        int blurRadiusDp, int opacityPercent, int cornerRadiusDp
+    ) {
         glassBlurRadiusDp = Math.max(0, Math.min(40, blurRadiusDp));
         glassOpacityPercent = Math.max(0, Math.min(90, opacityPercent));
+        miniPlayerCornerRadiusDp = Math.max(0, Math.min(28, cornerRadiusDp));
 
         synchronized (GLASS_BACKDROPS) {
             for (View target : new ArrayList<>(GLASS_BACKDROPS.keySet())) {
