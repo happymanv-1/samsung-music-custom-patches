@@ -55,7 +55,15 @@ public final class InlineLyricsExtension {
         new WeakHashMap<>();
     private static final WeakHashMap<ViewGroup, CardPositionObserver> POSITION_OBSERVERS =
         new WeakHashMap<>();
-    private static final int SEEK_BAR_VIEW_ID = 0x7f0b04f2;
+    private static final int LIST_BUTTON_VIEW_ID = 0x7f0b032a;
+    private static final int FAVORITE_BUTTON_VIEW_ID = 0x7f0b0270;
+    private static final int ADD_TO_PLAYLIST_BUTTON_VIEW_ID = 0x7f0b006a;
+    private static final int ARTIST_VIEW_ID = 0x7f0b00ad;
+    private static final int[] ACTION_ROW_ANCHOR_IDS = {
+        LIST_BUTTON_VIEW_ID,
+        FAVORITE_BUTTON_VIEW_ID,
+        ADD_TO_PLAYLIST_BUTTON_VIEW_ID
+    };
 
     private static volatile Object lyricsModel;
     private static volatile long currentTrackId = Long.MIN_VALUE;
@@ -132,7 +140,7 @@ public final class InlineLyricsExtension {
     private static final class CardPositionObserver {
         private final WeakReference<ViewGroup> rootRef;
         private final WeakReference<TextView> cardRef;
-        private WeakReference<View> anchorRef = new WeakReference<>(null);
+        private final ArrayList<WeakReference<View>> actionAnchors = new ArrayList<>();
 
         private final View.OnLayoutChangeListener rootLayoutListener =
             (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
@@ -142,28 +150,61 @@ public final class InlineLyricsExtension {
             (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
                 updatePosition();
 
+        private final View.OnLayoutChangeListener cardLayoutListener =
+            (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
+                updatePosition();
+
         CardPositionObserver(ViewGroup root, TextView card) {
             rootRef = new WeakReference<>(root);
             cardRef = new WeakReference<>(card);
             root.addOnLayoutChangeListener(rootLayoutListener);
+            card.addOnLayoutChangeListener(cardLayoutListener);
             updateAnchorAndPosition();
+        }
+
+        private boolean containsAnchor(ArrayList<View> views, View target) {
+            for (View view : views) {
+                if (view == target) return true;
+            }
+            return false;
         }
 
         private void updateAnchorAndPosition() {
             ViewGroup root = rootRef.get();
             if (root == null) return;
-            View nextAnchor = root.findViewById(SEEK_BAR_VIEW_ID);
-            View previousAnchor = anchorRef.get();
 
-            if (nextAnchor != previousAnchor) {
-                if (previousAnchor != null) {
-                    previousAnchor.removeOnLayoutChangeListener(anchorLayoutListener);
-                }
-                anchorRef = new WeakReference<>(nextAnchor);
-                if (nextAnchor != null) {
-                    nextAnchor.addOnLayoutChangeListener(anchorLayoutListener);
+            ArrayList<View> nextAnchors = new ArrayList<>();
+            for (int id : ACTION_ROW_ANCHOR_IDS) {
+                View candidate = root.findViewById(id);
+                if (candidate != null && !containsAnchor(nextAnchors, candidate)) {
+                    nextAnchors.add(candidate);
                 }
             }
+
+            for (WeakReference<View> reference : actionAnchors) {
+                View previous = reference.get();
+                if (previous != null && !containsAnchor(nextAnchors, previous)) {
+                    previous.removeOnLayoutChangeListener(anchorLayoutListener);
+                }
+            }
+
+            ArrayList<WeakReference<View>> refreshed = new ArrayList<>();
+            for (View candidate : nextAnchors) {
+                boolean alreadyObserved = false;
+                for (WeakReference<View> reference : actionAnchors) {
+                    if (reference.get() == candidate) {
+                        alreadyObserved = true;
+                        break;
+                    }
+                }
+                if (!alreadyObserved) {
+                    candidate.addOnLayoutChangeListener(anchorLayoutListener);
+                }
+                refreshed.add(new WeakReference<>(candidate));
+            }
+
+            actionAnchors.clear();
+            actionAnchors.addAll(refreshed);
             updatePosition();
         }
 
@@ -177,20 +218,59 @@ public final class InlineLyricsExtension {
             if (!(rawParams instanceof FrameLayout.LayoutParams)) return;
 
             FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) rawParams;
-            View anchor = anchorRef.get();
-            int desiredBottomMargin;
+            int actionRowTop = Integer.MAX_VALUE;
+            int measuredAnchors = 0;
 
-            if (anchor != null && anchor.getHeight() > 0) {
+            // The lyric card must sit above the complete native action row:
+            // queue/list, favourite, and add-to-playlist. It must never cover them.
+            for (WeakReference<View> reference : actionAnchors) {
+                View anchor = reference.get();
+                if (anchor == null || anchor.getVisibility() != View.VISIBLE || anchor.getHeight() <= 0) {
+                    continue;
+                }
                 int[] rootPosition = new int[2];
                 int[] anchorPosition = new int[2];
                 root.getLocationInWindow(rootPosition);
                 anchor.getLocationInWindow(anchorPosition);
                 int anchorTopInRoot = anchorPosition[1] - rootPosition[1];
-                desiredBottomMargin = root.getHeight()
-                    - anchorTopInRoot + dp(root.getContext(), 12);
+                actionRowTop = Math.min(actionRowTop, anchorTopInRoot);
+                measuredAnchors++;
+            }
+
+            int desiredBottomMargin;
+            int cardHeight = card.getHeight() > 0 ? card.getHeight() : card.getMeasuredHeight();
+
+            if (measuredAnchors > 0) {
+                int gap = dp(root.getContext(), 20);
+                View artist = root.findViewById(ARTIST_VIEW_ID);
+                int artistBottom = 0;
+                if (artist != null && artist.getVisibility() == View.VISIBLE && artist.getHeight() > 0) {
+                    int[] rootPosition = new int[2];
+                    int[] artistPosition = new int[2];
+                    root.getLocationInWindow(rootPosition);
+                    artist.getLocationInWindow(artistPosition);
+                    artistBottom = artistPosition[1] - rootPosition[1] + artist.getHeight();
+                }
+
+                int availableTop = artistBottom > 0
+                    ? artistBottom + gap
+                    : Math.round(actionRowTop * 0.55f);
+                int availableBottom = actionRowTop - gap;
+
+                if (cardHeight > 0 && availableBottom - availableTop >= cardHeight) {
+                    // Center the floating lyric capsule in the free band between
+                    // the artist label and the queue/favourite action row.
+                    int cardTop = availableTop + (availableBottom - availableTop - cardHeight) / 2;
+                    desiredBottomMargin = root.getHeight() - cardTop - cardHeight;
+                } else {
+                    // On compact layouts, keep the card directly above the action row.
+                    desiredBottomMargin = root.getHeight()
+                        - actionRowTop + dp(root.getContext(), 20);
+                }
             } else {
-                // Temporary layout fallback; the anchor listener replaces it after measurement.
-                desiredBottomMargin = Math.round(root.getHeight() * 0.22f);
+                // Initial-measure fallback is deliberately high enough to avoid
+                // the native action row and transport controls until their views lay out.
+                desiredBottomMargin = Math.round(root.getHeight() * 0.38f);
             }
 
             desiredBottomMargin = Math.max(dp(root.getContext(), 8), desiredBottomMargin);
@@ -202,12 +282,16 @@ public final class InlineLyricsExtension {
 
         void release() {
             ViewGroup root = rootRef.get();
-            View anchor = anchorRef.get();
+            TextView card = cardRef.get();
             if (root != null) root.removeOnLayoutChangeListener(rootLayoutListener);
-            if (anchor != null) anchor.removeOnLayoutChangeListener(anchorLayoutListener);
+            if (card != null) card.removeOnLayoutChangeListener(cardLayoutListener);
+            for (WeakReference<View> reference : actionAnchors) {
+                View anchor = reference.get();
+                if (anchor != null) anchor.removeOnLayoutChangeListener(anchorLayoutListener);
+            }
+            actionAnchors.clear();
             rootRef.clear();
             cardRef.clear();
-            anchorRef.clear();
         }
     }
 
@@ -550,21 +634,21 @@ public final class InlineLyricsExtension {
 
         TextView textView = new TextView(context);
         textView.setTextColor(Color.WHITE);
-        textView.setTextSize(15.0f);
+        textView.setTextSize(14.5f);
         textView.setGravity(Gravity.CENTER);
         textView.setMaxLines(2);
         textView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         textView.setLineSpacing(dp(context, 2), 1.0f);
-        textView.setPadding(dp(context, 18), dp(context, 11), dp(context, 18), dp(context, 11));
+        textView.setPadding(dp(context, 16), dp(context, 8), dp(context, 16), dp(context, 8));
         textView.setClickable(true);
         textView.setFocusable(true);
         textView.setOnClickListener(v -> openNativeLyrics());
         textView.setVisibility(View.GONE);
         textView.setShadowLayer(
-            dp(context, 2),
+            dp(context, 1),
             0.0f,
             dp(context, 1),
-            Color.argb(150, 0, 0, 0)
+            Color.argb(72, 0, 0, 0)
         );
 
         // The real backdrop is recorded from the parent and clipped to this rounded card.
@@ -573,22 +657,24 @@ public final class InlineLyricsExtension {
             root,
             overlay,
             activeGlassColor,
-            glassBlurRadiusDp,
-            glassOpacityPercent,
-            dp(context, 22)
+            Math.min(glassBlurRadiusDp, 12),
+            Math.min(glassOpacityPercent, 24),
+            dp(context, 26)
         );
+        lyricGlass.setBorderAlpha(48);
+        lyricGlass.setSheenAlpha(22);
         GLASS_BACKDROPS.put(textView, lyricGlass);
         textView.setBackground(lyricGlass);
-        textView.setElevation(dp(context, 8));
+        textView.setElevation(dp(context, 4));
 
         FrameLayout.LayoutParams textParams = new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL
         );
-        textParams.leftMargin = dp(context, 28);
-        textParams.rightMargin = dp(context, 28);
-        // CardPositionObserver aligns the card above Samsung's actual seek bar.
+        textParams.leftMargin = dp(context, 36);
+        textParams.rightMargin = dp(context, 36);
+        // CardPositionObserver floats the capsule between metadata and the native action row.
         textParams.bottomMargin = dp(context, 8);
         overlay.addView(textView, textParams);
 
@@ -1763,9 +1849,20 @@ public final class InlineLyricsExtension {
         glassOpacityPercent = Math.max(0, Math.min(90, opacityPercent));
 
         synchronized (GLASS_BACKDROPS) {
-            for (GlassBackdropDrawable drawable : GLASS_BACKDROPS.values()) {
-                drawable.setBlurRadiusDp(glassBlurRadiusDp);
-                drawable.setOpacityPercent(glassOpacityPercent);
+            for (View target : new ArrayList<>(GLASS_BACKDROPS.keySet())) {
+                GlassBackdropDrawable drawable = GLASS_BACKDROPS.get(target);
+                if (drawable == null) continue;
+                boolean lyricCard = target == activeText;
+                drawable.setBlurRadiusDp(lyricCard
+                    ? Math.min(glassBlurRadiusDp, 12)
+                    : glassBlurRadiusDp);
+                drawable.setOpacityPercent(lyricCard
+                    ? Math.min(glassOpacityPercent, 24)
+                    : glassOpacityPercent);
+                if (lyricCard) {
+                    drawable.setBorderAlpha(48);
+                    drawable.setSheenAlpha(22);
+                }
             }
         }
         if (activeRoot != null) activeRoot.invalidate();

@@ -43,6 +43,21 @@ The settings UI should stay compact: one preview, blur, tint opacity, and Save /
 
 Device acceptance must cover portrait and landscape / resized layouts where supported, narrow and wide screen widths, short and long titles, bright and dark artwork, all five transport controls, seek-bar dragging, inline lyrics visible / hidden, and Full Player teardown / re-entry. Confirm that the lyric card never covers a playback control or intercepts its touch.
 
+## Dev29.1 — Lyrics clearance and floating-glass polish
+
+**Implementation candidate; device acceptance is pending.**
+
+- Anchor the inline lyric capsule to the real native action row: `list_button`, `favorite_button`, and `add_to_playlist_button`.
+- Centre the lyric capsule in the free vertical band between the artist label and the action row. On compact layouts, keep it directly above the action row with a fixed safety gap.
+- Listen to the action-row and card layout changes so its position follows the measured native views rather than a fixed screen percentage.
+- Refine the capsule to a smaller frosted-glass surface: lower blur and tint, thinner border, shorter shadow, tighter padding, and a slightly narrower width.
+- Honour the user's Glass settings while capping the lyrics card's blur / opacity to keep text readable and avoid a heavy slab.
+- Remove permanent filled circles from previous / next; keep the native touch targets and press ripple. Only the main play button receives a restrained artwork-tinted glass surface.
+- Keep the queue, favourite, add-to-playlist, lyrics, seek, and transport controls as native clickable views. Do not reparent any native control or replace its listener.
+- Keep lyrics synchronization, independent panel, line highlighting, close behaviour, and row-seek code untouched.
+
+Device acceptance must confirm the complete action row remains visible and tappable with lyrics on both short and long songs, and that no overlap appears after track changes, rotation / resize, repeated open / close, or Full Player re-entry.
+
 ## Dev29 — Mini Player refinement
 
 - Validate the existing experimental glass patch on-device.

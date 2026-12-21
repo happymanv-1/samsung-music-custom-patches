@@ -255,10 +255,10 @@ public final class FullPlayerLayoutRefinementExtension {
         }
 
         if (parent != null) {
-            int[] widthsDp = new int[] {48, 52, 60, 52, 48};
+            int[] widthsDp = new int[] {48, 52, 56, 52, 48};
             int totalDp = 0;
             for (int width : widthsDp) totalDp += width;
-            totalDp += 40; // 4dp on both sides of each of the five touch targets.
+            totalDp += 30; // 3dp on both sides of each of the five touch targets.
             if (parent.getWidth() >= dp(root, totalDp + 8)) {
                 for (int i = 0; i < buttons.length; i++) {
                     ControlState saved = rememberControl(state, buttons[i]);
@@ -268,9 +268,9 @@ public final class FullPlayerLayoutRefinementExtension {
                     params.width = dp(root, widthsDp[i]);
                     params.height = dp(root, widthsDp[i]);
                     params.setMargins(
-                        dp(root, 4),
+                        dp(root, 3),
                         saved.originalTopMargin,
-                        dp(root, 4),
+                        dp(root, 3),
                         saved.originalBottomMargin
                     );
                     buttons[i].setLayoutParams(params);
@@ -313,26 +313,30 @@ public final class FullPlayerLayoutRefinementExtension {
         if (button == null) return;
         ControlState saved = rememberControl(state, button);
 
+        // Previous / next stay visually lightweight. Their native foreground
+        // ripple and full touch target remain intact; no large filled circles.
+        if (!primary) {
+            button.setBackground(saved.originalBackground);
+            return;
+        }
+
+        // Only the main play button gets a small, quiet glass surface.
         GradientDrawable surface = new GradientDrawable();
         surface.setShape(GradientDrawable.OVAL);
-        if (primary) {
-            int fill = Color.argb(
-                82,
-                Color.red(state.accent),
-                Color.green(state.accent),
-                Color.blue(state.accent)
-            );
-            int outline = Color.argb(
-                105,
-                Color.red(state.accent),
-                Color.green(state.accent),
-                Color.blue(state.accent)
-            );
-            surface.setColor(fill);
-            surface.setStroke(dp(button, 1), outline);
-        } else {
-            surface.setColor(Color.argb(20, 255, 255, 255));
-        }
+        int fill = Color.argb(
+            42,
+            Color.red(state.accent),
+            Color.green(state.accent),
+            Color.blue(state.accent)
+        );
+        int outline = Color.argb(
+            46,
+            Color.red(state.accent),
+            Color.green(state.accent),
+            Color.blue(state.accent)
+        );
+        surface.setColor(fill);
+        surface.setStroke(dp(button, 1), outline);
         button.setBackground(surface);
     }
 
