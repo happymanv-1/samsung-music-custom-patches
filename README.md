@@ -4,57 +4,72 @@ An independent [Morphe Patches](https://github.com/MorpheApp) project for Samsun
 
 **Target app:** Samsung Music  
 **Package:** `com.sec.android.app.music`  
-**Baseline:** `16.2.46.0` (`1624600200`)  
+**Verified baseline:** `16.2.46.0` (`1624600200`)  
 **Minimum SDK:** 28  
 **Target SDK:** 36  
+**Current development line:** `dev` — Dev26
 
-## Goals
+## Project direction
 
-- **Liquid Glass UI:** modernize the mini-player, Now Playing screen, library tabs, lists, and dialogs with translucent surfaces.
-- **Inline synchronized lyrics:** show the current lyric line inside Now Playing and keep it synchronized with playback, without navigating to Samsung Music's separate lyrics page.
+The goal is a clean, modern Samsung Music experience: dark, calm, readable, and easy to operate.
 
-## Implementation progress
+- Use restrained translucent surfaces only where they improve separation.
+- Keep blur subtle; avoid glow, neon, heavy gradients, and decorative animation.
+- Prefer compact floating controls with comfortable touch targets.
+- Preserve Samsung Music's playback behaviour, media sessions, widgets, lock-screen controls, and accessibility.
+- Improve the original interface rather than replacing it with a crowded custom player.
 
-The supplied APK has been locally verified. Its SHA-256 and the reverse-engineering findings are recorded in [the reverse-engineering notes](docs/REVERSE_ENGINEERING.md).
+See [DESIGN_DIRECTION.md](docs/DESIGN_DIRECTION.md) and [ROADMAP.md](docs/ROADMAP.md).
 
-### Inline synchronized lyrics
-- The opt-in patch matches Samsung Music `16.2.46.0` and has been applied on a Galaxy SM-A266B running Android 17.
-- A device-side `VerifyError` caused by reusing a lifecycle parameter register was identified and fixed in the Full Player hooks.
-- The app now opens and a lyric line has been observed on the Now Playing screen.
-- The current overlay position and glass styling are still being refined. Playback timing, track changes, scene re-entry, and broader stability need more device testing.
+## Current implementation — Dev26
 
-### Liquid Glass UI
-- **Mini Player:** an opt-in experimental source patch now styles the controller's actual inflated Mini Player view with a translucent, artwork-tinted glass surface. It has not yet been device-tested.
-- **Now Playing:** the inline-lyrics card uses the same translucent glass treatment and is being tuned to the current track's artwork/background colour.
-- **Library tabs, lists, and dialogs:** not implemented yet.
+### Synchronized lyrics
 
-### Next stages
-1. Verify the artwork-tinted lyric card on-device across multiple tracks.
-2. Test the experimental Mini Player glass patch independently, including tap targets and playback controls.
-3. Apply the glass visual system to the rest of Now Playing.
-4. Extend it to Library tabs, lists, menus, and dialogs.
+- The opt-in patch reuses Samsung Music's loaded lyrics model and playback-position source.
+- The Now Playing screen displays the current lyric line in an inline card.
+- Tapping the card opens an independent, full-screen lyrics panel.
+- The panel updates its active line from the real player position and scrolls the active line into view.
+- Tapping a lyric row requests a seek through the player source and has a Samsung RecyclerView click fallback.
+- The original Samsung `LyricsView` is not reparented or wrapped; its view hierarchy remains under Samsung's control.
+- The user has confirmed that the separate lyrics screen and the previously broken active-line behaviour are working on the target device.
 
-See [docs/REVERSE_ENGINEERING.md](docs/REVERSE_ENGINEERING.md) for verified class descriptors, callback signatures, implementation notes, and known limitations.
+### Liquid Glass
+
+- **Mini Player:** an opt-in experimental patch styles the actual inflated Mini Player view with an artwork-tinted translucent surface. It still needs a dedicated device-acceptance pass for controls, clipping, and lifecycle.
+- **Now Playing:** the inline lyrics card has an artwork-tinted glass surface.
+- **Full Player redesign:** not implemented.
+- **Library tabs, lists, and dialogs:** not implemented.
+
+### Happy Man settings
+
+The existing Settings entry currently exposes a live preview and two appearance controls: backdrop blur and tint opacity. It is intentionally kept small; a cleaner central settings surface is planned without adding a maze of menus or switches that do not map to installed patches.
+
+## Compatibility and validation
+
+- Runtime fingerprints target the exact Samsung Music `16.2.46.0` APK recorded in [REVERSE_ENGINEERING.md](docs/REVERSE_ENGINEERING.md).
+- Do not assume obfuscated class or method names remain stable in other Samsung Music versions.
+- CI compilation is required for every change.
+- Runtime changes must also pass the relevant device-acceptance checks before being described as stable.
+- Keep patches opt-in until their behaviour has been verified.
 
 ## Development
 
-- Use the `dev` branch for development.
-- Reserve `main` for stable releases.
+- Use `dev` for development and reserve `main` for stable releases.
 - Build with the repository's Gradle wrapper:
 
 ```bash
 ./gradlew :patches:buildAndroid clean --no-daemon
 ```
 
-The patch bundle is generated under `patches/build/libs/`.
+The generated patch bundle is placed under `patches/build/libs/`.
 
 ## Project rules
 
 - Do not commit Samsung Music APKs, extracted proprietary resources, signing keys, or personal data.
-- Keep patches version-gated and fail safely if the target app does not match.
-- Preserve playback, media sessions, widgets, lock-screen controls, and accessibility.
+- Keep patches version-gated and fail safely when the target app does not match.
 - Verify every fingerprint against the exact APK before shipping.
-- Do not label a patch as working until CI and on-device tests pass.
+- Keep changes small, reversible, and isolated by feature.
+- Do not label a patch as working based on compilation alone.
 
 ## License
 
