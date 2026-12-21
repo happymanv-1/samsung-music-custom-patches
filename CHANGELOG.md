@@ -1,3 +1,9 @@
+## [1.0.0-dev.34](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.33...v1.0.0-dev.34) (2026-12-21)
+
+### 🐛 Bug Fixes
+
+* remove library runtime crash and restore lyric row clicks ([#19](https://github.com/happymanv-1/samsung-music-custom-patches/issues/19)) ([418e0d8](https://github.com/happymanv-1/samsung-music-custom-patches/commit/418e0d8dbb0ed9b0ded64ae36ad3f192c0a68165))
+
 ## [1.0.0-dev.33](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.32...v1.0.0-dev.33) (2026-12-21)
 
 ### ✨ New Features
