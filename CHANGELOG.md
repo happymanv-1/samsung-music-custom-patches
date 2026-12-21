@@ -1,3 +1,9 @@
+## [1.0.0-dev.28](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.27...v1.0.0-dev.28) (2026-12-21)
+
+### ✨ New Features
+
+* **player:** refine Samsung Music Now Playing ([19156c0](https://github.com/happymanv-1/samsung-music-custom-patches/commit/19156c02ee18372c9bc262f159257aa240db0246))
+
 ## [1.0.0-dev.27](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.26...v1.0.0-dev.27) (2026-12-21)
 
 ### ✨ New Features
