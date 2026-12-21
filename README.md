@@ -29,6 +29,8 @@ See [DESIGN_DIRECTION.md](docs/DESIGN_DIRECTION.md) and [ROADMAP.md](docs/ROADMA
 - The Now Playing screen displays the current lyric line in an inline card.
 - Tapping the card opens an independent, full-screen lyrics panel.
 - The panel updates its active line from the real player position and scrolls the active line into view.
+- The inline lyric card floats in the open space between the artist label and Samsung's native queue / favourite / add-to-playlist action row; it does not cover those controls or the seek bar.
+- The card uses a compact frosted-glass capsule with restrained blur, tint, border, and shadow.
 - Tapping a lyric row requests a seek through the player source and has a Samsung RecyclerView click fallback.
 - The original Samsung `LyricsView` is not reparented or wrapped; its view hierarchy remains under Samsung's control.
 - The user has confirmed that the separate lyrics screen and the previously broken active-line behaviour are working on the target device.
@@ -42,11 +44,13 @@ See [DESIGN_DIRECTION.md](docs/DESIGN_DIRECTION.md) and [ROADMAP.md](docs/ROADMA
 
 ### Full Player layout refinement — Dev28.1 candidate
 
-- A separate opt-in patch gives the native transport row a more deliberate layout: compact 48dp side actions, 52dp previous / next controls, and a 60dp primary play control, with balanced spacing.
-- Previous / play / next receive restrained circular surfaces; the play surface uses a muted accent sampled from the current album artwork.
+- A separate opt-in patch gives the native transport row a more deliberate layout: 44dp shuffle / repeat targets, 48dp previous / next targets, and a 56dp primary play target, with balanced spacing.
+- Previous / next retain their native lightweight appearance; only the primary play control receives a subtle artwork-tinted glass surface.
 - The patch checks the measured control positions before resizing anything. The lyrics card remains above the seek bar, while every transport control must remain below the seek bar with a clear gap.
 - All controls stay in Samsung's original ConstraintLayout chain. No view is reparented, and native click listeners, playback callbacks, seek handling, lyrics state, and the independent lyrics panel are left untouched.
-- The initial implementation is awaiting device acceptance on Samsung Music 16.2.46.0; compilation alone is not considered runtime validation.
+- The follow-up correction places the lyrics capsule above the native list / favourite / add-to-playlist row and centres it in the free area below the artist label. The three action controls remain fully visible and tappable.
+- The transport row has smaller targets and no longer adds filled circles behind previous / next. The primary play surface remains subtle.
+- Device acceptance on Samsung Music 16.2.46.0 is still required; compilation alone is not considered runtime validation.
 
 ### Liquid Glass
 
