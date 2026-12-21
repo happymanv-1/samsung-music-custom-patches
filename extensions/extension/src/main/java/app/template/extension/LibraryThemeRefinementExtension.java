@@ -182,8 +182,9 @@ public final class LibraryThemeRefinementExtension {
         root.addOnLayoutChangeListener(state.rootLayoutListener);
 
         scheduleRefresh(state, 80L);
-        scheduleRefresh(state, 280L);
-        scheduleRefresh(state, 720L);
+        // Follow-up passes let ViewPager create its first pages before we scan them.
+        MAIN.postDelayed(() -> scheduleRefresh(state, 280L), 320L);
+        MAIN.postDelayed(() -> scheduleRefresh(state, 420L), 720L);
         Log.i(TAG, "My Music library styling attached");
     }
 
@@ -254,6 +255,17 @@ public final class LibraryThemeRefinementExtension {
                 listenerType.getClassLoader(),
                 new Class<?>[] { listenerType },
                 (proxy, method, args) -> {
+                    if (method.getDeclaringClass() == Object.class) {
+                        if ("equals".equals(method.getName())) {
+                            return proxy == (args == null ? null : args[0]);
+                        }
+                        if ("hashCode".equals(method.getName())) {
+                            return System.identityHashCode(proxy);
+                        }
+                        if ("toString".equals(method.getName())) {
+                            return "LibraryThemePageChangeListener";
+                        }
+                    }
                     if ("onPageSelected".equals(method.getName())) {
                         scheduleRefresh(state, 160L);
                     }
