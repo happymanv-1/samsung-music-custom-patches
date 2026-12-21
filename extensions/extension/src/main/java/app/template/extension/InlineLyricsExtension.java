@@ -1286,6 +1286,12 @@ public final class InlineLyricsExtension {
         if (fullPlayer == null || LYRICS_PANEL_ROWS.isEmpty()) return;
 
         try {
+            Object syncedFlag = invoke(model, "I", new Class<?>[]{});
+            if (syncedFlag instanceof Boolean && !((Boolean) syncedFlag)) {
+                setActiveLyricsPanelRow(-1, -1);
+                return;
+            }
+
             long positionMs = readPlayerPositionMs();
             Object lyricsController = readField(fullPlayer, "s");
             Object positionHelper = readField(lyricsController, "p");
