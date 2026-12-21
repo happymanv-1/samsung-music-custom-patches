@@ -40,7 +40,7 @@ private val happyManSettingsPatch = patch(default = false) {
 @Suppress("unused")
 val inlineSyncedLyricsPatch = patch(
     name = "Inline synchronized lyrics",
-    description = "Displays synchronized or plain lyrics inside Now Playing and opens Samsung Music's native lyrics view when tapped.",
+    description = "Displays synchronized or plain lyrics inside Now Playing and opens a separate live-synced lyrics screen when tapped.",
     default = false
 ) {
     compatibleWith(SAMSUNG_MUSIC)
@@ -94,11 +94,6 @@ val inlineSyncedLyricsPatch = patch(
             "invoke-static { p0 }, $EXTENSION_CLASS->onAlbumViewCallbackInstalled(Ljava/lang/Object;)V"
         )
 
-        // Observe native Lyrics visibility without returning early or blocking Samsung callbacks.
-        NativeLyricsVisibilityFingerprint.method.addInstructions(
-            0,
-            "invoke-static { p0, p1 }, $EXTENSION_CLASS->onNativeLyricsVisibilityChanging(Ljava/lang/Object;Z)V"
-        )
     }
 }
 
