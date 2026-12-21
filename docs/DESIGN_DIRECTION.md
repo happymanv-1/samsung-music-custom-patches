@@ -27,7 +27,7 @@ A refined Samsung Music experience that feels current without being visually lou
 ## Library surfaces
 
 - Let Samsung's native list and grid layouts remain the foundation; improve their rhythm rather than wrapping every item in a new card.
-- Use small, consistent gaps between list rows and grid tiles. Spacing must live outside native item bounds so it does not shrink row touch targets.
+- Add list/grid gaps only through a method that leaves native item bounds and touch targets unchanged. Do not simulate item decoration by adding margins to clickable rows.
 - Round album and artist artwork softly, with a smaller radius in lists than in grids. Do not crop text, selection indicators, or overlay badges.
 - Keep the selected tab readable through typography, not oversized pills or bright fills.
 - Preserve native checkbox, multi-selection, now-playing, More, sort, filter, and popup-menu behaviour. Do not replace item backgrounds or click handlers.

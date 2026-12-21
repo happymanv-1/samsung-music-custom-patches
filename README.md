@@ -7,7 +7,7 @@ An independent [Morphe Patches](https://github.com/MorpheApp) project for Samsun
 **Verified baseline:** `16.2.46.0` (`1624600200`)  
 **Minimum SDK:** 28  
 **Target SDK:** 36  
-**Current development line:** `dev` — Dev32 published; Dev30 Library refinement in progress
+**Current development line:** `dev` — Dev32 published; Dev33 Library refinement under repair
 
 ## Project direction
 
@@ -68,9 +68,9 @@ See [DESIGN_DIRECTION.md](docs/DESIGN_DIRECTION.md) and [ROADMAP.md](docs/ROADMA
 ### Library theme refinement — Dev30 candidate
 
 - The first pass targets only Samsung Music's existing My Music ViewPager and its native `OneUiRecyclerView` pages.
-- Native rows and grid tiles receive modest item spacing outside their content bounds; existing album / artist artwork gets soft rounded clipping (8dp in lists, 12dp in grids).
+- Existing album / artist artwork gets soft rounded clipping (8dp in lists, 12dp in grids).
 - The active My Music tab label receives a slightly stronger typeface while Samsung's selected state and text colours remain native.
-- Native row backgrounds, checkboxes, multi-selection, Now Playing indicators, More actions, sort / filter actions, popup menu actions, and click listeners are not replaced.
+- Native row bounds, LayoutParams, backgrounds, checkboxes, multi-selection, Now Playing indicators, More actions, sort / filter actions, popup menu actions, touch targets, and click listeners remain untouched. Extra spacing is deferred until it can be delivered without shrinking native hit regions.
 - The patch is opt-in. Runtime acceptance on Samsung Music 16.2.46.0 is pending; compilation alone does not establish device behaviour.
 
 ### Happy Man settings

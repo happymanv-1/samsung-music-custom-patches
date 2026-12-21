@@ -1,8 +1,7 @@
 package app.template.extension;
 
-import android.graphics.Outline;
-import android.graphics.Rect;
 import android.graphics.Typeface;
+import android.graphics.Outline;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -12,8 +11,6 @@ import android.view.ViewOutlineProvider;
 import android.view.ViewTreeObserver;
 import android.widget.ImageView;
 import android.widget.TextView;
-
-import androidx.recyclerview.widget.RecyclerView;
 
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
@@ -27,14 +24,17 @@ import java.util.WeakHashMap;
 /**
  * Restrained Library styling for Samsung Music 16.2.46.0.
  *
- * The native list/grid rows, selection backgrounds, checkboxes, menu buttons,
- * click listeners, adapters and navigation remain owned by Samsung Music.
- * This extension adds only RecyclerView item spacing, rounded artwork clipping,
- * and a slightly stronger typeface for the active My Music tab label.
+ * This extension intentionally depends only on Android framework view classes.
+ * Samsung's RecyclerView implementation is discovered as a ViewGroup by class
+ * name; no androidx.recyclerview class is referenced or loaded by this extension.
+ *
+ * The native adapters, list/grid managers, selection, click listeners, menu
+ * actions, and accessibility remain owned by Samsung Music.
  */
 @SuppressWarnings({"unused", "WeakerAccess"})
 public final class LibraryThemeRefinementExtension {
     private static final String TAG = "LibraryTheme";
+
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private static final int VIEW_PAGER_ID = 0x7f0b067a;
@@ -55,7 +55,7 @@ public final class LibraryThemeRefinementExtension {
 
     private static final class LibraryState {
         final WeakReference<ViewGroup> root;
-        final Map<RecyclerView, RecyclerState> recyclers = new HashMap<>();
+        final Map<ViewGroup, RecyclerState> lists = new HashMap<>();
         final WeakHashMap<TextView, Typeface> originalTabTypefaces = new WeakHashMap<>();
 
         ViewGroup pager;
@@ -106,58 +106,47 @@ public final class LibraryThemeRefinementExtension {
         }
     }
 
-    private static final class RecyclerState {
-        final WeakReference<RecyclerView> recycler;
-        final WeakHashMap<View, ArtworkState> artwork = new WeakHashMap<>();
-        final RecyclerView.OnChildAttachStateChangeListener childListener;
-        final LibrarySpacingDecoration decoration;
+    /**
+     * Tracks only the original artwork clipping. No row LayoutParams, bounds,
+     * backgrounds, click listeners, or touch targets are changed.
+     */
+    private static final class ItemState implements View.OnAttachStateChangeListener {
+        final WeakReference<View> item;
+        final WeakReference<ViewGroup> list;
+        ArtworkState artwork;
 
-        RecyclerState(RecyclerView recycler) {
-            this.recycler = new WeakReference<>(recycler);
-            decoration = new LibrarySpacingDecoration();
-
-            childListener = new RecyclerView.OnChildAttachStateChangeListener() {
-                @Override
-                public void onChildViewAttachedToWindow(View view) {
-                    RecyclerView parent = RecyclerState.this.recycler.get();
-                    if (parent != null) styleItem(RecyclerState.this, parent, view);
-                }
-
-                @Override
-                public void onChildViewDetachedFromWindow(View view) {
-                    restoreItem(RecyclerState.this, view);
-                }
-            };
+        ItemState(ViewGroup list, View item) {
+            this.list = new WeakReference<>(list);
+            this.item = new WeakReference<>(item);
+            item.addOnAttachStateChangeListener(this);
         }
-    }
 
-    /** Adds separation outside the native row bounds, so row content and touch targets stay intact. */
-    private static final class LibrarySpacingDecoration extends RecyclerView.ItemDecoration {
         @Override
-        public void getItemOffsets(
-            Rect outRect, View view, RecyclerView parent, RecyclerView.State state
-        ) {
-            outRect.set(0, 0, 0, 0);
-            if (view.getId() != ITEM_VIEW_ID) return;
+        public void onViewAttachedToWindow(View view) {
+            applyItemStyle(this);
+        }
 
-            RecyclerView.LayoutManager manager = parent.getLayoutManager();
-            if (manager == null || !manager.canScrollVertically()) return;
-
-            String managerName = manager.getClass().getName();
-            boolean grid = managerName.contains("GridLayoutManager")
-                || managerName.contains("StaggeredGridLayoutManager");
-
-            if (grid) {
-                int horizontal = dp(parent, 4);
-                int vertical = dp(parent, 5);
-                outRect.set(horizontal, vertical, horizontal, vertical);
-            } else {
-                outRect.set(0, dp(parent, 1), 0, dp(parent, 3));
-            }
+        @Override
+        public void onViewDetachedFromWindow(View view) {
+            restoreItemStyle(this);
         }
     }
 
-    /** Entry point injected into Main/E.x0(View, Bundle, boolean) after the view is created. */
+    private static final class RecyclerState {
+        final WeakReference<ViewGroup> list;
+        final WeakHashMap<View, ItemState> items = new WeakHashMap<>();
+        final ViewTreeObserver observer;
+        final ViewTreeObserver.OnGlobalLayoutListener layoutListener;
+
+        RecyclerState(ViewGroup list) {
+            this.list = new WeakReference<>(list);
+            observer = list.getViewTreeObserver();
+            layoutListener = () -> scanListChildren(this);
+            if (observer.isAlive()) observer.addOnGlobalLayoutListener(layoutListener);
+        }
+    }
+
+    /** Entry point injected into Main/E.x0(View, Bundle, boolean). */
     public static void attach(View rootView) {
         if (rootView == null || !(rootView instanceof ViewGroup)) return;
         ViewGroup root = (ViewGroup) rootView;
@@ -186,7 +175,7 @@ public final class LibraryThemeRefinementExtension {
         root.getViewTreeObserver().addOnGlobalLayoutListener(state.globalLayoutListener);
 
         scheduleRefresh(state, 80L);
-        // Follow-up passes let ViewPager create its first pages before we scan them.
+        // Let ViewPager create its first pages before scanning native lists.
         MAIN.postDelayed(() -> scheduleRefresh(state, 280L), 320L);
         MAIN.postDelayed(() -> scheduleRefresh(state, 420L), 720L);
         Log.i(TAG, "My Music library styling attached");
@@ -224,19 +213,16 @@ public final class LibraryThemeRefinementExtension {
         ViewGroup searchRoot = pagerView instanceof ViewGroup
             ? (ViewGroup) pagerView
             : root;
-        HashSet<RecyclerView> visibleOrRetained = new HashSet<>();
-        findLibraryRecyclerViews(searchRoot, state, visibleOrRetained);
+        HashSet<ViewGroup> foundLists = new HashSet<>();
+        findLibraryLists(searchRoot, state, foundLists);
 
-        ArrayList<RecyclerView> stale = new ArrayList<>();
-        for (RecyclerView recycler : state.recyclers.keySet()) {
-            if (recycler == null || (!visibleOrRetained.contains(recycler)
-                && !recycler.isAttachedToWindow())) {
-                stale.add(recycler);
-            }
+        ArrayList<ViewGroup> stale = new ArrayList<>();
+        for (ViewGroup list : state.lists.keySet()) {
+            if (list == null || !foundLists.contains(list)) stale.add(list);
         }
-        for (RecyclerView recycler : stale) {
-            RecyclerState old = state.recyclers.remove(recycler);
-            releaseRecycler(old);
+        for (ViewGroup list : stale) {
+            RecyclerState old = state.lists.remove(list);
+            releaseList(old);
         }
 
         styleTabTypography(state);
@@ -363,73 +349,112 @@ public final class LibraryThemeRefinementExtension {
         return false;
     }
 
-    private static void findLibraryRecyclerViews(
-        View view, LibraryState state, HashSet<RecyclerView> found
+    /**
+     * Samsung's OneUiRecyclerView is treated only as a framework ViewGroup.
+     * This avoids linking RecyclerView.ItemDecoration or any AndroidX nested type.
+     */
+    private static void findLibraryLists(
+        View view, LibraryState state, HashSet<ViewGroup> found
     ) {
-        if (view instanceof RecyclerView
+        if (view instanceof ViewGroup
             && view.getClass().getName().contains("OneUiRecyclerView")) {
-            RecyclerView recycler = (RecyclerView) view;
-            found.add(recycler);
-            registerRecycler(state, recycler);
+            ViewGroup list = (ViewGroup) view;
+            found.add(list);
+            registerList(state, list);
             return;
         }
 
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
             for (int i = 0; i < group.getChildCount(); i++) {
-                findLibraryRecyclerViews(group.getChildAt(i), state, found);
+                findLibraryLists(group.getChildAt(i), state, found);
             }
         }
     }
 
-    private static void registerRecycler(LibraryState state, RecyclerView recycler) {
-        if (state.recyclers.containsKey(recycler)) return;
+    private static void registerList(LibraryState state, ViewGroup list) {
+        if (state.lists.containsKey(list)) {
+            scanListChildren(state.lists.get(list));
+            return;
+        }
 
-        RecyclerState recyclerState = new RecyclerState(recycler);
-        state.recyclers.put(recycler, recyclerState);
+        RecyclerState listState = new RecyclerState(list);
+        state.lists.put(list, listState);
+        scanListChildren(listState);
+        Log.i(TAG, "Observed native My Music list through ViewGroup: "
+            + list.getClass().getName());
+    }
 
-        try {
-            recycler.addItemDecoration(recyclerState.decoration);
-            recycler.addOnChildAttachStateChangeListener(recyclerState.childListener);
-            for (int i = 0; i < recycler.getChildCount(); i++) {
-                styleItem(recyclerState, recycler, recycler.getChildAt(i));
+    private static void scanListChildren(RecyclerState state) {
+        if (state == null) return;
+        ViewGroup list = state.list.get();
+        if (list == null) return;
+
+        for (int i = 0; i < list.getChildCount(); i++) {
+            View child = list.getChildAt(i);
+            if (child != null && child.getId() == ITEM_VIEW_ID) {
+                styleItem(state, list, child);
             }
-            Log.i(TAG, "Styled native library RecyclerView: "
-                + recycler.getClass().getName());
-        } catch (RuntimeException error) {
-            state.recyclers.remove(recycler);
-            releaseRecycler(recyclerState);
-            Log.w(TAG, "Could not attach library row styling", error);
+        }
+
+        // RecyclerView can detach a recycled row while retaining the Java object.
+        // Remove stale row observers only after the row no longer belongs to this list.
+        for (View item : new ArrayList<>(state.items.keySet())) {
+            if (item == null || item.getParent() != list) {
+                releaseItem(state, item);
+            }
         }
     }
 
-    private static void styleItem(RecyclerState state, RecyclerView recycler, View item) {
-        if (item == null || item.getId() != ITEM_VIEW_ID) return;
+    private static void styleItem(RecyclerState state, ViewGroup list, View item) {
+        if (state == null || list == null || item == null || item.getId() != ITEM_VIEW_ID) return;
+
+        ItemState itemState = state.items.get(item);
+        if (itemState == null) {
+            itemState = new ItemState(list, item);
+            state.items.put(item, itemState);
+        }
+
+        applyItemStyle(itemState);
+    }
+
+    private static void applyItemStyle(ItemState state) {
+        if (state == null) return;
+        View item = state.item.get();
+        ViewGroup list = state.list.get();
+        if (item == null || list == null || item.getParent() != list) return;
 
         View thumbnail = item.findViewById(THUMBNAIL_ID);
         if (!(thumbnail instanceof ImageView)) return;
 
         ImageView image = (ImageView) thumbnail;
-        ArtworkState saved = state.artwork.get(item);
+        ArtworkState saved = state.artwork;
         if (saved == null || saved.image.get() != image) {
             if (saved != null) restoreArtwork(saved);
             saved = new ArtworkState(image);
-            state.artwork.put(item, saved);
+            state.artwork = saved;
         }
 
-        boolean grid = isGrid(recycler);
-        float radius = dp(image, grid ? GRID_ARTWORK_RADIUS_DP : LIST_ARTWORK_RADIUS_DP);
+        float radius = dp(image, isGrid(list)
+            ? GRID_ARTWORK_RADIUS_DP
+            : LIST_ARTWORK_RADIUS_DP);
         image.setOutlineProvider(new RoundedArtworkOutline(radius));
         image.setClipToOutline(true);
         image.invalidateOutline();
     }
 
-    private static boolean isGrid(RecyclerView recycler) {
-        RecyclerView.LayoutManager manager = recycler.getLayoutManager();
-        if (manager == null) return false;
-        String name = manager.getClass().getName();
-        return name.contains("GridLayoutManager")
-            || name.contains("StaggeredGridLayoutManager");
+    private static boolean isGrid(ViewGroup list) {
+        try {
+            Method method = list.getClass().getMethod("getLayoutManager");
+            Object manager = method.invoke(list);
+            if (manager == null) return false;
+            String name = manager.getClass().getName();
+            return name.contains("GridLayoutManager")
+                || name.contains("StaggeredGridLayoutManager");
+        } catch (Exception ignored) {
+            // Unknown managers keep the conservative List spacing.
+            return false;
+        }
     }
 
     private static final class RoundedArtworkOutline extends ViewOutlineProvider {
@@ -451,9 +476,18 @@ public final class LibraryThemeRefinementExtension {
         }
     }
 
-    private static void restoreItem(RecyclerState state, View item) {
-        ArtworkState saved = state.artwork.remove(item);
-        if (saved != null) restoreArtwork(saved);
+    private static void restoreItemStyle(ItemState state) {
+        if (state == null) return;
+        restoreArtwork(state.artwork);
+        state.artwork = null;
+    }
+
+    private static void releaseItem(RecyclerState listState, View item) {
+        if (listState == null || item == null) return;
+        ItemState state = listState.items.remove(item);
+        if (state == null) return;
+        item.removeOnAttachStateChangeListener(state);
+        restoreItemStyle(state);
     }
 
     private static void restoreArtwork(ArtworkState saved) {
@@ -465,22 +499,16 @@ public final class LibraryThemeRefinementExtension {
         image.invalidateOutline();
     }
 
-    private static void releaseRecycler(RecyclerState state) {
+    private static void releaseList(RecyclerState state) {
         if (state == null) return;
-        RecyclerView recycler = state.recycler.get();
-        if (recycler != null) {
-            try {
-                recycler.removeOnChildAttachStateChangeListener(state.childListener);
-                recycler.removeItemDecoration(state.decoration);
-            } catch (RuntimeException error) {
-                Log.w(TAG, "Could not remove library RecyclerView styling", error);
-            }
+        if (state.observer != null && state.observer.isAlive()) {
+            state.observer.removeOnGlobalLayoutListener(state.layoutListener);
         }
-        for (Map.Entry<View, ArtworkState> entry
-            : new ArrayList<>(state.artwork.entrySet())) {
-            restoreArtwork(entry.getValue());
+
+        for (View item : new ArrayList<>(state.items.keySet())) {
+            releaseItem(state, item);
         }
-        state.artwork.clear();
+        state.items.clear();
     }
 
     /** Restores every extension-owned change when the My Music page leaves the screen. */
@@ -506,6 +534,7 @@ public final class LibraryThemeRefinementExtension {
                 observer.removeOnGlobalLayoutListener(state.globalLayoutListener);
             }
         }
+
         unbindPager(state);
 
         if (state.tabLayout != null && state.tabLayoutListener != null) {
@@ -518,10 +547,10 @@ public final class LibraryThemeRefinementExtension {
         }
         state.originalTabTypefaces.clear();
 
-        for (RecyclerState recyclerState : new ArrayList<>(state.recyclers.values())) {
-            releaseRecycler(recyclerState);
+        for (RecyclerState listState : new ArrayList<>(state.lists.values())) {
+            releaseList(listState);
         }
-        state.recyclers.clear();
+        state.lists.clear();
         Log.i(TAG, "My Music library styling restored");
     }
 

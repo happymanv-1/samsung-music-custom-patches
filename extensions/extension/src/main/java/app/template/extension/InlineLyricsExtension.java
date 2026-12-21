@@ -1692,9 +1692,29 @@ public final class InlineLyricsExtension {
                 new Class<?>[] { int.class }, adapterPosition
             );
             if (holder != null) {
+                // DEX inspection of Samsung Music 16.2.46.0 shows that its native
+                // lyrics adapter installs the row OnClickListener on ViewHolder.v
+                // (the lyric TextView), not reliably on ViewHolder.itemView.
+                View lyricText = null;
+                try {
+                    Object target = readField(holder, "v");
+                    if (target instanceof View) lyricText = (View) target;
+                } catch (Exception error) {
+                    Log.w(TAG, "Could not resolve Samsung native lyric TextView from holder.v", error);
+                }
+
+                if (lyricText != null && lyricText.performClick()) {
+                    Log.i(TAG, "Performed Samsung native lyric TextView click; adapterPosition="
+                        + adapterPosition + ", target=" + lyricText.getClass().getName());
+                    return;
+                }
+
+                // Keep the container click as a compatibility fallback in case Samsung
+                // changes the holder layout in a future app build.
                 Object itemView = readField(holder, "itemView");
-                if (itemView instanceof View && ((View) itemView).performClick()) {
-                    Log.i(TAG, "Performed Samsung Lyrics RecyclerView item click; adapterPosition="
+                if (itemView instanceof View && itemView != lyricText
+                    && ((View) itemView).performClick()) {
+                    Log.i(TAG, "Performed Samsung Lyrics itemView fallback click; adapterPosition="
                         + adapterPosition);
                     return;
                 }

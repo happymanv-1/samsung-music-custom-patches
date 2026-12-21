@@ -8,16 +8,16 @@ private const val LIBRARY_THEME_EXTENSION =
     "Lapp/template/extension/LibraryThemeRefinementExtension;"
 
 /**
- * Adds restrained spacing and artwork treatment to Samsung Music's native My Music library.
+ * Adds restrained artwork clipping and clearer active-tab typography to Samsung Music's native My Music library.
  *
  * The native list/grid adapters, row layouts, selection controls, popup actions,
- * and navigation remain unchanged. The extension adds RecyclerView item offsets,
- * reversible artwork clipping, and selected-tab typography only.
+ * and navigation remain unchanged. The extension adds reversible artwork clipping
+ * and selected-tab typography only; it does not change item bounds or touch targets.
  */
 @Suppress("unused")
 val libraryThemeRefinementPatch = patch(
     name = "Library theme refinement",
-    description = "Adds calmer list/grid spacing, softly rounded artwork and clearer active My Music tab typography.",
+    description = "Adds softly rounded artwork and clearer active My Music tab typography without changing native row bounds or touch targets.",
     default = false
 ) {
     compatibleWith(SAMSUNG_MUSIC)
