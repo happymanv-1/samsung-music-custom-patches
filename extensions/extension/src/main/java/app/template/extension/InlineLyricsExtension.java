@@ -73,6 +73,8 @@ public final class InlineLyricsExtension {
 
     private static final WeakHashMap<ViewGroup, NativeLyricsBackCallbackState>
         NATIVE_LYRICS_BACK_CALLBACKS = new WeakHashMap<>();
+    private static final WeakHashMap<ViewGroup, NativeLyricsSyncStartObserver>
+        NATIVE_LYRICS_SYNC_START_OBSERVERS = new WeakHashMap<>();
     private static long fullPlayerAttachGeneration;
     private static boolean fullPlayerSceneActive;
 
@@ -228,28 +230,136 @@ public final class InlineLyricsExtension {
     }
 
     /**
-     * Re-arms Samsung's internal Lyrics V3 frame loop after the LyricsView is reattached
-     * to the fullscreen host. DEX inspection shows f(long) calls the position helper,
-     * then starts/stops Samsung's Choreographer/Handler callbacks; it is not a position setter.
-     * Samsung itself calls f(0) from onResume() and after loading lyric data.
+     * Waits for Samsung's real LyricsView to complete its first fullscreen measure/layout
+     * before restarting its own Choreographer-driven sync loop. Calling f(0) from a plain
+     * root.post() can run before the reparented RecyclerView has a usable viewport.
+     */
+    private static final class NativeLyricsSyncStartObserver
+        implements ViewTreeObserver.OnPreDrawListener {
+        private final WeakReference<ViewGroup> rootRef;
+        private final WeakReference<Object> controllerRef;
+        private final WeakReference<View> lyricsViewRef;
+        private ViewTreeObserver observer;
+        private int failedAttempts;
+
+        NativeLyricsSyncStartObserver(Object controller, ViewGroup root, View lyricsView) {
+            controllerRef = new WeakReference<>(controller);
+            rootRef = new WeakReference<>(root);
+            lyricsViewRef = new WeakReference<>(lyricsView);
+        }
+
+        void install() {
+            ViewGroup root = rootRef.get();
+            if (root == null) {
+                release();
+                return;
+            }
+            observer = root.getViewTreeObserver();
+            if (!observer.isAlive()) {
+                Log.w(TAG, "Cannot wait for fullscreen Lyrics pre-draw: root observer is not alive");
+                release();
+                return;
+            }
+            observer.addOnPreDrawListener(this);
+        }
+
+        @Override
+        public boolean onPreDraw() {
+            ViewGroup root = rootRef.get();
+            Object controller = controllerRef.get();
+            View lyricsView = lyricsViewRef.get();
+            if (root == null || controller == null || lyricsView == null
+                || activeFullPlayerController.get() != controller
+                || fullPlayerRootRef.get() != root
+                || !lyricsOpenedFromCard || !nativeLyricsWasVisible) {
+                release();
+                return true;
+            }
+
+            // Keep waiting until the moved LyricsView is attached and has its final viewport.
+            if (!lyricsView.isAttachedToWindow()
+                || lyricsView.getWidth() <= 0
+                || lyricsView.getHeight() <= 0
+                || !isNativeLyricsVisible()) {
+                return true;
+            }
+
+            try {
+                Object lyricsController = readField(controller, "s");
+                enableNativeSyncedLyrics(lyricsView);
+                // f(long) starts Samsung's internal frame loop; it is not a position setter.
+                invoke(lyricsController, "f", new Class<?>[] { long.class }, 0L);
+                Log.i(TAG, "Started Samsung Lyrics V3 sync after fullscreen layout; view="
+                    + lyricsView.getWidth() + "x" + lyricsView.getHeight());
+                release();
+            } catch (Exception error) {
+                failedAttempts++;
+                if (failedAttempts >= 3) {
+                    Log.e(TAG, "Could not start Samsung Lyrics V3 sync after three layout attempts",
+                        error);
+                    release();
+                } else {
+                    Log.w(TAG, "Samsung Lyrics V3 sync start failed; retrying next pre-draw",
+                        error);
+                }
+            }
+            return true;
+        }
+
+        void release() {
+            ViewTreeObserver current = observer;
+            if (current != null && current.isAlive()) {
+                current.removeOnPreDrawListener(this);
+            }
+            observer = null;
+            ViewGroup root = rootRef.get();
+            if (root != null) {
+                synchronized (NATIVE_LYRICS_SYNC_START_OBSERVERS) {
+                    if (NATIVE_LYRICS_SYNC_START_OBSERVERS.get(root) == this) {
+                        NATIVE_LYRICS_SYNC_START_OBSERVERS.remove(root);
+                    }
+                }
+            }
+            rootRef.clear();
+            controllerRef.clear();
+            lyricsViewRef.clear();
+        }
+    }
+
+    private static void releaseNativeLyricsSyncStartObserver(ViewGroup root) {
+        if (root == null) return;
+        NativeLyricsSyncStartObserver observer;
+        synchronized (NATIVE_LYRICS_SYNC_START_OBSERVERS) {
+            observer = NATIVE_LYRICS_SYNC_START_OBSERVERS.remove(root);
+        }
+        if (observer != null) observer.release();
+    }
+
+    /**
+     * Re-arms Samsung's own Lyrics V3 frame loop only after the fullscreen LyricsView
+     * has been reparented and measured. We deliberately do not poll f(position): DEX
+     * inspection shows f(long) manages the Choreographer/Handler loop itself.
      */
     private static void restartNativeLyricsPositionLoop(Object fullPlayer, ViewGroup root) {
         if (fullPlayer == null || root == null) return;
-        root.post(() -> {
-            if (!lyricsOpenedFromCard
-                || activeFullPlayerController.get() != fullPlayer
-                || fullPlayerRootRef.get() != root
-                || !isNativeLyricsVisible()) {
+        try {
+            Object lyricsController = readField(fullPlayer, "s");
+            Object nativeView = readField(lyricsController, "g");
+            if (!(nativeView instanceof View)) {
+                Log.w(TAG, "Cannot start native Lyrics sync: LyricsView is unavailable");
                 return;
             }
-            try {
-                Object lyricsController = readField(fullPlayer, "s");
-                invoke(lyricsController, "f", new Class<?>[] { long.class }, 0L);
-                Log.i(TAG, "Re-armed Samsung Lyrics V3 Choreographer loop after fullscreen attach");
-            } catch (Exception error) {
-                Log.e(TAG, "Could not re-arm Samsung Lyrics V3 position loop", error);
+            releaseNativeLyricsSyncStartObserver(root);
+            NativeLyricsSyncStartObserver observer = new NativeLyricsSyncStartObserver(
+                fullPlayer, root, (View) nativeView
+            );
+            synchronized (NATIVE_LYRICS_SYNC_START_OBSERVERS) {
+                NATIVE_LYRICS_SYNC_START_OBSERVERS.put(root, observer);
             }
-        });
+            observer.install();
+        } catch (Exception error) {
+            Log.e(TAG, "Could not prepare Samsung Lyrics V3 sync start", error);
+        }
     }
 
     private InlineLyricsExtension() {
@@ -1120,19 +1230,16 @@ public final class InlineLyricsExtension {
             return;
         }
 
-        if (!lyricsOpenedFromCard && !nativeLyricsWasVisible) return;
+        // This method is observed at entry. A false value is Samsung's authoritative
+        // close signal; do not wait for LyricsView.isShown(), because the View is still
+        // attached to our fullscreen host and may continue reporting VISIBLE there.
+        if (!lyricsOpenedFromCard || !nativeLyricsWasVisible) return;
 
         MAIN.post(() -> {
             ViewGroup root = fullPlayerRootRef.get();
-            if (activeFullPlayerController.get() != fullPlayer || root == null) return;
-
-            if (isNativeLyricsVisible()) {
-                // The visibility callback runs before Samsung finishes its animation.
-                // Observe pre-draws until the native LyricsView is actually gone.
-                installNativeLyricsCloseObserver(fullPlayer, root);
-                return;
-            }
-
+            if (activeFullPlayerController.get() != fullPlayer || root == null
+                || !lyricsOpenedFromCard || !nativeLyricsWasVisible) return;
+            Log.i(TAG, "Samsung reported native Lyrics closed; restoring original player hierarchy");
             restoreInlineCardAfterNativeLyrics(fullPlayer, root);
         });
     }
@@ -1390,6 +1497,10 @@ public final class InlineLyricsExtension {
             || activeFullPlayerController.get() != controller
             || fullPlayerRootRef.get() != root) return;
 
+        // Release one-shot lifecycle observers before restoring Samsung's View hierarchy.
+        releaseNativeLyricsCloseObserver(root);
+        releaseNativeLyricsSyncStartObserver(root);
+
         // Restore Samsung's original View parent/LayoutParams and every sibling's visibility
         // before recreating the inline card.
         restoreNativeLyricsPresentation(root);
@@ -1570,10 +1681,12 @@ public final class InlineLyricsExtension {
         if (root == null) return;
 
         releaseNativeLyricsBackCallback(root);
+        releaseNativeLyricsSyncStartObserver(root);
 
         NativeLyricsPresentationState state;
         synchronized (NATIVE_LYRICS_PRESENTATIONS) {
-            state = NATIVE_LYRICS_PRESENTATIONS.remove(root);
+            // Keep the rollback snapshot until reparenting has actually succeeded.
+            state = NATIVE_LYRICS_PRESENTATIONS.get(root);
         }
         if (state == null) return;
 
@@ -1601,6 +1714,26 @@ public final class InlineLyricsExtension {
             nativeView.setElevation(state.originalElevation);
         } catch (Throwable error) {
             Log.e(TAG, "Could not restore native LyricsView to Samsung's original parent", error);
+            // Fail open: never leave a visible, full-screen child consuming the player's
+            // touches if Samsung rejects a reparent operation. Keep the saved state so a
+            // later scene teardown can retry the exact restoration.
+            try {
+                state.lyricsView.setVisibility(View.GONE);
+            } catch (RuntimeException ignored) {
+            }
+            for (ViewVisibilityState childState : state.siblingVisibility) {
+                try {
+                    childState.restore();
+                } catch (RuntimeException ignored) {
+                }
+            }
+            state.overlay.setClickable(state.overlayClickable);
+            state.overlay.setFocusable(state.overlayFocusable);
+            state.overlay.setImportantForAccessibility(state.overlayImportantForAccessibility);
+            state.overlay.setBackground(state.overlayBackground);
+            state.overlay.requestLayout();
+            state.originalParent.requestLayout();
+            return;
         }
 
         for (ViewVisibilityState childState : state.siblingVisibility) {
@@ -1618,6 +1751,11 @@ public final class InlineLyricsExtension {
         state.overlay.requestLayout();
         state.originalParent.requestLayout();
 
+        synchronized (NATIVE_LYRICS_PRESENTATIONS) {
+            if (NATIVE_LYRICS_PRESENTATIONS.get(root) == state) {
+                NATIVE_LYRICS_PRESENTATIONS.remove(root);
+            }
+        }
         Log.i(TAG, "Restored Samsung LyricsView using its original LayoutParams subtype");
     }
 
@@ -1638,15 +1776,15 @@ public final class InlineLyricsExtension {
         // the custom header click listener and invoke Android's system Back gesture.
         ViewGroup root = fullPlayerRootRef.get();
         if (root != null) {
+            // The visibility observer normally schedules this restoration. Keep a second,
+            // idempotent close path here for devices/routes that bypass that callback.
             MAIN.post(() -> {
                 if (activeFullPlayerController.get() != fullPlayer
-                    || !lyricsOpenedFromCard) return;
-
-                if (isNativeLyricsVisible()) {
-                    installNativeLyricsCloseObserver(fullPlayer, root);
-                } else {
-                    restoreInlineCardAfterNativeLyrics(fullPlayer, root);
-                }
+                    || fullPlayerRootRef.get() != root
+                    || !lyricsOpenedFromCard
+                    || !nativeLyricsWasVisible) return;
+                Log.i(TAG, "Close fallback: restoring native Lyrics after Samsung close request");
+                restoreInlineCardAfterNativeLyrics(fullPlayer, root);
             });
         }
     }
