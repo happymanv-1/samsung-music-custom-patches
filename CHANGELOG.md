@@ -1,3 +1,9 @@
+## [1.0.0-dev.32](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.31...v1.0.0-dev.32) (2026-12-21)
+
+### ✨ New Features
+
+* **settings:** adjustable Mini Player corner radius ([560eb9c](https://github.com/happymanv-1/samsung-music-custom-patches/commit/560eb9c6aaf141cb8909940ad9a482bc6795da07))
+
 ## [1.0.0-dev.31](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.30...v1.0.0-dev.31) (2026-12-21)
 
 ### ✨ New Features
