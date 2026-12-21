@@ -1,6 +1,6 @@
 # Development Roadmap
 
-Baseline: Samsung Music `16.2.46.0`, Morphe patch project Dev28.
+Baseline: Samsung Music `16.2.46.0`, latest published patch bundle Dev30.
 
 The roadmap is deliberately incremental. Each runtime feature should be developed on its own branch, built in CI, and tested on the target Samsung Music version before the next dependent feature starts.
 
@@ -60,10 +60,18 @@ Device acceptance must confirm the complete action row remains visible and tappa
 
 ## Dev29 — Mini Player refinement
 
-- Validate the existing experimental glass patch on-device.
-- Preserve the original background, clipping, button feedback, and tap targets.
-- Keep the surface tint tied to the current artwork.
-- Add no extra animation unless it improves state feedback.
+**Implementation candidate; device acceptance is pending.** Improve the existing opt-in Mini Player Liquid Glass patch rather than introducing a duplicate patch.
+
+- Apply the artwork-tinted surface to the native Mini Player container only.
+- Reuse the same `GlassBackdropDrawable` when the track artwork changes; update its tint instead of rebuilding and replacing the drawable every time.
+- Keep Mini Player artwork tint state separate from the Full Player lyrics-card tint state.
+- Use a restrained rounded outline, low-key border / sheen, and modest elevation.
+- Restore the exact original background, outline provider, clipping flag, and elevation when Samsung detaches the Mini Player scene.
+- Invalidate delayed artwork callbacks on detach so they cannot restyle a view after it has left the scene.
+- Preserve Samsung's native child views, button backgrounds / foreground feedback, touch targets, click listeners, layout parameters, playback behaviour, and accessibility.
+- Keep the existing Appearance settings and opt-in behaviour. Add no extra animation.
+
+Device acceptance must cover artwork changes, rapid track skipping, dark / bright covers, Mini Player collapse / reopen, navigation between library tabs, button taps, and lifecycle restoration. Confirm no change to the original button touch areas and that the native surface is restored after leaving the Mini Player scene.
 
 ## Dev30 — Library
 
