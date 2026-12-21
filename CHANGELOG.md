@@ -1,3 +1,9 @@
+## [1.0.0-dev.26](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.25...v1.0.0-dev.26) (2026-12-21)
+
+### ✨ New Features
+
+* **lyrics:** restore independent live-synced lyrics screen ([ad8a9d7](https://github.com/happymanv-1/samsung-music-custom-patches/commit/ad8a9d737dbc36679547b7854ef781ba0bca044c))
+
 ## [1.0.0-dev.25](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.24...v1.0.0-dev.25) (2026-12-21)
 
 ### 🐛 Bug Fixes

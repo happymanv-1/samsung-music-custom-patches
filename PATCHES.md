@@ -1,6 +1,6 @@
 # Patches
 
-> Generated from `patches-list.json` — **v1.0.0-dev.25** (`dev`) · **2 patches** across **1 app** · back to [README](README.md)
+> Generated from `patches-list.json` — **v1.0.0-dev.26** (`dev`) · **2 patches** across **1 app** · back to [README](README.md)
 
 ---
 
@@ -10,7 +10,7 @@
 
 | Patch | Details |
 |---|---|
-| **Inline synchronized lyrics** | Displays synchronized or plain lyrics inside Now Playing and opens Samsung Music's native lyrics view when tapped. |
+| **Inline synchronized lyrics** | Displays synchronized or plain lyrics inside Now Playing and opens a separate live-synced lyrics screen when tapped. |
 | **Mini Player Liquid Glass** | Applies a translucent, track-tinted glass surface to the Mini Player. |
 
 ---
