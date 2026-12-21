@@ -44,7 +44,7 @@ See [DESIGN_DIRECTION.md](docs/DESIGN_DIRECTION.md) and [ROADMAP.md](docs/ROADMA
 
 ### Full Player layout refinement — Dev28.1 candidate
 
-- A separate opt-in patch gives the native transport row a more deliberate layout: 44dp shuffle / repeat targets, 48dp previous / next targets, and a 56dp primary play target, with balanced spacing.
+- A separate opt-in patch gives the native transport row a more deliberate layout: 48dp shuffle / repeat targets, 52dp previous / next targets, and a 56dp primary play target, with balanced spacing.
 - Previous / next retain their native lightweight appearance; only the primary play control receives a subtle artwork-tinted glass surface.
 - The patch checks the measured control positions before resizing anything. The lyrics card remains above the seek bar, while every transport control must remain below the seek bar with a clear gap.
 - All controls stay in Samsung's original ConstraintLayout chain. No view is reparented, and native click listeners, playback callbacks, seek handling, lyrics state, and the independent lyrics panel are left untouched.
