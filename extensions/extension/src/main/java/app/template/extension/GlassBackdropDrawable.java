@@ -46,6 +46,8 @@ public final class GlassBackdropDrawable extends Drawable {
     private int tintColor;
     private int opacityPercent;
     private int blurRadiusDp;
+    private int borderAlpha = 108;
+    private int sheenAlpha = 54;
     private float cornerRadiusPx;
     private boolean failedRecording;
 
@@ -99,6 +101,18 @@ public final class GlassBackdropDrawable extends Drawable {
         target.invalidate();
     }
 
+    public void setBorderAlpha(int value) {
+        borderAlpha = Math.max(0, Math.min(255, value));
+        invalidateSelf();
+        target.invalidate();
+    }
+
+    public void setSheenAlpha(int value) {
+        sheenAlpha = Math.max(0, Math.min(160, value));
+        invalidateSelf();
+        target.invalidate();
+    }
+
     private void updateRenderEffect() {
         if (backdropNode != null) {
             float radius = dp(blurRadiusDp);
@@ -143,9 +157,9 @@ public final class GlassBackdropDrawable extends Drawable {
         sheenPaint.setShader(new android.graphics.LinearGradient(
             boundsRect.left, boundsRect.top, boundsRect.right, boundsRect.bottom,
             new int[] {
-                Color.argb(54, 255, 255, 255),
-                Color.argb(8, 255, 255, 255),
-                Color.argb(24, 0, 0, 0)
+                Color.argb(sheenAlpha, 255, 255, 255),
+                Color.argb(Math.round(sheenAlpha * 0.15f), 255, 255, 255),
+                Color.argb(Math.round(sheenAlpha * 0.44f), 0, 0, 0)
             },
             new float[] {0.0f, 0.52f, 1.0f},
             Shader.TileMode.CLAMP
@@ -157,7 +171,7 @@ public final class GlassBackdropDrawable extends Drawable {
 
         borderPaint.setStyle(Paint.Style.STROKE);
         borderPaint.setStrokeWidth(dp(1));
-        borderPaint.setColor(Color.argb(108, 255, 255, 255));
+        borderPaint.setColor(Color.argb(borderAlpha, 255, 255, 255));
         canvas.drawRoundRect(boundsRect, radius, radius, borderPaint);
     }
 
