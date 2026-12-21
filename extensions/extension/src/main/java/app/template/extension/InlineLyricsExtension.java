@@ -12,15 +12,12 @@ import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
-import android.os.Build;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.ViewTreeObserver;
-import android.view.WindowInsets;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -28,9 +25,7 @@ import android.widget.TextView;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Proxy;
 import java.lang.ref.WeakReference;
-import java.util.ArrayList;
 import java.util.WeakHashMap;
 
 /**
@@ -71,11 +66,7 @@ public final class InlineLyricsExtension {
     private static boolean nativeLyricsWasVisible;
     private static volatile long latestPlayerPositionMs = -1L;
 
-    private static final WeakHashMap<ViewGroup, NativeLyricsBackCallbackState>
-        NATIVE_LYRICS_BACK_CALLBACKS = new WeakHashMap<>();
-    private static final WeakHashMap<ViewGroup, NativeLyricsSyncStartObserver>
-        NATIVE_LYRICS_SYNC_START_OBSERVERS = new WeakHashMap<>();
-    private static long fullPlayerAttachGeneration;
+private static long fullPlayerAttachGeneration;
     private static boolean fullPlayerSceneActive;
 
     private static int glassBlurRadiusDp = 18;
@@ -243,134 +234,6 @@ public final class InlineLyricsExtension {
      * before restarting its own Choreographer-driven sync loop. Calling f(0) from a plain
      * root.post() can run before the reparented RecyclerView has a usable viewport.
      */
-    private static final class NativeLyricsSyncStartObserver
-        implements ViewTreeObserver.OnPreDrawListener {
-        private final WeakReference<ViewGroup> rootRef;
-        private final WeakReference<Object> controllerRef;
-        private final WeakReference<View> lyricsViewRef;
-        private ViewTreeObserver observer;
-        private int failedAttempts;
-
-        NativeLyricsSyncStartObserver(Object controller, ViewGroup root, View lyricsView) {
-            controllerRef = new WeakReference<>(controller);
-            rootRef = new WeakReference<>(root);
-            lyricsViewRef = new WeakReference<>(lyricsView);
-        }
-
-        void install() {
-            ViewGroup root = rootRef.get();
-            if (root == null) {
-                release();
-                return;
-            }
-            observer = root.getViewTreeObserver();
-            if (!observer.isAlive()) {
-                Log.w(TAG, "Cannot wait for fullscreen Lyrics pre-draw: root observer is not alive");
-                release();
-                return;
-            }
-            observer.addOnPreDrawListener(this);
-        }
-
-        @Override
-        public boolean onPreDraw() {
-            ViewGroup root = rootRef.get();
-            Object controller = controllerRef.get();
-            View lyricsView = lyricsViewRef.get();
-            if (root == null || controller == null || lyricsView == null
-                || activeFullPlayerController.get() != controller
-                || fullPlayerRootRef.get() != root
-                || !lyricsOpenedFromCard || !nativeLyricsWasVisible) {
-                release();
-                return true;
-            }
-
-            // Keep waiting until the moved LyricsView is attached and has its final viewport.
-            if (!lyricsView.isAttachedToWindow()
-                || lyricsView.getWidth() <= 0
-                || lyricsView.getHeight() <= 0
-                || !isNativeLyricsVisible()) {
-                return true;
-            }
-
-            try {
-                Object lyricsController = readField(controller, "s");
-                enableNativeSyncedLyrics(lyricsView);
-                // f(long) starts Samsung's internal frame loop; it is not a position setter.
-                invoke(lyricsController, "f", new Class<?>[] { long.class }, 0L);
-                Log.i(TAG, "Started Samsung Lyrics V3 sync after fullscreen layout; view="
-                    + lyricsView.getWidth() + "x" + lyricsView.getHeight());
-                release();
-            } catch (Exception error) {
-                failedAttempts++;
-                if (failedAttempts >= 3) {
-                    Log.e(TAG, "Could not start Samsung Lyrics V3 sync after three layout attempts",
-                        error);
-                    release();
-                } else {
-                    Log.w(TAG, "Samsung Lyrics V3 sync start failed; retrying next pre-draw",
-                        error);
-                }
-            }
-            return true;
-        }
-
-        void release() {
-            ViewTreeObserver current = observer;
-            if (current != null && current.isAlive()) {
-                current.removeOnPreDrawListener(this);
-            }
-            observer = null;
-            ViewGroup root = rootRef.get();
-            if (root != null) {
-                synchronized (NATIVE_LYRICS_SYNC_START_OBSERVERS) {
-                    if (NATIVE_LYRICS_SYNC_START_OBSERVERS.get(root) == this) {
-                        NATIVE_LYRICS_SYNC_START_OBSERVERS.remove(root);
-                    }
-                }
-            }
-            rootRef.clear();
-            controllerRef.clear();
-            lyricsViewRef.clear();
-        }
-    }
-
-    private static void releaseNativeLyricsSyncStartObserver(ViewGroup root) {
-        if (root == null) return;
-        NativeLyricsSyncStartObserver observer;
-        synchronized (NATIVE_LYRICS_SYNC_START_OBSERVERS) {
-            observer = NATIVE_LYRICS_SYNC_START_OBSERVERS.remove(root);
-        }
-        if (observer != null) observer.release();
-    }
-
-    /**
-     * Re-arms Samsung's own Lyrics V3 frame loop only after the fullscreen LyricsView
-     * has been reparented and measured. We deliberately do not poll f(position): DEX
-     * inspection shows f(long) manages the Choreographer/Handler loop itself.
-     */
-    private static void restartNativeLyricsPositionLoop(Object fullPlayer, ViewGroup root) {
-        if (fullPlayer == null || root == null) return;
-        try {
-            Object lyricsController = readField(fullPlayer, "s");
-            Object nativeView = readField(lyricsController, "g");
-            if (!(nativeView instanceof View)) {
-                Log.w(TAG, "Cannot start native Lyrics sync: LyricsView is unavailable");
-                return;
-            }
-            releaseNativeLyricsSyncStartObserver(root);
-            NativeLyricsSyncStartObserver observer = new NativeLyricsSyncStartObserver(
-                fullPlayer, root, (View) nativeView
-            );
-            synchronized (NATIVE_LYRICS_SYNC_START_OBSERVERS) {
-                NATIVE_LYRICS_SYNC_START_OBSERVERS.put(root, observer);
-            }
-            observer.install();
-        } catch (Exception error) {
-            Log.e(TAG, "Could not prepare Samsung Lyrics V3 sync start", error);
-        }
-    }
-
     private InlineLyricsExtension() {
     }
 
@@ -483,15 +346,6 @@ public final class InlineLyricsExtension {
 
     private static void releaseCardPositionObserver(ViewGroup root) {
         CardPositionObserver observer = POSITION_OBSERVERS.remove(root);
-        if (observer != null) observer.release();
-    }
-
-    private static void releaseNativeLyricsCloseObserver(ViewGroup root) {
-        if (root == null) return;
-        NativeLyricsCloseObserver observer;
-        synchronized (NATIVE_LYRICS_CLOSE_OBSERVERS) {
-            observer = NATIVE_LYRICS_CLOSE_OBSERVERS.get(root);
-        }
         if (observer != null) observer.release();
     }
 
@@ -1046,15 +900,8 @@ public final class InlineLyricsExtension {
             return;
         }
 
-        // Restore native fullscreen state and clear a pending pre-open visibility snapshot.
-        restoreNativeLyricsPresentation(root);
-        synchronized (NATIVE_LYRICS_ORIGINAL_VISIBILITY) {
-            NATIVE_LYRICS_ORIGINAL_VISIBILITY.remove(root);
-        }
-
-        // Release all root-bound observers regardless of whether Android is currently
-        // inside its detach dispatch. Do not gate listener cleanup on isAttachedToWindow().
-        releaseNativeLyricsCloseObserver(root);
+        // The native Samsung LyricsView is never reparented or modified by this extension.
+        // Detach only the extension-owned card and its listeners.
         TextView oldText = activeRoot == root ? activeText : null;
         if (oldText != null) {
             hideText(oldText);
@@ -1251,264 +1098,12 @@ public final class InlineLyricsExtension {
         });
     }
 
-    private static final WeakHashMap<ViewGroup, NativeLyricsCloseObserver>
-        NATIVE_LYRICS_CLOSE_OBSERVERS = new WeakHashMap<>();
-    private static final WeakHashMap<ViewGroup, Integer>
-        NATIVE_LYRICS_ORIGINAL_VISIBILITY = new WeakHashMap<>();
-
-    private static final int NATIVE_LYRICS_HEADER_BACK_ID = 0x7f0b019c;
-    private static final int PLAYER_BACKGROUND_FRAME_ID = 0x7f0b00c7;
-    private static final int PLAYER_TRANSITION_VIEW_ID = 0x7f0b00c9;
-
-    private static final WeakHashMap<ViewGroup, NativeLyricsPresentationState>
-        NATIVE_LYRICS_PRESENTATIONS = new WeakHashMap<>();
-
-    private static final class ViewVisibilityState {
-        final View view;
-        final int visibility;
-
-        ViewVisibilityState(View view) {
-            this.view = view;
-            this.visibility = view.getVisibility();
-        }
-
-        void restore() {
-            view.setVisibility(visibility);
-        }
-    }
-
-    /**
-     * Temporarily hosts Samsung's actual LyricsView in our full-screen FrameLayout.
-     * The exact original ConstraintLayout LayoutParams object and child index are retained
-     * so restoration puts the same View back into the same parent with the correct subtype.
-     */
-    private static final class NativeLyricsPresentationState {
-        final ViewGroup root;
-        final ViewGroup originalParent;
-        final FrameLayout overlay;
-        final View lyricsView;
-        final ViewGroup.LayoutParams originalLayoutParams;
-        final int originalIndex;
-        final int originalVisibility;
-        final View nativeHeader;
-        final int originalHeaderVisibility;
-        final float originalHeaderTranslationY;
-        final float originalAlpha;
-        final float originalElevation;
-        final boolean overlayClickable;
-        final boolean overlayFocusable;
-        final int overlayImportantForAccessibility;
-        final Drawable overlayBackground;
-        final ArrayList<ViewVisibilityState> siblingVisibility = new ArrayList<>();
-        final WeakReference<Object> controllerRef;
-
-        NativeLyricsPresentationState(
-            ViewGroup root,
-            ViewGroup originalParent,
-            FrameLayout overlay,
-            View lyricsView,
-            ViewGroup.LayoutParams originalLayoutParams,
-            int originalIndex,
-            int originalVisibility,
-            View nativeHeader,
-            Object controller
-        ) {
-            this.root = root;
-            this.originalParent = originalParent;
-            this.overlay = overlay;
-            this.lyricsView = lyricsView;
-            this.originalLayoutParams = originalLayoutParams;
-            this.originalIndex = originalIndex;
-            this.originalVisibility = originalVisibility;
-            this.nativeHeader = nativeHeader;
-            this.originalHeaderVisibility = nativeHeader == null
-                ? View.GONE : nativeHeader.getVisibility();
-            this.originalHeaderTranslationY = nativeHeader == null
-                ? 0.0f : nativeHeader.getTranslationY();
-            this.originalAlpha = lyricsView.getAlpha();
-            this.originalElevation = lyricsView.getElevation();
-            this.overlayClickable = overlay.isClickable();
-            this.overlayFocusable = overlay.isFocusable();
-            this.overlayImportantForAccessibility =
-                overlay.getImportantForAccessibility();
-            this.overlayBackground = overlay.getBackground();
-            this.controllerRef = new WeakReference<>(controller);
-        }
-    }
-
-    private static final class NativeLyricsCloseObserver
-        implements ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener {
-        private final WeakReference<ViewGroup> rootRef;
-        private final WeakReference<Object> controllerRef;
-        private ViewTreeObserver observer;
-
-        NativeLyricsCloseObserver(Object controller, ViewGroup root) {
-            controllerRef = new WeakReference<>(controller);
-            rootRef = new WeakReference<>(root);
-            root.addOnAttachStateChangeListener(this);
-            observer = root.getViewTreeObserver();
-            if (observer.isAlive()) observer.addOnPreDrawListener(this);
-        }
-
-        @Override
-        public boolean onPreDraw() {
-            ViewGroup root = rootRef.get();
-            Object controller = controllerRef.get();
-            if (root == null || controller == null
-                || activeFullPlayerController.get() != controller) {
-                release();
-                return true;
-            }
-            if (!isNativeLyricsVisible()) {
-                release();
-                restoreInlineCardAfterNativeLyrics(controller, root);
-            }
-            return true;
-        }
-
-        @Override public void onViewAttachedToWindow(View view) {}
-
-        @Override
-        public void onViewDetachedFromWindow(View view) {
-            release();
-        }
-
-        void release() {
-            ViewGroup root = rootRef.get();
-            if (root != null) root.removeOnAttachStateChangeListener(this);
-            ViewTreeObserver current = observer;
-            if (current != null && current.isAlive()) {
-                current.removeOnPreDrawListener(this);
-            }
-            observer = null;
-            if (root != null) {
-                synchronized (NATIVE_LYRICS_CLOSE_OBSERVERS) {
-                    if (NATIVE_LYRICS_CLOSE_OBSERVERS.get(root) == this) {
-                        NATIVE_LYRICS_CLOSE_OBSERVERS.remove(root);
-                    }
-                }
-            }
-            rootRef.clear();
-            controllerRef.clear();
-        }
-    }
-
-    private static final class NativeLyricsBackCallbackState {
-        final Object dispatcher;
-        final Object callback;
-        final Method unregisterMethod;
-
-        NativeLyricsBackCallbackState(Object dispatcher, Object callback, Method unregisterMethod) {
-            this.dispatcher = dispatcher;
-            this.callback = callback;
-            this.unregisterMethod = unregisterMethod;
-        }
-
-        void release() {
-            try {
-                unregisterMethod.invoke(dispatcher, callback);
-            } catch (Exception error) {
-                Log.w(TAG, "Could not unregister native Lyrics system Back callback", error);
-            }
-        }
-    }
-
-    /**
-     * Consumes Android's system Back gesture while the native LyricsView is fullscreen.
-     * Without this callback the Activity can navigate away while our full-size, clickable
-     * overlay remains attached above the library screen and blocks all touch input.
-     */
-    private static void installNativeLyricsBackCallback(Object controller, ViewGroup root) {
-        if (Build.VERSION.SDK_INT < 33 || controller == null || root == null) return;
-
-        synchronized (NATIVE_LYRICS_BACK_CALLBACKS) {
-            if (NATIVE_LYRICS_BACK_CALLBACKS.containsKey(root)) return;
-        }
-
-        try {
-            Activity activity = findActivity(root.getContext());
-            if (activity == null) {
-                Log.w(TAG, "Cannot register Lyrics Back callback: Activity unavailable");
-                return;
-            }
-
-            Class<?> callbackClass = Class.forName("android.window.OnBackInvokedCallback");
-            Class<?> dispatcherClass = Class.forName("android.window.OnBackInvokedDispatcher");
-            Object dispatcher = activity.getClass()
-                .getMethod("getOnBackInvokedDispatcher")
-                .invoke(activity);
-            if (dispatcher == null) {
-                Log.w(TAG, "Cannot register Lyrics Back callback: dispatcher unavailable");
-                return;
-            }
-
-            Method register = dispatcherClass.getMethod(
-                "registerOnBackInvokedCallback", int.class, callbackClass
-            );
-            Method unregister = dispatcherClass.getMethod(
-                "unregisterOnBackInvokedCallback", callbackClass
-            );
-
-            Object callback = Proxy.newProxyInstance(
-                callbackClass.getClassLoader(),
-                new Class<?>[] { callbackClass },
-                (proxy, method, args) -> {
-                    String name = method.getName();
-                    if ("onBackInvoked".equals(name)) {
-                        closeNativeLyrics(controller);
-                        return null;
-                    }
-                    if ("hashCode".equals(name)) return System.identityHashCode(proxy);
-                    if ("equals".equals(name)) {
-                        return args != null && args.length == 1 && proxy == args[0];
-                    }
-                    if ("toString".equals(name)) return "HappyManNativeLyricsBackCallback";
-                    return null;
-                }
-            );
-
-            // PRIORITY_OVERLAY = 1_000_000. The fullscreen Lyrics overlay must consume
-            // Back before the Activity or the underlying player/library scene.
-            register.invoke(dispatcher, 1_000_000, callback);
-            synchronized (NATIVE_LYRICS_BACK_CALLBACKS) {
-                NATIVE_LYRICS_BACK_CALLBACKS.put(
-                    root, new NativeLyricsBackCallbackState(dispatcher, callback, unregister)
-                );
-            }
-            Log.i(TAG, "Registered Android system Back callback for fullscreen Lyrics");
-        } catch (Exception error) {
-            Log.e(TAG, "Could not register Android system Back callback", error);
-        }
-    }
-
-    private static void releaseNativeLyricsBackCallback(ViewGroup root) {
-        if (root == null) return;
-        NativeLyricsBackCallbackState state;
-        synchronized (NATIVE_LYRICS_BACK_CALLBACKS) {
-            state = NATIVE_LYRICS_BACK_CALLBACKS.remove(root);
-        }
-        if (state != null) state.release();
-    }
-
-    private static void installNativeLyricsCloseObserver(Object controller, ViewGroup root) {
-        synchronized (NATIVE_LYRICS_CLOSE_OBSERVERS) {
-            NativeLyricsCloseObserver existing = NATIVE_LYRICS_CLOSE_OBSERVERS.get(root);
-            if (existing != null) return;
-            NativeLyricsCloseObserver observer = new NativeLyricsCloseObserver(controller, root);
-            NATIVE_LYRICS_CLOSE_OBSERVERS.put(root, observer);
-        }
-    }
-
     private static void restoreInlineCardAfterNativeLyrics(Object controller, ViewGroup root) {
         if (activeFullPlayerController.get() != controller
             || fullPlayerRootRef.get() != root) return;
 
-        releaseNativeLyricsCloseObserver(root);
-        releaseNativeLyricsSyncStartObserver(root);
-        releaseNativeLyricsBackCallback(root);
-
-        // Only our inline-card state is restored. Samsung has kept its own LyricsView,
-        // parent, LayoutParams, header, RecyclerView and close/back handling untouched.
+        // Samsung has already restored its native Lyrics visibility and scene state.
+        // We only resume the extension's inline card; no native View hierarchy rollback exists.
         lyricsOpenedFromCard = false;
         nativeLyricsWasVisible = false;
         MAIN.removeCallbacks(TICKER);
@@ -1516,282 +1111,6 @@ public final class InlineLyricsExtension {
 
         if (fullPlayerSceneActive && root.isAttachedToWindow()) {
             attach(root);
-        }
-    }
-
-    /**
-     * Presents Samsung's actual LyricsView as a full-screen panel.
-     *
-     * The original LyricsView, controller, adapter, focus/highlight controllers and timing
-     * model remain the same objects. Only the View is temporarily moved from its embedded
-     * ConstraintLayout slot into the extension-owned full-screen FrameLayout. Its exact
-     * ConstraintLayout.LayoutParams instance and original child index are saved and restored.
-     *
-     * No FrameLayout.LayoutParams is ever passed to the ConstraintLayout and no ConstraintSet
-     * or guessed dimension is involved.
-     */
-    private static void presentNativeLyricsFullscreen(Object controller, ViewGroup root) {
-        if (controller == null || root == null
-            || activeFullPlayerController.get() != controller
-            || fullPlayerRootRef.get() != root) {
-            return;
-        }
-
-        synchronized (NATIVE_LYRICS_PRESENTATIONS) {
-            if (NATIVE_LYRICS_PRESENTATIONS.containsKey(root)) return;
-        }
-
-        FrameLayout overlay = OVERLAYS.get(root);
-        if (overlay == null || overlay.getParent() != root) {
-            Log.w(TAG, "Native fullscreen Lyrics: extension overlay is unavailable");
-            return;
-        }
-
-        View nativeLyricsView;
-        try {
-            Object lyricsController = readField(controller, "s");
-            nativeLyricsView = (View) readField(lyricsController, "g");
-        } catch (Exception error) {
-            Log.e(TAG, "Native fullscreen Lyrics: could not resolve Samsung LyricsView", error);
-            return;
-        }
-
-        if (nativeLyricsView == null || !(nativeLyricsView.getParent() instanceof ViewGroup)) {
-            Log.w(TAG, "Native fullscreen Lyrics: original LyricsView is not attached");
-            return;
-        }
-
-        ViewGroup originalParent = (ViewGroup) nativeLyricsView.getParent();
-        ViewGroup.LayoutParams originalParams = nativeLyricsView.getLayoutParams();
-        if (originalParams == null) {
-            Log.w(TAG, "Native fullscreen Lyrics: original LayoutParams are null");
-            return;
-        }
-
-        // Samsung uses its ConstraintLayout-specific LayoutParams in this position.
-        String parentName = originalParent.getClass().getName();
-        if (!parentName.contains("ConstraintLayout")) {
-            Log.w(TAG, "Native fullscreen Lyrics: unexpected original parent " + parentName);
-            return;
-        }
-
-        int originalIndex = originalParent.indexOfChild(nativeLyricsView);
-        if (originalIndex < 0) {
-            Log.w(TAG, "Native fullscreen Lyrics: original child index is invalid");
-            return;
-        }
-
-        int preOpenVisibility = View.GONE;
-        synchronized (NATIVE_LYRICS_ORIGINAL_VISIBILITY) {
-            Integer savedVisibility = NATIVE_LYRICS_ORIGINAL_VISIBILITY.remove(root);
-            if (savedVisibility != null) preOpenVisibility = savedVisibility;
-        }
-        View nativeHeader = nativeLyricsView.findViewById(0x7f0b0346);
-
-        NativeLyricsPresentationState state = new NativeLyricsPresentationState(
-            root,
-            originalParent,
-            overlay,
-            nativeLyricsView,
-            originalParams,
-            originalIndex,
-            preOpenVisibility,
-            nativeHeader,
-            controller
-        );
-
-        // Publish rollback state before the first hierarchy/visibility mutation.
-        synchronized (NATIVE_LYRICS_PRESENTATIONS) {
-            NATIVE_LYRICS_PRESENTATIONS.put(root, state);
-        }
-
-        try {
-            // Keep Samsung's dynamic artwork/background layers; hide album, metadata,
-            // seek bar, title bar and playback controls behind the native panel.
-            for (int i = 0; i < originalParent.getChildCount(); i++) {
-                View child = originalParent.getChildAt(i);
-                if (child == nativeLyricsView
-                    || child == overlay
-                    || child.getId() == PLAYER_BACKGROUND_FRAME_ID
-                    || child.getId() == PLAYER_TRANSITION_VIEW_ID
-                    || isConstraintHelper(child)) {
-                    continue;
-                }
-                state.siblingVisibility.add(new ViewVisibilityState(child));
-                child.setVisibility(View.GONE);
-            }
-
-            // Remove from ConstraintLayout first, then attach to our FrameLayout with its
-            // own LayoutParams subtype. The original params object remains saved in state.
-            originalParent.removeView(nativeLyricsView);
-            overlay.addView(nativeLyricsView, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                Gravity.FILL
-            ));
-
-            overlay.setClickable(true);
-            overlay.setFocusable(true);
-            overlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
-            overlay.setBackgroundColor(Color.TRANSPARENT);
-
-            nativeLyricsView.setAlpha(1.0f);
-            nativeLyricsView.setElevation(dp(root.getContext(), 24));
-            nativeLyricsView.setVisibility(View.VISIBLE);
-            nativeLyricsView.bringToFront();
-            enableNativeSyncedLyrics(nativeLyricsView);
-
-            // The common Lyrics layout keeps this header GONE in the compact Now Playing
-            // slot. Show the real Samsung header in fullscreen; its title/artist are populated
-            // by the original LyricsController metadata callback.
-            if (nativeHeader != null) nativeHeader.setVisibility(View.VISIBLE);
-
-            // Route the native panel's close button through Samsung's LyricsController.
-            View close = nativeLyricsView.findViewById(NATIVE_LYRICS_HEADER_BACK_ID);
-            if (close != null) {
-                close.setOnClickListener(v -> closeNativeLyrics(controller));
-                close.setClickable(true);
-            }
-
-            // Shift Samsung's real header below the edge-to-edge status bar.
-            if (nativeHeader != null) {
-                nativeHeader.setTranslationY(
-                    state.originalHeaderTranslationY + statusBarInsetTop(root)
-                        + dp(root.getContext(), 8)
-                );
-            }
-
-            overlay.requestLayout();
-            root.requestLayout();
-
-            installNativeLyricsBackCallback(controller, root);
-            restartNativeLyricsPositionLoop(controller, root);
-
-            Log.i(TAG, "Native Lyrics hosted fullscreen; originalParent="
-                + originalParent.getClass().getName()
-                + ", originalIndex=" + originalIndex
-                + ", nativeView=" + nativeLyricsView.getClass().getName()
-                + ", overlay=" + overlay.getWidth() + "x" + overlay.getHeight());
-        } catch (Throwable error) {
-            Log.e(TAG, "Could not host Samsung LyricsView fullscreen; rolling back", error);
-            restoreNativeLyricsPresentation(root);
-        }
-    }
-
-    private static boolean isConstraintHelper(View view) {
-        String name = view.getClass().getName();
-        return name.contains("Guideline") || name.contains("Barrier");
-    }
-
-    private static void restoreNativeLyricsPresentation(ViewGroup root) {
-        if (root == null) return;
-
-        releaseNativeLyricsBackCallback(root);
-        releaseNativeLyricsSyncStartObserver(root);
-
-        NativeLyricsPresentationState state;
-        synchronized (NATIVE_LYRICS_PRESENTATIONS) {
-            // Keep the rollback snapshot until reparenting has actually succeeded.
-            state = NATIVE_LYRICS_PRESENTATIONS.get(root);
-        }
-        if (state == null) return;
-
-        try {
-            View nativeView = state.lyricsView;
-            if (nativeView.getParent() instanceof ViewGroup currentParent) {
-                currentParent.removeView(nativeView);
-            }
-
-            // Restore the exact LayoutParams instance Samsung originally assigned.
-            ViewGroup.LayoutParams originalParams = state.originalLayoutParams;
-            nativeView.setLayoutParams(originalParams);
-            int index = Math.max(0, Math.min(
-                state.originalIndex,
-                state.originalParent.getChildCount()
-            ));
-            state.originalParent.addView(nativeView, index, originalParams);
-
-            nativeView.setVisibility(state.originalVisibility);
-            if (state.nativeHeader != null) {
-                state.nativeHeader.setVisibility(state.originalHeaderVisibility);
-                state.nativeHeader.setTranslationY(state.originalHeaderTranslationY);
-            }
-            nativeView.setAlpha(state.originalAlpha);
-            nativeView.setElevation(state.originalElevation);
-        } catch (Throwable error) {
-            Log.e(TAG, "Could not restore native LyricsView to Samsung's original parent", error);
-            // Fail open: never leave a visible, full-screen child consuming the player's
-            // touches if Samsung rejects a reparent operation. Keep the saved state so a
-            // later scene teardown can retry the exact restoration.
-            try {
-                state.lyricsView.setVisibility(View.GONE);
-            } catch (RuntimeException ignored) {
-            }
-            for (ViewVisibilityState childState : state.siblingVisibility) {
-                try {
-                    childState.restore();
-                } catch (RuntimeException ignored) {
-                }
-            }
-            state.overlay.setClickable(state.overlayClickable);
-            state.overlay.setFocusable(state.overlayFocusable);
-            state.overlay.setImportantForAccessibility(state.overlayImportantForAccessibility);
-            state.overlay.setBackground(state.overlayBackground);
-            state.overlay.requestLayout();
-            state.originalParent.requestLayout();
-            return;
-        }
-
-        for (ViewVisibilityState childState : state.siblingVisibility) {
-            try {
-                childState.restore();
-            } catch (RuntimeException error) {
-                Log.w(TAG, "Could not restore a Full Player child visibility", error);
-            }
-        }
-
-        state.overlay.setClickable(state.overlayClickable);
-        state.overlay.setFocusable(state.overlayFocusable);
-        state.overlay.setImportantForAccessibility(state.overlayImportantForAccessibility);
-        state.overlay.setBackground(state.overlayBackground);
-        state.overlay.requestLayout();
-        state.originalParent.requestLayout();
-
-        synchronized (NATIVE_LYRICS_PRESENTATIONS) {
-            if (NATIVE_LYRICS_PRESENTATIONS.get(root) == state) {
-                NATIVE_LYRICS_PRESENTATIONS.remove(root);
-            }
-        }
-        Log.i(TAG, "Restored Samsung LyricsView using its original LayoutParams subtype");
-    }
-
-    private static void closeNativeLyrics(Object fullPlayer) {
-        if (fullPlayer == null || activeFullPlayerController.get() != fullPlayer) return;
-        try {
-            Object lyricsController = readField(fullPlayer, "s");
-            Method visibilityMethod = lyricsController.getClass().getDeclaredMethod(
-                "e", lyricsController.getClass(), boolean.class
-            );
-            visibilityMethod.setAccessible(true);
-            visibilityMethod.invoke(null, lyricsController, false);
-        } catch (Exception error) {
-            Log.e(TAG, "Could not close Samsung native Lyrics", error);
-        }
-
-        // Do not rely solely on Samsung's visibility callback. Some exit routes bypass
-        // the custom header click listener and invoke Android's system Back gesture.
-        ViewGroup root = fullPlayerRootRef.get();
-        if (root != null) {
-            // The visibility observer normally schedules this restoration. Keep a second,
-            // idempotent close path here for devices/routes that bypass that callback.
-            MAIN.post(() -> {
-                if (activeFullPlayerController.get() != fullPlayer
-                    || fullPlayerRootRef.get() != root
-                    || !lyricsOpenedFromCard
-                    || !nativeLyricsWasVisible) return;
-                Log.i(TAG, "Close fallback: restoring native Lyrics after Samsung close request");
-                restoreInlineCardAfterNativeLyrics(fullPlayer, root);
-            });
         }
     }
 
@@ -2151,28 +1470,6 @@ public final class InlineLyricsExtension {
         return current instanceof Activity ? (Activity) current : null;
     }
 
-    private static int statusBarInsetTop(View view) {
-        if (view == null) return 0;
-        if (Build.VERSION.SDK_INT >= 30) {
-            try {
-                WindowInsets insets = view.getRootWindowInsets();
-                if (insets != null) {
-                    return insets.getInsets(WindowInsets.Type.statusBars()).top;
-                }
-            } catch (Exception ignored) {
-                // Fall through to the platform dimension.
-            }
-        }
-
-        try {
-            int id = view.getResources().getIdentifier(
-                "status_bar_height", "dimen", "android"
-            );
-            return id == 0 ? 0 : view.getResources().getDimensionPixelSize(id);
-        } catch (Exception ignored) {
-            return 0;
-        }
-    }
 
     private static int dp(Context context, int value) {
         return Math.round(value * context.getResources().getDisplayMetrics().density);
