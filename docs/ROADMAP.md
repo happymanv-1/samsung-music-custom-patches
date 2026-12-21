@@ -69,7 +69,9 @@ Device acceptance must confirm the complete action row remains visible and tappa
 - Restore the exact original background, outline provider, clipping flag, and elevation when Samsung detaches the Mini Player scene.
 - Invalidate delayed artwork callbacks on detach so they cannot restyle a view after it has left the scene.
 - Preserve Samsung's native child views, button backgrounds / foreground feedback, touch targets, click listeners, layout parameters, playback behaviour, and accessibility.
+- Add a persisted Corner radius control (0–28dp) to Appearance; 0dp produces square corners and the settings preview reflects the selected value.
 - Keep the existing Appearance settings and opt-in behaviour. Add no extra animation.
+- After this radius control, freeze Mini Player scope and move to Dev30 — Library; do not schedule further Mini Player redesign passes.
 
 Device acceptance must cover artwork changes, rapid track skipping, dark / bright covers, Mini Player collapse / reopen, navigation between library tabs, button taps, and lifecycle restoration. Confirm no change to the original button touch areas and that the native surface is restored after leaving the Mini Player scene.
 
