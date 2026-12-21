@@ -7,7 +7,7 @@ An independent [Morphe Patches](https://github.com/MorpheApp) project for Samsun
 **Verified baseline:** `16.2.46.0` (`1624600200`)  
 **Minimum SDK:** 28  
 **Target SDK:** 36  
-**Current development line:** `dev` — Dev26
+**Current development line:** `dev` — Dev27
 
 ## Project direction
 
@@ -21,7 +21,7 @@ The goal is a clean, modern Samsung Music experience: dark, calm, readable, and 
 
 See [DESIGN_DIRECTION.md](docs/DESIGN_DIRECTION.md) and [ROADMAP.md](docs/ROADMAP.md).
 
-## Current implementation — Dev26
+## Current implementation — Dev27
 
 ### Synchronized lyrics
 
@@ -42,7 +42,7 @@ See [DESIGN_DIRECTION.md](docs/DESIGN_DIRECTION.md) and [ROADMAP.md](docs/ROADMA
 
 ### Happy Man settings
 
-The existing Settings entry currently exposes a live preview and two appearance controls: backdrop blur and tint opacity. It is intentionally kept small; a cleaner central settings surface is planned without adding a maze of menus or switches that do not map to installed patches.
+The Happy Man Settings entry now provides one compact glass-appearance panel: a restrained Mini Player preview, backdrop blur, tint opacity, and Save / Cancel / Reset. No playback, lyrics, or Samsung navigation code is changed by this settings refinement.
 
 ## Compatibility and validation
 

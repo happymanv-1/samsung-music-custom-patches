@@ -1604,8 +1604,8 @@ public final class InlineLyricsExtension {
             if (entry == null) {
                 entry = preferenceClass.getConstructor(Context.class).newInstance(context);
                 setField(entry, "l", SETTINGS_ENTRY_KEY);
-                setField(entry, "h", "Happy Man Patches");
-                setField(entry, "i", "Liquid Glass, blur and transparency controls");
+                setField(entry, "h", "Appearance");
+                setField(entry, "i", "Adjust the glass preview, blur and tint.");
                 setField(entry, "g", Integer.MAX_VALUE - 99);
                 invoke(category, "G", new Class<?>[]{preferenceClass}, entry);
             }
@@ -1652,40 +1652,72 @@ public final class InlineLyricsExtension {
 
         LinearLayout content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(context, 20);
-        content.setPadding(pad, dp(context, 12), pad, dp(context, 8));
+        int horizontalPadding = dp(context, 22);
+        content.setPadding(horizontalPadding, dp(context, 14), horizontalPadding, dp(context, 8));
+
+        TextView heading = new TextView(context);
+        heading.setText("Glass appearance");
+        heading.setTextSize(19);
+        heading.setTypeface(heading.getTypeface(), Typeface.BOLD);
+        content.addView(heading, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
+        TextView subtitle = new TextView(context);
+        subtitle.setText("A subtle finish for the Mini Player and lyrics card.");
+        subtitle.setTextSize(12);
+        subtitle.setAlpha(0.72f);
+        LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        subtitleParams.topMargin = dp(context, 3);
+        content.addView(subtitle, subtitleParams);
 
         GlassPreviewView preview = new GlassPreviewView(context);
+        preview.setContentDescription("Live Mini Player appearance preview");
         preview.setSettings(savedBlur, savedOpacity);
         LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 150)
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(context, 138)
         );
-        previewParams.bottomMargin = dp(context, 16);
+        previewParams.topMargin = dp(context, 16);
+        previewParams.bottomMargin = dp(context, 18);
         content.addView(preview, previewParams);
 
         TextView blurLabel = new TextView(context);
-        blurLabel.setText("Backdrop blur: " + savedBlur + " dp");
-        content.addView(blurLabel);
+        blurLabel.setText("Backdrop blur  •  " + savedBlur + " dp");
+        blurLabel.setTextSize(13);
+        content.addView(blurLabel, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
         SeekBar blur = new SeekBar(context);
         blur.setMax(40);
         blur.setProgress(savedBlur);
+        blur.setContentDescription("Backdrop blur");
         content.addView(blur, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ));
 
         TextView opacityLabel = new TextView(context);
-        opacityLabel.setText("Glass tint: " + savedOpacity + "%");
-        content.addView(opacityLabel);
+        opacityLabel.setText("Glass tint  •  " + savedOpacity + "%");
+        opacityLabel.setTextSize(13);
+        LinearLayout.LayoutParams opacityLabelParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        opacityLabelParams.topMargin = dp(context, 8);
+        content.addView(opacityLabel, opacityLabelParams);
+
         SeekBar opacity = new SeekBar(context);
         opacity.setMax(90);
         opacity.setProgress(savedOpacity);
+        opacity.setContentDescription("Glass tint opacity");
         content.addView(opacity, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ));
 
         Runnable refreshPreview = () -> {
-            blurLabel.setText("Backdrop blur: " + blur.getProgress() + " dp");
-            opacityLabel.setText("Glass tint: " + opacity.getProgress() + "%");
+            blurLabel.setText("Backdrop blur  •  " + blur.getProgress() + " dp");
+            opacityLabel.setText("Glass tint  •  " + opacity.getProgress() + "%");
             preview.setSettings(blur.getProgress(), opacity.getProgress());
         };
         SeekBar.OnSeekBarChangeListener sliderListener = new SeekBar.OnSeekBarChangeListener() {
@@ -1700,7 +1732,6 @@ public final class InlineLyricsExtension {
         refreshPreview.run();
 
         AlertDialog dialog = new AlertDialog.Builder(context)
-            .setTitle("Happy Man Patches")
             .setView(content)
             .setNegativeButton("Cancel", (d, which) -> updateGlassSettings(savedBlur, savedOpacity))
             .setNeutralButton("Reset", null)
