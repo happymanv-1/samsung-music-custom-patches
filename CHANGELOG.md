@@ -1,3 +1,9 @@
+## [1.0.0-dev.33](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.32...v1.0.0-dev.33) (2026-12-21)
+
+### ✨ New Features
+
+* **library:** refine native My Music lists and artwork ([#18](https://github.com/happymanv-1/samsung-music-custom-patches/issues/18)) ([b8bf439](https://github.com/happymanv-1/samsung-music-custom-patches/commit/b8bf439f6770ff182c69610bfab6dc0a89003c19))
+
 ## [1.0.0-dev.32](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.31...v1.0.0-dev.32) (2026-12-21)
 
 ### ✨ New Features
