@@ -86,6 +86,14 @@ object MiniPlayerCreateUiFingerprint : Fingerprint(
     )
 )
 
+/** Mini Player scene teardown. Exact j(ViewGroup) boundary for this target APK. */
+object MiniPlayerDetachFingerprint : Fingerprint(
+    definingClass = "Lcom/samsung/android/app/music/player/miniplayer/e;",
+    name = "j",
+    returnType = "V",
+    parameters = listOf("Landroid/view/ViewGroup;")
+)
+
 /** Receives Samsung Music's loaded lyric data and configures its synced-lyrics view. */
 object SyncedLyricsLoadedFingerprint : Fingerprint(
     definingClass = "Lcom/samsung/android/app/music/lyrics/v3/e;",
