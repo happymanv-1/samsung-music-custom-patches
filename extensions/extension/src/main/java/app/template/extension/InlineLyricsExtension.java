@@ -13,7 +13,6 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.SystemClock;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
@@ -391,8 +390,6 @@ private static long fullPlayerAttachGeneration;
 
         fullPlayerAttachGeneration++;
         fullPlayerSceneActive = false;
-        lyricsOpenedFromCard = false;
-        nativeLyricsWasVisible = false;
         activeRoot = null;
         activeText = null;
         fullPlayerRootRef.clear();
@@ -890,8 +887,8 @@ private static long fullPlayerAttachGeneration;
     }
 
     /**
-     * Removes only our overlay when the Full Player root is actually detached or released.
-     * The native Lyrics transition must not call this: it keeps Samsung's own scene tree intact.
+     * Removes only our extension-owned overlay when the Full Player scene exits.
+     * Native Lyrics transitions are handled separately and preserve Samsung's view tree.
      */
     public static void detach(ViewGroup root) {
         if (root == null) return;
@@ -1043,7 +1040,7 @@ private static long fullPlayerAttachGeneration;
             View view = (View) nativeView;
             // The compact ConstraintLayout slot can still be 1x1 (or not yet measured)
             // when Samsung announces visibility. Do not use width/height as a visibility gate;
-            // the fullscreen host supplies MATCH_PARENT dimensions after reparenting.
+            // Samsung's native scene controls the view size and parent.
             return view.getVisibility() == View.VISIBLE
                 && view.isShown()
                 && view.getAlpha() > 0.02f;
