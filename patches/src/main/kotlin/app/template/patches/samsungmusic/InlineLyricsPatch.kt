@@ -102,7 +102,7 @@ val inlineSyncedLyricsPatch = patch(
 @Suppress("unused")
 val miniPlayerGlassPatch = patch(
     name = "Mini Player Liquid Glass",
-    description = "Applies a translucent, track-tinted glass surface to the Mini Player.",
+    description = "Applies a restrained artwork-tinted glass surface to the native Mini Player and restores its original appearance when the scene closes.",
     default = false
 ) {
     compatibleWith(SAMSUNG_MUSIC)
@@ -118,6 +118,12 @@ val miniPlayerGlassPatch = patch(
         MiniPlayerAlbumUpdatedFingerprint.method.addInstructions(
             0,
             "invoke-static { p0 }, $EXTENSION_CLASS->onMiniPlayerAlbumUpdated(Ljava/lang/Object;)V"
+        )
+
+        // Restore Samsung's original Mini Player background and clipping before scene teardown.
+        MiniPlayerDetachFingerprint.method.addInstructions(
+            0,
+            "invoke-static { p0, p1 }, $EXTENSION_CLASS->onMiniPlayerSceneDetaching(Ljava/lang/Object;Landroid/view/ViewGroup;)V"
         )
     }
 }
