@@ -17,13 +17,18 @@ The roadmap is deliberately incremental. Each runtime feature should be develope
 
 The settings UI should stay compact: one preview, blur, tint opacity, and Save / Cancel / Reset. A future option is added only when its runtime behaviour and rollback path are implemented.
 
-## Next — Now Playing refinement
+## Dev28 — Now Playing refinement
 
-- Refine spacing, hierarchy, and artwork presentation.
-- Add small floating controls only where they improve reachability or clarity.
-- Improve the seek bar and playback-control grouping.
-- Use subtle artwork-aware surfaces without covering the content.
-- Preserve Samsung's existing player controls and interactions.
+**Implementation added; device acceptance is pending.** The first pass is intentionally limited to styling verified native views rather than restructuring Samsung's player hierarchy.
+
+- Round the existing album ViewPager's clipping outline without moving or wrapping its children.
+- Derive a muted accent from the current album artwork and use it for the native seek-bar progress / thumb.
+- Add subtle foreground-only press ripples to the existing previous, play/pause, and next controls.
+- Slightly soften the artist label while retaining Samsung's native title typography.
+- Restore original outlines, tint lists, foregrounds, and alpha when the Full Player scene exits.
+- Keep the patch opt-in and separate from all lyrics hooks and playback / seek logic.
+
+Device acceptance must cover bright and dark artwork, repeated track changes, seek-bar dragging, all playback controls, inline lyrics visible / hidden, and Full Player teardown / re-entry. No view is reparented and no native click listener is replaced.
 
 ## Dev29 — Mini Player refinement
 
