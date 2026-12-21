@@ -255,7 +255,7 @@ public final class FullPlayerLayoutRefinementExtension {
         }
 
         if (parent != null) {
-            int[] widthsDp = new int[] {44, 48, 56, 48, 44};
+            int[] widthsDp = new int[] {48, 52, 56, 52, 48};
             int totalDp = 0;
             for (int width : widthsDp) totalDp += width;
             totalDp += 30; // 3dp on both sides of each of the five touch targets.
