@@ -602,7 +602,7 @@ public final class InlineLyricsExtension {
                 if (root != null) {
                     scheduleGlassTintUpdate(root, 350L);
                 }
-                scheduleMiniPlayerTintUpdate(350L);
+                scheduleMiniPlayerTintUpdate(350L, miniPlayerAttachGeneration);
             }
         } catch (Exception ignored) {
             // Metadata inspection is best-effort; do not affect playback.
