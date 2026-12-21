@@ -498,6 +498,9 @@ private static long fullPlayerAttachGeneration;
         if (root != null) {
             scheduleGlassTintUpdate(root, 120L);
         }
+        MAIN.post(() -> {
+            if (lyricsPanelOpen) rebuildLyricsPanelRows();
+        });
     }
 
     /** Clears the active model when a new track starts. */
@@ -512,6 +515,9 @@ private static long fullPlayerAttachGeneration;
                 }
             });
         }
+        MAIN.post(() -> {
+            if (lyricsPanelOpen) rebuildLyricsPanelRows();
+        });
     }
 
     private static TextView findOrCreateTextView(ViewGroup root) {
@@ -1049,115 +1055,465 @@ private static long fullPlayerAttachGeneration;
         }
     }
 
-    /**
-     * Non-blocking observer injected at the beginning of Samsung's visibility method.
-     * It never changes the method's return flow; all Samsung callbacks keep executing.
-     */
-    public static void onNativeLyricsVisibilityChanging(
-        Object lyricsController, boolean visible
-    ) {
-        Object fullPlayer = activeFullPlayerController.get();
-        if (fullPlayer == null) return;
-        try {
-            if (readField(fullPlayer, "s") != lyricsController) return;
-        } catch (Exception error) {
-            Log.w(TAG, "Could not verify native Lyrics controller identity", error);
-            return;
-        }
-
-        if (visible) {
-            if (!lyricsPanelOpen) return;
-            hideText(activeText);
-            MAIN.removeCallbacks(TICKER);
-            tickerScheduled = false;
-
-            // Do not move, wrap, resize, or replace Samsung's LyricsView. Its RecyclerView,
-            // adapter, seek listeners, timing model and Choreographer loop must remain in the
-            // original Samsung scene so line highlighting and auto-scroll keep working.
-            try {
-                View nativeView = (View) readField(lyricsController, "g");
-                enableNativeSyncedLyrics(nativeView);
-            } catch (Exception error) {
-                Log.e(TAG, "Could not enable native Samsung lyric synchronization", error);
-            }
-            Log.i(TAG, "Native Lyrics opened; preserving Samsung's original view hierarchy");
-            return;
-        }
-
-        if (!lyricsPanelOpen) return;
-        MAIN.post(() -> {
-            ViewGroup root = fullPlayerRootRef.get();
-            if (activeFullPlayerController.get() != fullPlayer || root == null
-                || !lyricsPanelOpen) return;
-            Log.i(TAG, "Samsung reported native Lyrics closed; restoring inline card only");
-            restoreInlineCardAfterNativeLyrics(fullPlayer, root);
-        });
-    }
-
-    private static void restoreInlineCardAfterNativeLyrics(Object controller, ViewGroup root) {
-        if (activeFullPlayerController.get() != controller
-            || fullPlayerRootRef.get() != root) return;
-
-        // Samsung has already restored its native Lyrics visibility and scene state.
-        // We only resume the extension's inline card; no native View hierarchy rollback exists.
-        lyricsPanelOpen = false;
-        MAIN.removeCallbacks(TICKER);
-        tickerScheduled = false;
-
-        if (fullPlayerSceneActive && root.isAttachedToWindow()) {
-            attach(root);
-        }
-    }
-
-    /** Opens the original Samsung Lyrics V3 scene using the app's own transition callback. */
+    /** Opens the independent lyrics screen; Samsung's original LyricsView is never reparented. */
     private static void openNativeLyrics() {
+        Dialog existing = lyricsDialog;
+        if (existing != null && existing.isShowing()) return;
+
         Object fullPlayer = activeFullPlayerController.get();
-        if (fullPlayer == null) {
-            Log.w(TAG, "Cannot open native Lyrics: Full Player controller unavailable");
+        ViewGroup root = fullPlayerRootRef.get();
+        if (fullPlayer == null || root == null) {
+            Log.w(TAG, "Cannot open lyrics panel: Full Player controller/root unavailable");
+            return;
+        }
+
+        Activity activity = findActivity(root.getContext());
+        if (activity == null || activity.isFinishing()) {
+            Log.w(TAG, "Cannot open lyrics panel: Activity unavailable or finishing");
             return;
         }
 
         try {
             Object lyricsController = readField(fullPlayer, "s");
-            View nativeLyricsView = (View) readField(lyricsController, "g");
-            if (nativeLyricsView == null) {
-                Log.w(TAG, "Cannot open native Lyrics: LyricsView is null");
+            Object candidate = readField(lyricsController, "g");
+            if (candidate instanceof View) {
+                lyricsPanelNativeView = (View) candidate;
+                lyricsPanelNativeOriginalVisibility = lyricsPanelNativeView.getVisibility();
+                // Keep the Samsung RecyclerView attached for its original row-click fallback.
+                // No parent, LayoutParams, header, or click listener is modified.
+                lyricsPanelNativeView.setVisibility(View.VISIBLE);
+                enableNativeSyncedLyrics(lyricsPanelNativeView);
+                try {
+                    invoke(lyricsController, "f", new Class<?>[] { long.class }, 0L);
+                } catch (Exception syncError) {
+                    Log.w(TAG, "Samsung internal lyrics ticker could not be restarted; independent ticker remains active",
+                        syncError);
+                }
+            }
+        } catch (Exception error) {
+            Log.e(TAG, "Could not prepare Samsung native LyricsView for seek fallback", error);
+        }
+
+        lyricsPanelOpen = true;
+        hideText(activeText);
+        MAIN.removeCallbacks(TICKER);
+        tickerScheduled = false;
+
+        LinearLayout panel = new LinearLayout(activity);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setGravity(Gravity.CENTER_HORIZONTAL);
+        panel.setBackgroundColor(Color.rgb(10, 10, 13));
+        panel.setPadding(dp(activity, 16), dp(activity, 6), dp(activity, 16), dp(activity, 10));
+
+        LinearLayout header = new LinearLayout(activity);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView back = new TextView(activity);
+        back.setText("‹");
+        back.setTextSize(34);
+        back.setTextColor(Color.WHITE);
+        back.setGravity(Gravity.CENTER);
+        back.setMinWidth(dp(activity, 48));
+        back.setOnClickListener(v -> dismissLyricsPanel());
+
+        TextView heading = new TextView(activity);
+        heading.setText("Lyrics");
+        heading.setTextSize(19);
+        heading.setTextColor(Color.WHITE);
+        heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+
+        header.addView(back, new LinearLayout.LayoutParams(dp(activity, 52), dp(activity, 54)));
+        header.addView(heading, new LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.MATCH_PARENT, 1f
+        ));
+
+        ScrollView scroll = new ScrollView(activity);
+        scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
+        scroll.setVerticalScrollBarEnabled(false);
+        LinearLayout rows = new LinearLayout(activity);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        rows.setGravity(Gravity.CENTER_HORIZONTAL);
+        scroll.addView(rows, new ScrollView.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
+        scroll.setOnTouchListener((view, event) -> {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
+                manualLyricsScrollUntilUptimeMs = SystemClock.uptimeMillis() + 2600L;
+            }
+            return false;
+        });
+
+        panel.addView(header, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 58)
+        ));
+        panel.addView(scroll, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        ));
+
+        Dialog dialog = new Dialog(activity, android.R.style.Theme_Material_NoActionBar);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.setContentView(panel);
+        dialog.setCancelable(true);
+        dialog.setCanceledOnTouchOutside(false);
+        dialog.setOnDismissListener(ignored -> onLyricsPanelDismissed());
+
+        lyricsDialog = dialog;
+        lyricsPanelScrollView = scroll;
+        lyricsPanelRowsContainer = rows;
+        lyricsPanelModel = null;
+        activeLyricsPanelIndex = Integer.MIN_VALUE;
+        manualLyricsScrollUntilUptimeMs = 0L;
+
+        try {
+            dialog.show();
+            Window window = dialog.getWindow();
+            if (window != null) {
+                window.setLayout(
+                    WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.MATCH_PARENT
+                );
+                window.setBackgroundDrawable(new ColorDrawable(Color.rgb(10, 10, 13)));
+                window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+                window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                window.setStatusBarColor(Color.rgb(10, 10, 13));
+                window.setNavigationBarColor(Color.rgb(10, 10, 13));
+            }
+
+            rebuildLyricsPanelRows();
+            MAIN.removeCallbacks(LYRICS_PANEL_TICKER);
+            MAIN.post(LYRICS_PANEL_TICKER);
+            Log.i(TAG, "Opened independent lyrics Dialog; Samsung LyricsView parent/LayoutParams untouched");
+        } catch (Throwable error) {
+            Log.e(TAG, "Could not display independent lyrics panel", error);
+            dismissLyricsPanel();
+        }
+    }
+
+    private static final Runnable LYRICS_PANEL_TICKER = new Runnable() {
+        @Override
+        public void run() {
+            Dialog dialog = lyricsDialog;
+            if (!lyricsPanelOpen || dialog == null || !dialog.isShowing()) return;
+            updateLyricsPanel();
+            MAIN.postDelayed(this, 100L);
+        }
+    };
+
+    private static void rebuildLyricsPanelRows() {
+        LinearLayout rows = lyricsPanelRowsContainer;
+        if (rows == null) return;
+
+        rows.removeAllViews();
+        LYRICS_PANEL_ROWS.clear();
+        LYRICS_PANEL_MODEL_INDICES.clear();
+        activeLyricsPanelIndex = Integer.MIN_VALUE;
+
+        Object model = lyricsModel;
+        lyricsPanelModel = model;
+        Context context = rows.getContext();
+        if (model == null) {
+            addLyricsPanelPlaceholder(rows, context, "No lyrics available");
+            return;
+        }
+
+        try {
+            int count = ((Number) invoke(model, "getCount", new Class<?>[]{})).intValue();
+            int added = 0;
+            for (int i = 0; i < count; i++) {
+                Object line = invoke(model, "t0", new Class<?>[] { int.class }, i);
+                if (line == null) continue;
+                String value = line.toString().trim();
+                if (value.isEmpty()) continue;
+
+                TextView row = new TextView(context);
+                row.setText(value);
+                row.setTextSize(21);
+                row.setTextColor(Color.rgb(222, 222, 230));
+                row.setGravity(Gravity.CENTER);
+                row.setPadding(dp(context, 18), dp(context, 17), dp(context, 18), dp(context, 17));
+                row.setMinHeight(dp(context, 58));
+                row.setIncludeFontPadding(true);
+                row.setClickable(true);
+                row.setFocusable(true);
+                final int modelIndex = i;
+                row.setOnClickListener(v -> seekLyricsPanelLine(modelIndex));
+                rows.addView(row, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ));
+                LYRICS_PANEL_ROWS.add(row);
+                LYRICS_PANEL_MODEL_INDICES.add(i);
+                added++;
+            }
+            if (added == 0) addLyricsPanelPlaceholder(rows, context, "No lyrics available");
+        } catch (Exception error) {
+            Log.e(TAG, "Could not build lyrics panel rows", error);
+            addLyricsPanelPlaceholder(rows, context, "Could not read lyrics");
+        }
+    }
+
+    private static void addLyricsPanelPlaceholder(
+        LinearLayout rows, Context context, String value
+    ) {
+        TextView placeholder = new TextView(context);
+        placeholder.setText(value);
+        placeholder.setTextSize(18);
+        placeholder.setTextColor(Color.LTGRAY);
+        placeholder.setGravity(Gravity.CENTER);
+        placeholder.setPadding(dp(context, 20), dp(context, 28), dp(context, 20), dp(context, 28));
+        rows.addView(placeholder, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+    }
+
+    private static void updateLyricsPanel() {
+        if (!lyricsPanelOpen || lyricsDialog == null || !lyricsDialog.isShowing()) return;
+
+        Object model = lyricsModel;
+        if (model == null) {
+            if (lyricsPanelModel != null) rebuildLyricsPanelRows();
+            return;
+        }
+        if (model != lyricsPanelModel) rebuildLyricsPanelRows();
+
+        Object fullPlayer = activeFullPlayerController.get();
+        if (fullPlayer == null || LYRICS_PANEL_ROWS.isEmpty()) return;
+
+        try {
+            long positionMs = readPlayerPositionMs();
+            Object lyricsController = readField(fullPlayer, "s");
+            Object positionHelper = readField(lyricsController, "p");
+            Object timingModel = readField(positionHelper, "b");
+            int activeModelIndex = ((Number) invoke(
+                timingModel, "u0", new Class<?>[] { long.class }, positionMs
+            )).intValue();
+
+            int rowIndex = -1;
+            for (int i = 0; i < LYRICS_PANEL_MODEL_INDICES.size(); i++) {
+                if (LYRICS_PANEL_MODEL_INDICES.get(i) == activeModelIndex) {
+                    rowIndex = i;
+                    break;
+                }
+            }
+            setActiveLyricsPanelRow(activeModelIndex, rowIndex);
+        } catch (Exception error) {
+            Log.e(TAG, "Lyrics panel position/highlight update failed", error);
+        }
+    }
+
+    private static void setActiveLyricsPanelRow(int modelIndex, int rowIndex) {
+        if (modelIndex == activeLyricsPanelIndex) return;
+
+        for (TextView row : LYRICS_PANEL_ROWS) {
+            row.setTextColor(Color.rgb(222, 222, 230));
+            row.setTypeface(Typeface.DEFAULT, Typeface.NORMAL);
+            row.setScaleX(1f);
+            row.setScaleY(1f);
+        }
+
+        activeLyricsPanelIndex = modelIndex;
+        if (rowIndex < 0 || rowIndex >= LYRICS_PANEL_ROWS.size()) return;
+
+        TextView active = LYRICS_PANEL_ROWS.get(rowIndex);
+        active.setTextColor(Color.rgb(104, 166, 255));
+        active.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        active.setScaleX(1.02f);
+        active.setScaleY(1.02f);
+
+        ScrollView scroll = lyricsPanelScrollView;
+        if (scroll != null && SystemClock.uptimeMillis() >= manualLyricsScrollUntilUptimeMs) {
+            scroll.post(() -> {
+                if (!lyricsPanelOpen || scroll != lyricsPanelScrollView) return;
+                int target = active.getTop()
+                    - Math.max(0, (scroll.getHeight() - active.getHeight()) / 2);
+                scroll.smoothScrollTo(0, Math.max(0, target));
+            });
+        }
+    }
+
+    private static void seekLyricsPanelLine(int modelIndex) {
+        Object model = lyricsModel;
+        if (model == null) return;
+
+        try {
+            Object line = invoke(model, "t0", new Class<?>[] { int.class }, modelIndex);
+            if (line == null) return;
+            long targetMs = ((Number) invoke(line, "j", new Class<?>[]{})).longValue();
+            if (targetMs < 0L) targetMs = 0L;
+
+            if (tryPlayerSourceSeek(targetMs)) {
+                manualLyricsScrollUntilUptimeMs = 0L;
+                Log.i(TAG, "Lyrics row seek dispatched through Samsung player source; line="
+                    + modelIndex + ", targetMs=" + targetMs);
                 return;
             }
 
-            Method visibilityMethod = lyricsController.getClass().getDeclaredMethod(
-                "e", lyricsController.getClass(), boolean.class
+            if (tryNativeLyricsRecyclerClick(modelIndex)) {
+                manualLyricsScrollUntilUptimeMs = 0L;
+                Log.i(TAG, "Lyrics row seek delegated to Samsung's original RecyclerView click; line="
+                    + modelIndex);
+                return;
+            }
+
+            Log.e(TAG, "Lyrics row seek unavailable: source seek and native row click both failed; line="
+                + modelIndex);
+        } catch (Exception error) {
+            Log.e(TAG, "Could not seek to lyric line " + modelIndex, error);
+        }
+    }
+
+    private static boolean tryPlayerSourceSeek(long targetMs) {
+        Object repositoryAccessor;
+        Object playerRepository;
+        Object source;
+        try {
+            repositoryAccessor = readStaticField(
+                "com.samsung.android.app.musiclibrary.core.service.v3.a", "b"
             );
-            visibilityMethod.setAccessible(true);
+            playerRepository = readField(repositoryAccessor, "a");
+            source = readField(playerRepository, "b");
+        } catch (Exception error) {
+            Log.w(TAG, "Could not resolve player source for seek", error);
+            return false;
+        }
 
-            lyricsPanelOpen = true;
-            hideText(activeText);
-            MAIN.removeCallbacks(TICKER);
-            tickerScheduled = false;
+        Object[] targets = new Object[] { source, playerRepository, repositoryAccessor };
+        String[] preferredNames = new String[] { "seekTo", "seek" };
+        for (Object target : targets) {
+            if (target == null) continue;
+            for (String name : preferredNames) {
+                if (invokeSeekIfPresent(target, name, targetMs)) return true;
+            }
+        }
+        return false;
+    }
 
-            // Keep the exact Samsung LyricsView and its RecyclerView in their native parent.
-            // This preserves Samsung's built-in row-click seeking and synced line animation.
-            enableNativeSyncedLyrics(nativeLyricsView);
+    private static boolean invokeSeekIfPresent(Object target, String name, long targetMs) {
+        try {
+            Method method = findMethod(target.getClass(), name, new Class<?>[] { long.class });
+            method.invoke(target, targetMs);
+            return true;
+        } catch (NoSuchMethodException ignored) {
+        } catch (Exception error) {
+            Log.w(TAG, "Seek method " + target.getClass().getName() + "." + name + "(long) failed",
+                error);
+            return false;
+        }
 
-            // Use Samsung's own visibility transition; never reparent the LyricsView or
-            // replace its header/back listeners with extension-owned ones.
-            visibilityMethod.invoke(null, lyricsController, true);
+        if (targetMs <= Integer.MAX_VALUE) {
+            try {
+                Method method = findMethod(target.getClass(), name, new Class<?>[] { int.class });
+                method.invoke(target, (int) targetMs);
+                return true;
+            } catch (NoSuchMethodException ignored) {
+            } catch (Exception error) {
+                Log.w(TAG, "Seek method " + target.getClass().getName() + "." + name + "(int) failed",
+                    error);
+            }
+        }
+        return false;
+    }
 
-            ViewGroup root = fullPlayerRootRef.get();
-            if (root != null) {
-                root.post(() -> {
-                    if (lyricsPanelOpen
-                        && activeFullPlayerController.get() == fullPlayer) {
-                        enableNativeSyncedLyrics(nativeLyricsView);
-                    }
-                });
+    private static boolean tryNativeLyricsRecyclerClick(int modelIndex) {
+        View nativeView = lyricsPanelNativeView;
+        Object model = lyricsModel;
+        if (nativeView == null || model == null) return false;
+
+        try {
+            Object recycler = invoke(nativeView, "getRecyclerView", new Class<?>[]{});
+            if (!(recycler instanceof View)) return false;
+            Object adapter = invoke(recycler, "getAdapter", new Class<?>[]{});
+            if (adapter == null) return false;
+
+            int adapterCount = ((Number) invoke(adapter, "getItemCount", new Class<?>[]{})).intValue();
+            int modelCount = ((Number) invoke(model, "getCount", new Class<?>[]{})).intValue();
+            int adapterOffset = Math.max(0, adapterCount - modelCount);
+            int adapterPosition = modelIndex + adapterOffset;
+            if (adapterPosition < 0 || adapterPosition >= adapterCount) return false;
+
+            invoke(recycler, "scrollToPosition", new Class<?>[] { int.class }, adapterPosition);
+            MAIN.postDelayed(() -> performNativeLyricsRecyclerClick(recycler, adapterPosition, 0), 120L);
+            return true;
+        } catch (Exception error) {
+            Log.w(TAG, "Could not prepare Samsung native lyric row click", error);
+            return false;
+        }
+    }
+
+    private static void performNativeLyricsRecyclerClick(
+        Object recycler, int adapterPosition, int attempt
+    ) {
+        if (attempt >= 6 || !lyricsPanelOpen || lyricsDialog == null || !lyricsDialog.isShowing()) return;
+
+        try {
+            Object holder = invoke(
+                recycler, "findViewHolderForAdapterPosition",
+                new Class<?>[] { int.class }, adapterPosition
+            );
+            if (holder != null) {
+                Object itemView = readField(holder, "itemView");
+                if (itemView instanceof View && ((View) itemView).performClick()) {
+                    Log.i(TAG, "Performed Samsung Lyrics RecyclerView item click; adapterPosition="
+                        + adapterPosition);
+                    return;
+                }
             }
         } catch (Exception error) {
-            lyricsPanelOpen = false;
-            Log.e(TAG, "Native Samsung Lyrics transition failed", error);
+            Log.w(TAG, "Native Lyrics RecyclerView click attempt failed", error);
+        }
+
+        MAIN.postDelayed(
+            () -> performNativeLyricsRecyclerClick(recycler, adapterPosition, attempt + 1),
+            90L
+        );
+    }
+
+    private static void dismissLyricsPanel() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            MAIN.post(InlineLyricsExtension::dismissLyricsPanel);
+            return;
+        }
+        Dialog dialog = lyricsDialog;
+        if (dialog != null && dialog.isShowing()) {
+            dialog.dismiss();
+        } else {
+            onLyricsPanelDismissed();
+        }
+    }
+
+    private static void onLyricsPanelDismissed() {
+        MAIN.removeCallbacks(LYRICS_PANEL_TICKER);
+        lyricsPanelOpen = false;
+        lyricsDialog = null;
+        lyricsPanelScrollView = null;
+        lyricsPanelRowsContainer = null;
+        lyricsPanelModel = null;
+        LYRICS_PANEL_ROWS.clear();
+        LYRICS_PANEL_MODEL_INDICES.clear();
+        activeLyricsPanelIndex = Integer.MIN_VALUE;
+        manualLyricsScrollUntilUptimeMs = 0L;
+
+        View nativeView = lyricsPanelNativeView;
+        int originalVisibility = lyricsPanelNativeOriginalVisibility;
+        lyricsPanelNativeView = null;
+        lyricsPanelNativeOriginalVisibility = -1;
+        if (nativeView != null && originalVisibility >= 0) {
+            try {
+                nativeView.setVisibility(originalVisibility);
+            } catch (RuntimeException error) {
+                Log.w(TAG, "Could not restore native LyricsView visibility after dialog close", error);
+            }
+        }
+
+        if (fullPlayerSceneActive) {
             ViewGroup root = fullPlayerRootRef.get();
             if (root != null && root.isAttachedToWindow()) attach(root);
         }
+        Log.i(TAG, "Independent lyrics Dialog closed; restored inline player card");
     }
 
     private static void loadGlassSettings(Context context) {
