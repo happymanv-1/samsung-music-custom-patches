@@ -1,3 +1,9 @@
+## [1.0.0-dev.25](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.24...v1.0.0-dev.25) (2026-12-21)
+
+### 🐛 Bug Fixes
+
+* **lyrics:** preserve Samsung native Lyrics lifecycle ([14c61b3](https://github.com/happymanv-1/samsung-music-custom-patches/commit/14c61b39bfe7b274af7a9f3414d10f1391971cef))
+
 ## [1.0.0-dev.24](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.23...v1.0.0-dev.24) (2026-12-21)
 
 ### 🐛 Bug Fixes
