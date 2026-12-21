@@ -1,3 +1,9 @@
+## [1.0.0-dev.30](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.29...v1.0.0-dev.30) (2026-12-21)
+
+### 🐛 Bug Fixes
+
+* **full-player:** clear lyrics from native action row ([0baa15e](https://github.com/happymanv-1/samsung-music-custom-patches/commit/0baa15ea17eb84b627a92ad294f9d8d0e66983ef))
+
 ## [1.0.0-dev.29](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.28...v1.0.0-dev.29) (2026-12-21)
 
 ### ✨ New Features
