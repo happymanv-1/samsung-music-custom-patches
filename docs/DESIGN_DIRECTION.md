@@ -24,6 +24,15 @@ A refined Samsung Music experience that feels current without being visually lou
 - Small visual buttons with undersized touch targets.
 - Effects that consume battery or reduce scrolling and playback responsiveness.
 
+## Library surfaces
+
+- Let Samsung's native list and grid layouts remain the foundation; improve their rhythm rather than wrapping every item in a new card.
+- Use small, consistent gaps between list rows and grid tiles. Spacing must live outside native item bounds so it does not shrink row touch targets.
+- Round album and artist artwork softly, with a smaller radius in lists than in grids. Do not crop text, selection indicators, or overlay badges.
+- Keep the selected tab readable through typography, not oversized pills or bright fills.
+- Preserve native checkbox, multi-selection, now-playing, More, sort, filter, and popup-menu behaviour. Do not replace item backgrounds or click handlers.
+- Do not apply a global popup theme until the exact Library menu host is verified; menus elsewhere in Samsung Music must not be changed accidentally.
+
 ## Settings experience
 
 The Happy Man settings area should remain a single, clear place for the customisations that are actually installed.
