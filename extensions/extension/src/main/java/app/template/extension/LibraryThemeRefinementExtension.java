@@ -9,6 +9,7 @@ import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
+import android.view.ViewTreeObserver;
 import android.widget.ImageView;
 import android.widget.TextView;
 
@@ -63,6 +64,7 @@ public final class LibraryThemeRefinementExtension {
         Method removePageChangeListener;
         Runnable pendingRefresh;
         View.OnLayoutChangeListener rootLayoutListener;
+        ViewTreeObserver.OnGlobalLayoutListener globalLayoutListener;
         View.OnLayoutChangeListener pagerLayoutListener;
         View.OnLayoutChangeListener tabLayoutListener;
         boolean active = true;
@@ -180,6 +182,8 @@ public final class LibraryThemeRefinementExtension {
         state.rootLayoutListener = (view, left, top, right, bottom,
             oldLeft, oldTop, oldRight, oldBottom) -> scheduleRefresh(state, 120L);
         root.addOnLayoutChangeListener(state.rootLayoutListener);
+        state.globalLayoutListener = () -> scheduleRefresh(state, 120L);
+        root.getViewTreeObserver().addOnGlobalLayoutListener(state.globalLayoutListener);
 
         scheduleRefresh(state, 80L);
         // Follow-up passes let ViewPager create its first pages before we scan them.
@@ -495,6 +499,12 @@ public final class LibraryThemeRefinementExtension {
         if (state.pendingRefresh != null) MAIN.removeCallbacks(state.pendingRefresh);
         if (state.rootLayoutListener != null) {
             root.removeOnLayoutChangeListener(state.rootLayoutListener);
+        }
+        if (state.globalLayoutListener != null) {
+            ViewTreeObserver observer = root.getViewTreeObserver();
+            if (observer.isAlive()) {
+                observer.removeOnGlobalLayoutListener(state.globalLayoutListener);
+            }
         }
         unbindPager(state);
 
