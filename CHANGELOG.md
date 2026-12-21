@@ -1,3 +1,9 @@
+## [1.0.0-dev.27](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.26...v1.0.0-dev.27) (2026-12-21)
+
+### ✨ New Features
+
+* **settings:** make Happy Man controls clean and minimal ([#12](https://github.com/happymanv-1/samsung-music-custom-patches/issues/12)) ([2cbee8e](https://github.com/happymanv-1/samsung-music-custom-patches/commit/2cbee8e2da98285e57d6e79c3b66bc96a9371b6c))
+
 ## [1.0.0-dev.26](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.25...v1.0.0-dev.26) (2026-12-21)
 
 ### ✨ New Features
