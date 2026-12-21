@@ -30,7 +30,7 @@ The current candidate patch therefore injects a call immediately before the fact
 
 ## Lifecycle and native Lyrics visibility
 
-- The native Lyrics visibility method `LyricsController.e(controller, boolean)` must be observed, not blocked. The observer hook must not return early or skip Samsung's method body.
+- If a future patch needs to hook `LyricsController.e(controller, boolean)`, it must observe the call without blocking or returning early from Samsung's method body. Dev26 does not inject a native-visibility hook.
 - Dev26 opens a separate extension-owned Dialog that renders rows from the already-loaded lyrics model. This Dialog does **not** contain or reparent Samsung's native LyricsView.
 - Never move Samsung's LyricsView to a new parent, change its LayoutParams, replace its click listeners, or wrap the native view itself in a Dialog.
 - The inline card and independent Dialog belong to the Full Player lifecycle. Dismiss the Dialog and remove the card when the player genuinely exits; do not let dismissal callbacks reattach the card during teardown.
