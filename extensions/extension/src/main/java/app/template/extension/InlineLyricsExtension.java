@@ -11,6 +11,7 @@ import android.widget.ScrollView;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Outline;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.ColorDrawable;
@@ -25,6 +26,7 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -97,6 +99,40 @@ public final class InlineLyricsExtension {
     private static int glassBlurRadiusDp = 18;
     private static int glassOpacityPercent = 32;
     private static final WeakHashMap<View, GlassBackdropDrawable> GLASS_BACKDROPS = new WeakHashMap<>();
+    private static final WeakHashMap<View, MiniPlayerGlassState> MINI_PLAYER_GLASS_STATES =
+        new WeakHashMap<>();
+    private static long miniPlayerAttachGeneration;
+
+    private static final class MiniPlayerGlassState {
+        final Drawable originalBackground;
+        final ViewOutlineProvider originalOutlineProvider;
+        final boolean originalClipToOutline;
+        final float originalElevation;
+        final ViewOutlineProvider glassOutlineProvider;
+        WeakReference<ViewGroup> parent = new WeakReference<>(null);
+        GlassBackdropDrawable backdrop;
+
+        MiniPlayerGlassState(View view) {
+            originalBackground = view.getBackground();
+            originalOutlineProvider = view.getOutlineProvider();
+            originalClipToOutline = view.getClipToOutline();
+            originalElevation = view.getElevation();
+
+            final float radius = dp(view.getContext(), 18);
+            glassOutlineProvider = new ViewOutlineProvider() {
+                @Override
+                public void getOutline(View target, Outline outline) {
+                    if (target.getWidth() <= 0 || target.getHeight() <= 0) {
+                        outline.setEmpty();
+                        return;
+                    }
+                    outline.setRoundRect(
+                        0, 0, target.getWidth(), target.getHeight(), radius
+                    );
+                }
+            };
+        }
+    }
 
     private static final class PlayerRootAttachListener
         implements View.OnAttachStateChangeListener {
@@ -686,10 +722,11 @@ public final class InlineLyricsExtension {
      * controller (field k), not the external scene host (field j).
      */
     public static void styleMiniPlayer(Object controller) {
-        if (controller == null) {
-            return;
-        }
+        if (controller == null) return;
+
         activeMiniPlayerController = new WeakReference<>(controller);
+        final long generation = ++miniPlayerAttachGeneration;
+
         try {
             Object albumController = readField(controller, "m");
             if (albumController != null) {
@@ -699,20 +736,26 @@ public final class InlineLyricsExtension {
             if (host instanceof View) {
                 loadGlassSettings(((View) host).getContext());
             }
-        } catch (Exception ignored) {
+        } catch (Exception error) {
+            Log.w(TAG, "styleMiniPlayer: could not read controller context", error);
         }
-        // Wait until Samsung Music has inflated and measured field k before reading it.
-        MAIN.postDelayed(() -> resolveMiniPlayerView(controller, 0), 180L);
+
+        // Samsung inflates the native Mini Player asynchronously. Never alter its
+        // children or LayoutParams; wait only until the original container is measured.
+        MAIN.postDelayed(() -> resolveMiniPlayerView(controller, generation, 0), 180L);
     }
 
-    private static void resolveMiniPlayerView(Object controller, int attempt) {
+    private static void resolveMiniPlayerView(Object controller, long generation, int attempt) {
+        if (generation != miniPlayerAttachGeneration
+            || activeMiniPlayerController.get() != controller) return;
+
         try {
             Object miniPlayerObject = readField(controller, "k");
             if (!(miniPlayerObject instanceof View)) {
-                if (attempt < 3) {
+                if (attempt < 4) {
                     MAIN.postDelayed(
-                        () -> resolveMiniPlayerView(controller, attempt + 1),
-                        180L
+                        () -> resolveMiniPlayerView(controller, generation, attempt + 1),
+                        160L
                     );
                 } else {
                     Log.w(TAG, "styleMiniPlayer: controller field k is not a View after retries");
@@ -722,10 +765,10 @@ public final class InlineLyricsExtension {
 
             View miniPlayerView = (View) miniPlayerObject;
             if ((miniPlayerView.getWidth() <= 0 || miniPlayerView.getHeight() <= 0)
-                && attempt < 3) {
+                && attempt < 4) {
                 MAIN.postDelayed(
-                    () -> resolveMiniPlayerView(controller, attempt + 1),
-                    180L
+                    () -> resolveMiniPlayerView(controller, generation, attempt + 1),
+                    160L
                 );
                 return;
             }
@@ -737,10 +780,11 @@ public final class InlineLyricsExtension {
         }
     }
 
-    private static void scheduleMiniPlayerTintUpdate(long delayMs) {
+    private static void scheduleMiniPlayerTintUpdate(long delayMs, long generation) {
         MAIN.postDelayed(() -> {
+            if (generation != miniPlayerAttachGeneration) return;
             View miniPlayerView = activeMiniPlayerView.get();
-            if (miniPlayerView != null) {
+            if (miniPlayerView != null && miniPlayerView.isAttachedToWindow()) {
                 applyMiniPlayerGlass(miniPlayerView);
             }
         }, delayMs);
@@ -748,12 +792,148 @@ public final class InlineLyricsExtension {
 
     /** Called at the start of MiniPlayerAlbumSwitcher controller's metadata/artwork callback. */
     public static void onMiniPlayerAlbumUpdated(Object albumController) {
-        if (albumController == null) return;
+        if (albumController == null || activeMiniPlayerController.get() == null) return;
         activeMiniPlayerAlbumController = new WeakReference<>(albumController);
-        // Glide loads asynchronously; sample the currently displayed ImageSwitcher child
-        // after the new drawable has had a chance to arrive.
-        scheduleMiniPlayerTintUpdate(450L);
-        scheduleMiniPlayerTintUpdate(900L);
+
+        // Glide loads asynchronously. Re-sample the displayed image after the
+        // new drawable arrives, without replacing the existing glass drawable.
+        long generation = miniPlayerAttachGeneration;
+        scheduleMiniPlayerTintUpdate(420L, generation);
+        scheduleMiniPlayerTintUpdate(860L, generation);
+    }
+
+    private static void applyMiniPlayerGlass(View miniPlayerView) {
+        if (miniPlayerView == null || !miniPlayerView.isAttachedToWindow()) return;
+
+        try {
+            MiniPlayerGlassState state = MINI_PLAYER_GLASS_STATES.get(miniPlayerView);
+            if (state == null) {
+                state = new MiniPlayerGlassState(miniPlayerView);
+                MINI_PLAYER_GLASS_STATES.put(miniPlayerView, state);
+            }
+
+            ImageView artwork = null;
+            try {
+                artwork = currentMiniPlayerArtwork();
+            } catch (Exception error) {
+                Log.w(TAG, "Could not read current album switcher image", error);
+            }
+            if (artwork == null || artwork.getDrawable() == null) {
+                artwork = findLargestArtworkView(miniPlayerView, new long[] {0L});
+            }
+
+            int tint = artwork == null
+                ? FALLBACK_GLASS_COLOR
+                : sampleViewColor(artwork);
+
+            ViewGroup parent = miniPlayerView.getParent() instanceof ViewGroup
+                ? (ViewGroup) miniPlayerView.getParent()
+                : null;
+
+            if (parent != null) {
+                if (state.backdrop == null || state.parent.get() != parent) {
+                    if (state.backdrop != null
+                        && GLASS_BACKDROPS.get(miniPlayerView) == state.backdrop) {
+                        GLASS_BACKDROPS.remove(miniPlayerView);
+                    }
+
+                    state.backdrop = new GlassBackdropDrawable(
+                        miniPlayerView,
+                        parent,
+                        miniPlayerView,
+                        tint,
+                        glassBlurRadiusDp,
+                        glassOpacityPercent,
+                        dp(miniPlayerView.getContext(), 18)
+                    );
+                    // A quieter edge and highlight keep the surface glass-like,
+                    // not a bright bordered card.
+                    state.backdrop.setBorderAlpha(58);
+                    state.backdrop.setSheenAlpha(24);
+                    state.parent = new WeakReference<>(parent);
+                    GLASS_BACKDROPS.put(miniPlayerView, state.backdrop);
+                } else {
+                    state.backdrop.setTintColor(tint);
+                    state.backdrop.setBlurRadiusDp(glassBlurRadiusDp);
+                    state.backdrop.setOpacityPercent(glassOpacityPercent);
+                }
+
+                if (miniPlayerView.getBackground() != state.backdrop) {
+                    miniPlayerView.setBackground(state.backdrop);
+                }
+            } else {
+                // In unusual detached/fallback hosts use the same rounded tint
+                // without attempting to record a backdrop.
+                state.backdrop = null;
+                state.parent.clear();
+                GLASS_BACKDROPS.remove(miniPlayerView);
+                GradientDrawable fallback =
+                    createGlassBackground(tint, miniPlayerView.getContext());
+                fallback.setCornerRadius(dp(miniPlayerView.getContext(), 18));
+                miniPlayerView.setBackground(fallback);
+            }
+
+            // Only the outer native container is clipped. No inner button, artwork,
+            // click listener, accessibility node, or native LayoutParams is changed.
+            miniPlayerView.setOutlineProvider(state.glassOutlineProvider);
+            miniPlayerView.setClipToOutline(true);
+            miniPlayerView.setElevation(dp(miniPlayerView.getContext(), 3));
+            miniPlayerView.invalidate();
+
+            Log.i(TAG, "Mini Player glass refreshed; tint=#" + Integer.toHexString(tint));
+        } catch (Exception error) {
+            Log.e(TAG, "Mini Player glass styling failed", error);
+        }
+    }
+
+    /** Restore the original native surface before Samsung detaches the Mini Player scene. */
+    public static void onMiniPlayerSceneDetaching(Object controller, ViewGroup sceneContainer) {
+        if (controller == null || activeMiniPlayerController.get() != controller) return;
+
+        Runnable restore = () -> {
+            if (activeMiniPlayerController.get() != controller) return;
+
+            View miniPlayerView = activeMiniPlayerView.get();
+            if (miniPlayerView == null) {
+                try {
+                    Object candidate = readField(controller, "k");
+                    if (candidate instanceof View) miniPlayerView = (View) candidate;
+                } catch (Exception error) {
+                    Log.w(TAG, "Could not resolve Mini Player view during detach", error);
+                }
+            }
+
+            if (miniPlayerView != null) restoreMiniPlayerGlass(miniPlayerView);
+
+            // Invalidate queued artwork callbacks so they cannot restyle a detached view.
+            miniPlayerAttachGeneration++;
+            activeMiniPlayerView.clear();
+            activeMiniPlayerController.clear();
+            activeMiniPlayerAlbumController.clear();
+            Log.i(TAG, "Mini Player native appearance restored on scene detach");
+        };
+
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            restore.run();
+        } else {
+            MAIN.post(restore);
+        }
+    }
+
+    private static void restoreMiniPlayerGlass(View miniPlayerView) {
+        MiniPlayerGlassState state = MINI_PLAYER_GLASS_STATES.remove(miniPlayerView);
+        if (state == null) return;
+
+        if (state.backdrop != null
+            && GLASS_BACKDROPS.get(miniPlayerView) == state.backdrop) {
+            GLASS_BACKDROPS.remove(miniPlayerView);
+        }
+
+        miniPlayerView.setBackground(state.originalBackground);
+        miniPlayerView.setOutlineProvider(state.originalOutlineProvider);
+        miniPlayerView.setClipToOutline(state.originalClipToOutline);
+        miniPlayerView.setElevation(state.originalElevation);
+        miniPlayerView.invalidate();
     }
 
     /** Reads the exact current child of Samsung Music's MiniPlayerAlbumSwitcher. */
