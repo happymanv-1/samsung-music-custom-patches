@@ -80,8 +80,8 @@ Device acceptance must cover artwork changes, rapid track skipping, dark / brigh
 **First implementation pass in progress; device acceptance is pending.**
 
 - Hook only the verified My Music tab setup method and operate inside its existing ViewPager.
-- Add modest RecyclerView item offsets outside native row bounds: a small vertical gap for lists and balanced horizontal / vertical gaps for grids.
 - Apply soft 8dp list-artwork and 12dp grid-artwork clipping to the existing `thumbnail` views.
+- Keep native row bounds, LayoutParams, backgrounds, click listeners, and touch targets unchanged. Additional row/grid spacing is deferred until it can be implemented without changing native hit regions.
 - Give the active My Music tab label a slightly stronger weight while retaining Samsung's native tab selection state and colours.
 - Preserve native adapters, list rows, checkbox / multi-selection behaviour, now-playing indicators, More buttons, popup actions, and accessibility. Do not replace row backgrounds or click listeners.
 - Keep the patch opt-in and restore artwork outlines, tab typography, observers, and item decorations when My Music detaches.
