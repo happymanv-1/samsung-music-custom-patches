@@ -38,7 +38,7 @@ object FullPlayerLyricsControllerFactoryFingerprint : Fingerprint(
     parameters = listOf("Lcom/samsung/android/app/music/player/fullplayer/k;")
 )
 
-/** Full Player scene detach; preserves the controller and lyrics model for native transitions. */
+/** Full Player scene-detach boundary used to clean up extension-owned UI. */
 object FullPlayerDetachFingerprint : Fingerprint(
     definingClass = "Lcom/samsung/android/app/music/player/fullplayer/k;",
     name = "j",

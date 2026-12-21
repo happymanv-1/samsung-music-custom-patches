@@ -30,9 +30,10 @@ The current candidate patch therefore injects a call immediately before the fact
 
 ## Lifecycle and native Lyrics visibility
 
-- The native Lyrics visibility method `LyricsController.e(controller, boolean)` must be observed, not blocked. The observer hook must not return early or skip Samsung's method body.
-- During a card-originated Lyrics transition, hide only the custom card. Do not move Samsung's LyricsView to a new parent, change its LayoutParams, wrap it in a Dialog, or tear down its parent scene.
-- The inline card belongs to the Full Player scene and must be removed when that scene genuinely exits. A detach callback can also occur during internal scene transitions, so distinguish the Lyrics-originated transition from actual Player exit.
+- If a future patch needs to hook `LyricsController.e(controller, boolean)`, it must observe the call without blocking or returning early from Samsung's method body. Dev26 does not inject a native-visibility hook.
+- Dev26 opens a separate extension-owned Dialog that renders rows from the already-loaded lyrics model. This Dialog does **not** contain or reparent Samsung's native LyricsView.
+- Never move Samsung's LyricsView to a new parent, change its LayoutParams, replace its click listeners, or wrap the native view itself in a Dialog.
+- The inline card and independent Dialog belong to the Full Player lifecycle. Dismiss the Dialog and remove the card when the player genuinely exits; do not let dismissal callbacks reattach the card during teardown.
 - Use view attach/detach and layout callbacks to manage card visibility and placement. Always unregister listeners and pending callbacks during cleanup; do not make cleanup conditional on `isAttachedToWindow()` while handling a detach callback.
 - Position the custom card relative to the actual seek-bar anchor after layout, rather than relying on a fixed screen-specific bottom margin.
 - Never cast Samsung's ConstraintLayout LayoutParams to FrameLayout.LayoutParams. The card's own LayoutParams may be cast only after confirming that the card is a child of the extension-owned FrameLayout.
@@ -45,13 +46,16 @@ Still verify the patched DEX after the Morphe build. Check the method's register
 
 ## Device acceptance tests
 
-1. Open Now Playing: inline card appears only there.
-2. Open the Library/Tracks screen: no inline card remains.
-3. Tap album artwork: no AlbumView blank page and no Lyrics navigation.
-4. Tap the inline card: Samsung's native Lyrics V3 experience opens and synchronizes correctly.
-5. Close native Lyrics: Now Playing returns and the inline card reappears.
-6. Close the Player: the card and ticker are removed immediately, with no delayed overlay over Library.
-7. Repeat with timed and untimed lyrics.
-8. Verify no crash, black screen, flicker, or overlap with artwork, artist/title, seek bar, or playback controls.
+1. Open Now Playing: the inline card appears in its intended position and does not cover the seek bar or playback controls.
+2. Open Library/Tracks: no Full Player card or panel remains visible.
+3. Tap album artwork: no blank AlbumView page or unintended Lyrics navigation appears.
+4. Tap the inline card: the independent lyrics Dialog opens with the current track's loaded lyrics.
+5. During playback and after seeking: the active line updates from the actual player position and follows the song.
+6. Tap several lyric rows: playback seeks to the selected line; verify both early and late rows.
+7. Close with the panel's Back control and Android Back: the Dialog closes and the inline card returns once.
+8. Change tracks while using the panel: old lyrics are cleared and the new model is displayed.
+9. Repeat with timed and untimed lyrics; untimed lyrics must not show a fabricated active-line highlight.
+10. Close the Full Player while the panel is open: the panel and tickers are cleaned up without reopening the overlay.
+11. Verify no crash, black screen, flicker, duplicate panel, touch interception, or overlap with artwork, title, artist, seek bar, and controls.
 
-This document records reverse-engineering findings and implementation intent; it is not a claim that the latest candidate has passed device testing.
+The user has confirmed the core Dev26 lyrics experience on the target device. This checklist remains the regression gate for future changes.
