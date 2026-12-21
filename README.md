@@ -7,7 +7,7 @@ An independent [Morphe Patches](https://github.com/MorpheApp) project for Samsun
 **Verified baseline:** `16.2.46.0` (`1624600200`)  
 **Minimum SDK:** 28  
 **Target SDK:** 36  
-**Current development line:** `dev` — Dev27 baseline; Dev28 Now Playing refinement in progress
+**Current development line:** `dev` — Dev28 baseline; Dev28.1 Full Player control refinement under device validation
 
 ## Project direction
 
@@ -40,11 +40,18 @@ See [DESIGN_DIRECTION.md](docs/DESIGN_DIRECTION.md) and [ROADMAP.md](docs/ROADMA
 - The title typography remains native; the artist label receives only a restrained opacity adjustment.
 - This change is isolated from the synchronized-lyrics extension. Device acceptance on Samsung Music 16.2.46.0 is still required before calling it stable.
 
+### Full Player layout refinement — Dev28.1 candidate
+
+- A separate opt-in patch gives the native transport row a more deliberate layout: compact 48dp side actions, 52dp previous / next controls, and a 60dp primary play control, with balanced spacing.
+- Previous / play / next receive restrained circular surfaces; the play surface uses a muted accent sampled from the current album artwork.
+- The patch checks the measured control positions before resizing anything. The lyrics card remains above the seek bar, while every transport control must remain below the seek bar with a clear gap.
+- All controls stay in Samsung's original ConstraintLayout chain. No view is reparented, and native click listeners, playback callbacks, seek handling, lyrics state, and the independent lyrics panel are left untouched.
+- The initial implementation is awaiting device acceptance on Samsung Music 16.2.46.0; compilation alone is not considered runtime validation.
+
 ### Liquid Glass
 
 - **Mini Player:** an opt-in experimental patch styles the actual inflated Mini Player view with an artwork-tinted translucent surface. It still needs a dedicated device-acceptance pass for controls, clipping, and lifecycle.
 - **Now Playing:** the inline lyrics card has an artwork-tinted glass surface.
-- **Full Player layout redesign:** not implemented; Dev28 is a restrained styling pass over native views.
 - **Library tabs, lists, and dialogs:** not implemented.
 
 ### Happy Man settings
