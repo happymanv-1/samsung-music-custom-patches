@@ -59,7 +59,17 @@ This is the preferred source for inline lyrics. The intended implementation is t
 
 ## Resource observations
 
-The resource table contains named resources for the existing player surfaces, including `full_player_background`, `full_player_lyric_text`, and multiple `mini_player_*` entries (album art sizing, button styling, container height, and background stroke radius). Exact resource IDs and their configuration variants still need to be recorded before any resource replacement is implemented.
+The Full Player resource hierarchy and view IDs below were read from the binary XML layouts in the exact target APK. They are used only for view lookup and reversible runtime styling; no layout resource is replaced.
+
+### Full Player layout map
+
+- `res/_Q.xml` is the primary `full_player` layout. It includes `full_player_album`, `full_player_title`, `full_player_artist`, and `full_player_controller`.
+- `res/xk.xml` includes the album-view layout. `res/PS1.xml` contains the album `ViewPager2` at view ID `0x7f0b02b3`; the transition image is `album_transition_view` at `0x7f0b007e`.
+- The title include is `title` (`0x7f0b062d`); the artist include is `artist` (`0x7f0b00ad`).
+- The controller layout is `res/FV1.xml`. It includes the seek bar (`0x7f0b04f2`), previous (`0x7f0b0470`), play/pause (`0x7f0b045e`), and next (`0x7f0b0409`) controls. Shuffle and repeat are separate controls (`0x7f0b055b` and `0x7f0b04b0`).
+- `res/351.xml` is the native `AppCompatSeekBar`; `res/pB.xml` and `res/C3.xml` are the native title and artist `FixedWidthTextView` layouts. The previous / next controls use Samsung's `MusicImageButton`; play/pause uses `MusicAnimationButton`.
+
+The Dev28 patch looks up only these existing views. It does not replace Samsung's layouts, move controls, install click listeners, or modify playback / seek callbacks. Resource names and obfuscated details are specific to version `16.2.46.0`.
 
 ## Implementation plan
 
