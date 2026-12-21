@@ -7,7 +7,7 @@ An independent [Morphe Patches](https://github.com/MorpheApp) project for Samsun
 **Verified baseline:** `16.2.46.0` (`1624600200`)  
 **Minimum SDK:** 28  
 **Target SDK:** 36  
-**Current development line:** `dev` — Dev28 baseline; Dev28.1 Full Player control refinement under device validation
+**Current development line:** `dev` — Dev30 baseline; Mini Player refinement in progress
 
 ## Project direction
 
@@ -54,7 +54,7 @@ See [DESIGN_DIRECTION.md](docs/DESIGN_DIRECTION.md) and [ROADMAP.md](docs/ROADMA
 
 ### Liquid Glass
 
-- **Mini Player:** an opt-in experimental patch styles the actual inflated Mini Player view with an artwork-tinted translucent surface. It still needs a dedicated device-acceptance pass for controls, clipping, and lifecycle.
+- **Mini Player:** an opt-in patch styles only the actual native Mini Player container with a restrained artwork-tinted glass surface. The refinement reuses the same drawable across track changes, keeps a dedicated tint separate from lyrics, and restores the original background / outline / clipping / elevation on scene detach. Native child views, button listeners, touch targets, and layout parameters remain untouched. Device acceptance is still required.
 - **Now Playing:** the inline lyrics card has an artwork-tinted glass surface.
 - **Library tabs, lists, and dialogs:** not implemented.
 

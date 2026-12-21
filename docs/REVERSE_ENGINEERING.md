@@ -28,7 +28,15 @@ The following class and method descriptors were read from the target DEX files. 
 - Controller class: `Lcom/samsung/android/app/music/player/miniplayer/e;`
 - View/scene setup method: `d(Landroid/view/ViewGroup;Lcom/samsung/context/sdk/samsunganalytics/internal/c;)V`
 - The method contains the diagnostic strings `createUi[Mini]`, `MiniPlayer`, and `attachScene`.
-- Related methods include `j(ViewGroup)` (scene detachment), `o(): View` (view access), and state helpers.
+- Related methods include `j(ViewGroup)` (scene detachment), `o(): View` (view access), and state helpers. The Mini Player album controller is stored in field `m`; the inflated Mini Player container is read from field `k`, and the host context is available from field `j`.
+
+### Mini Player Liquid Glass lifecycle boundary
+
+- The opt-in patch styles only the native Mini Player container held in controller field `k`; artwork sampling reads the current child of the Samsung `MiniPlayerAlbumSwitcher` held by field `m`.
+- The glass drawable records the container's parent as its backdrop source and excludes the container itself. The same drawable is reused while the container and parent remain the same; artwork changes update only its tint.
+- The extension captures the original background, outline provider, `clipToOutline` value, and elevation once per view instance. The verified Mini Player `j(ViewGroup)` scene-detach boundary restores those values before Samsung removes the scene.
+- No child view, button listener, playback callback, touch target, accessibility action, or Mini Player layout parameter is changed by this patch.
+- Delayed artwork refreshes are generation-guarded and invalidated when the scene detaches. Mini Player tint state is kept separate from the Full Player lyrics-card tint.
 
 ### Now Playing / Full Player
 
