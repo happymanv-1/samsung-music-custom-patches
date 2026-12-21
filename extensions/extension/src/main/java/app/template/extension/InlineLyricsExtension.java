@@ -123,6 +123,7 @@ public final class InlineLyricsExtension {
             if (root == null || controller == null) return;
             if (fullPlayerRootRef.get() != root
                 || activeFullPlayerController.get() != controller) return;
+            fullPlayerSceneActive = false;
             dismissLyricsPanel();
             detach(root);
         }
@@ -255,6 +256,8 @@ public final class InlineLyricsExtension {
 
         ViewGroup previousRoot = fullPlayerRootRef.get();
         if (previousRoot != null && previousRoot != root) {
+            fullPlayerSceneActive = false;
+            dismissLyricsPanel();
             removeRootAttachListener(previousRoot);
             detach(previousRoot);
         }
@@ -1504,7 +1507,7 @@ public final class InlineLyricsExtension {
         Dialog dialog = lyricsDialog;
         if (dialog != null && dialog.isShowing()) {
             dialog.dismiss();
-        } else {
+        } else if (lyricsPanelOpen || lyricsPanelNativeView != null) {
             onLyricsPanelDismissed();
         }
     }
