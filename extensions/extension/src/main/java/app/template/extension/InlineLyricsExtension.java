@@ -803,7 +803,7 @@ public final class InlineLyricsExtension {
     }
 
     private static void applyMiniPlayerGlass(View miniPlayerView) {
-        if (miniPlayerView == null || !miniPlayerView.isAttachedToWindow()) return;
+        if (miniPlayerView == null) return;
 
         try {
             MiniPlayerGlassState state = MINI_PLAYER_GLASS_STATES.get(miniPlayerView);
@@ -947,58 +947,6 @@ public final class InlineLyricsExtension {
         Object albumSwitcher = readField(albumController, "a");
         Object currentView = invoke(albumSwitcher, "getCurrentView", new Class<?>[]{});
         return currentView instanceof ImageView ? (ImageView) currentView : null;
-    }
-
-    private static void applyMiniPlayerGlass(View miniPlayerView) {
-        if (miniPlayerView == null) {
-            return;
-        }
-        try {
-            GLASS_BACKDROPS.remove(miniPlayerView);
-            ImageView artwork = null;
-            try {
-                artwork = currentMiniPlayerArtwork();
-            } catch (Exception error) {
-                Log.w(TAG, "Could not read current album switcher image", error);
-            }
-            if (artwork == null || artwork.getDrawable() == null) {
-                artwork = findLargestArtworkView(miniPlayerView, new long[] { 0L });
-            }
-            int tint = artwork == null ? FALLBACK_GLASS_COLOR : sampleViewColor(artwork);
-            activeGlassColor = tint;
-
-            ViewGroup parent = miniPlayerView.getParent() instanceof ViewGroup
-                ? (ViewGroup) miniPlayerView.getParent()
-                : null;
-            Drawable glass;
-            if (parent != null) {
-                GlassBackdropDrawable backdrop = new GlassBackdropDrawable(
-                    miniPlayerView,
-                    parent,
-                    miniPlayerView,
-                    tint,
-                    glassBlurRadiusDp,
-                    glassOpacityPercent,
-                    dp(miniPlayerView.getContext(), 18)
-                );
-                GLASS_BACKDROPS.put(miniPlayerView, backdrop);
-                glass = backdrop;
-            } else {
-                GradientDrawable fallback = createGlassBackground(tint, miniPlayerView.getContext());
-                fallback.setCornerRadius(dp(miniPlayerView.getContext(), 18));
-                glass = fallback;
-            }
-
-            miniPlayerView.setBackground(glass);
-            miniPlayerView.setClipToOutline(true);
-            miniPlayerView.setElevation(dp(miniPlayerView.getContext(), 4));
-            miniPlayerView.invalidate();
-
-            Log.i(TAG, "Mini Player glass applied from current album switcher; tint=#"
-                + Integer.toHexString(tint));
-        } catch (Exception error) {
-            Log.e(TAG, "Mini Player glass styling failed", error);
-        }
     }
 
     private static void scheduleGlassTintUpdate(ViewGroup root, long delayMs) {
