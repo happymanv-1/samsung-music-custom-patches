@@ -1,3 +1,9 @@
+## [1.0.0-dev.24](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.23...v1.0.0-dev.24) (2026-12-21)
+
+### 🐛 Bug Fixes
+
+* **lyrics:** repair fullscreen sync and close lifecycle ([24eb16c](https://github.com/happymanv-1/samsung-music-custom-patches/commit/24eb16ce60e0a93763c2725e78ad0bd8d1e7b6a4))
+
 ## [1.0.0-dev.23](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.22...v1.0.0-dev.23) (2026-12-20)
 
 ### 🐛 Bug Fixes
