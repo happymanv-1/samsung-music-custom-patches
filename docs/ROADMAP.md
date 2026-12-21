@@ -1,6 +1,6 @@
 # Development Roadmap
 
-Baseline: Samsung Music `16.2.46.0`, latest published patch bundle Dev30.
+Baseline: Samsung Music `16.2.46.0`, latest published patch bundle Dev32.
 
 The roadmap is deliberately incremental. Each runtime feature should be developed on its own branch, built in CI, and tested on the target Samsung Music version before the next dependent feature starts.
 
@@ -60,7 +60,7 @@ Device acceptance must confirm the complete action row remains visible and tappa
 
 ## Dev29 — Mini Player refinement
 
-**Implementation candidate; device acceptance is pending.** Improve the existing opt-in Mini Player Liquid Glass patch rather than introducing a duplicate patch.
+**Implementation published in Dev32; device acceptance is pending.** Improve the existing opt-in Mini Player Liquid Glass patch rather than introducing a duplicate patch.
 
 - Apply the artwork-tinted surface to the native Mini Player container only.
 - Reuse the same `GlassBackdropDrawable` when the track artwork changes; update its tint instead of rebuilding and replacing the drawable every time.
@@ -77,9 +77,18 @@ Device acceptance must cover artwork changes, rapid track skipping, dark / brigh
 
 ## Dev30 — Library
 
-- Refine the existing Tracks, Albums, Artists, and Folders surfaces.
-- Improve list spacing, artwork sizing, selection states, and popup menus.
+**First implementation pass in progress; device acceptance is pending.**
+
+- Hook only the verified My Music tab setup method and operate inside its existing ViewPager.
+- Add modest RecyclerView item offsets outside native row bounds: a small vertical gap for lists and balanced horizontal / vertical gaps for grids.
+- Apply soft 8dp list-artwork and 12dp grid-artwork clipping to the existing `thumbnail` views.
+- Give the active My Music tab label a slightly stronger weight while retaining Samsung's native tab selection state and colours.
+- Preserve native adapters, list rows, checkbox / multi-selection behaviour, now-playing indicators, More buttons, popup actions, and accessibility. Do not replace row backgrounds or click listeners.
+- Keep the patch opt-in and restore artwork outlines, tab typography, observers, and item decorations when My Music detaches.
+- Inspect popup-menu hosting and selection visuals as a separate follow-up only after their exact runtime owners are confirmed. Do not theme menus by changing a global popup style shared with other screens.
 - Avoid duplicate library modes or unnecessary new navigation.
+
+Device acceptance must cover Tracks, Albums (grid and list where available), Artists, Folders and nested folder navigation; scrolling; multi-select; checkbox actions; Now Playing indicators; More menus; tab switching; and repeated My Music attach / detach. Confirm that native touch areas, sort / filter actions, and popup menu actions remain unchanged.
 
 ## Dev31 — Lyrics Plus
 

@@ -179,3 +179,38 @@ A separate opt-in patch, `Mini Player Liquid Glass`, has been added using the ve
 - The patch passes the controller instance at method entry. The extension reflects field `k` and styles that view rather than applying a background to the outer host.
 - The translucent glass colour is sampled from the largest visible artwork `ImageView` in the Mini Player view; the same treatment is reused for the inline-lyrics card.
 - Patch is opt-in (`default = false`). It still requires a dedicated device-acceptance pass for touch feedback, clipping, rounded shape, and lifecycle before being marked stable.
+
+## My Music Library hierarchy — Samsung Music 16.2.46.0
+
+The Library's tab host and representative list/grid layouts were decoded from the supplied APK.
+
+### My Music tab host
+
+- Host layout: `res/kD1.xml` (`fragment_my_music_tab`, resource `0x7f0e01bc`).
+- Root: `my_music_tab_container`.
+- Native page host: `MusicViewPager`, ID `0x7f0b067a`.
+- Native tabs: `ScrollableTabLayout`, ID `0x7f0b05dc`.
+- Tab child layout: `res/d9.xml` (`tab_view`); its text label is `tab_text`, ID `0x7f0b05dd`.
+- Verified setup method: `Lcom/samsung/android/app/music/main/E;->x0(View, Bundle, boolean):void`. Its DEX references `viewPager`, `tabLayout`, and the `ScrollableTabAdapter` check.
+
+### Native list and grid rows
+
+- `res/af.xml` is `basics_list_item` (`0x7f0e004d`). It is a reusable OneUi row with `item_view`, `thumbnail`, `thumbnail_stroke`, `text1`, `text2`, `text3`, optional tags, and the native more action.
+- `res/vD.xml` is `basics_grid_item` (`0x7f0e0048`). It uses the same `item_view` / `thumbnail` identifiers and native checkbox / selection children.
+- `res/Pb1.xml` is `list_item_artist` (`0x7f0e0438`), with the native thumbnail, text hierarchy, divider, checkbox, and selection-aware row root.
+- `res/rm.xml` is `list_item_album_detail` (`0x7f0e0437`), used for track rows inside an album detail view; do not confuse it with the top-level Albums page.
+- The common row IDs used by the Library first pass are `item_view` (`0x7f0b0310`) and `thumbnail` (`0x7f0b060f`).
+
+### Folders and album detail
+
+- `res/of.xml` is `folder_list_container` (`0x7f0e01b8`), with a breadcrumb row and a native `OneUiFrameLayout` list container.
+- `res/EV1.xml` is `folder_path_item` (`0x7f0e01b9`), with `folder_name` and `breadcrumb_arrow`.
+- `res/Ii.xml` is `album_detail_recycler_view_list` (`0x7f0e0016`), a detail screen with a native list container; it is not the top-level Albums tab layout.
+
+### Runtime safeguards for Library styling
+
+- `OneUiRecyclerView` extends AndroidX RecyclerView and owns Samsung's native multi-selection / choice-mode behaviour.
+- `ScrollableTabLayout` owns tab selection, scrolling, and native selected/unselected colours. The Dev30 candidate changes only the active label's typeface.
+- Item spacing is added through RecyclerView `ItemDecoration` offsets, outside the row's own bounds. No row LayoutParams, item backgrounds, foreground ripples, checkbox state, adapters, click listeners, or more-menu actions are replaced.
+- Artwork clipping is applied only to the existing `thumbnail` ImageView and is restored when its row detaches or the My Music page leaves the screen.
+- Samsung's SESL popup menu layouts are global/shared resources. The first Dev30 pass does not replace them; popup styling is deferred until the exact Library menu host is verified, to avoid changing dialogs or menus elsewhere in Samsung Music.

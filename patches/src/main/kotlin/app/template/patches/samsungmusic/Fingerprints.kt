@@ -169,3 +169,21 @@ object NativeLyricsVisibilityFingerprint : Fingerprint(
     parameters = listOf("Lcom/samsung/android/app/music/lyrics/v3/e;", "Z"),
     strings = listOf("updateLyricsViewVisibility - ")
 )
+
+
+/** Samsung Music's My Music tab setup, including the native ViewPager and ScrollableTabLayout. */
+object MyMusicTabViewSetupFingerprint : Fingerprint(
+    definingClass = "Lcom/samsung/android/app/music/main/E;",
+    name = "x0",
+    returnType = "V",
+    parameters = listOf(
+        "Landroid/view/View;",
+        "Landroid/os/Bundle;",
+        "Z"
+    ),
+    strings = listOf(
+        "viewPager",
+        "tabLayout",
+        "ViewPager.Adapter should implement ScrollableTabAdapter"
+    )
+)

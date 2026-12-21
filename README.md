@@ -7,7 +7,7 @@ An independent [Morphe Patches](https://github.com/MorpheApp) project for Samsun
 **Verified baseline:** `16.2.46.0` (`1624600200`)  
 **Minimum SDK:** 28  
 **Target SDK:** 36  
-**Current development line:** `dev` — Dev30 baseline; Mini Player refinement in progress
+**Current development line:** `dev` — Dev32 published; Dev30 Library refinement in progress
 
 ## Project direction
 
@@ -58,9 +58,24 @@ See [DESIGN_DIRECTION.md](docs/DESIGN_DIRECTION.md) and [ROADMAP.md](docs/ROADMA
 - **Now Playing:** the inline lyrics card has an artwork-tinted glass surface.
 - **Library tabs, lists, and dialogs:** not implemented.
 
+### Mini Player appearance — Dev32
+
+- Appearance now includes a persisted Mini Player corner-radius slider from 0–28dp. 0dp gives square corners; the default is 18dp.
+- The settings preview follows the slider, and Save / Cancel / Reset preserve the selected value.
+- The radius is applied to the live glass drawable, fallback background, and clipping outline. The independent lyrics capsule radius is not changed.
+- This is the final planned Mini Player appearance change; future work moves to the Library.
+
+### Library theme refinement — Dev30 candidate
+
+- The first pass targets only Samsung Music's existing My Music ViewPager and its native `OneUiRecyclerView` pages.
+- Native rows and grid tiles receive modest item spacing outside their content bounds; existing album / artist artwork gets soft rounded clipping (8dp in lists, 12dp in grids).
+- The active My Music tab label receives a slightly stronger typeface while Samsung's selected state and text colours remain native.
+- Native row backgrounds, checkboxes, multi-selection, Now Playing indicators, More actions, sort / filter actions, popup menu actions, and click listeners are not replaced.
+- The patch is opt-in. Runtime acceptance on Samsung Music 16.2.46.0 is pending; compilation alone does not establish device behaviour.
+
 ### Happy Man settings
 
-The Happy Man Settings entry now provides one compact glass-appearance panel: a restrained Mini Player preview, backdrop blur, tint opacity, and Save / Cancel / Reset. No playback, lyrics, or Samsung navigation code is changed by this settings refinement.
+The Happy Man Settings entry provides one compact glass-appearance panel: a restrained Mini Player preview, backdrop blur, tint opacity, Mini Player corner radius, and Save / Cancel / Reset. No playback or lyrics code is changed by the corner-radius control.
 
 ## Compatibility and validation
 

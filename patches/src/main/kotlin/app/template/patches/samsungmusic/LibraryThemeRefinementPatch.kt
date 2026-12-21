@@ -1,0 +1,34 @@
+package app.template.patches.samsungmusic
+
+import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
+import app.morphe.patcher.patch.patch
+import app.template.patches.shared.Constants.SAMSUNG_MUSIC
+
+private const val LIBRARY_THEME_EXTENSION =
+    "Lapp/template/extension/LibraryThemeRefinementExtension;"
+
+/**
+ * Adds restrained spacing and artwork treatment to Samsung Music's native My Music library.
+ *
+ * The native list/grid adapters, row layouts, selection controls, popup actions,
+ * and navigation remain unchanged. The extension adds RecyclerView item offsets,
+ * reversible artwork clipping, and selected-tab typography only.
+ */
+@Suppress("unused")
+val libraryThemeRefinementPatch = patch(
+    name = "Library theme refinement",
+    description = "Adds calmer list/grid spacing, softly rounded artwork and clearer active My Music tab typography.",
+    default = false
+) {
+    compatibleWith(SAMSUNG_MUSIC)
+    extendWith("extensions/extension.mpe")
+
+    execute {
+        // x0(View, Bundle, boolean) is the verified My Music view-setup method.
+        // Capture the root View immediately; runtime styling is deferred until layout.
+        MyMusicTabViewSetupFingerprint.method.addInstructions(
+            0,
+            "invoke-static { p1 }, $LIBRARY_THEME_EXTENSION->attach(Landroid/view/View;)V"
+        )
+    }
+}
