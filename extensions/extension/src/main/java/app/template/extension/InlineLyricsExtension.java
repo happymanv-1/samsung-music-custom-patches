@@ -1942,8 +1942,12 @@ public final class InlineLyricsExtension {
             lastRenderedLineIndex = lineIndex;
         }
         lastRenderFailureSignature = null;
-        if (textView.getVisibility() != View.VISIBLE) {
-            textView.setVisibility(View.VISIBLE);
+        if (external == null || external == textView) {
+            if (textView.getVisibility() != View.VISIBLE) {
+                textView.setVisibility(View.VISIBLE);
+            }
+        } else if (textView.getVisibility() != View.GONE) {
+            textView.setVisibility(View.GONE);
         }
     }
 
