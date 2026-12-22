@@ -467,10 +467,10 @@ public final class InlineLyricsExtension {
             if (maximumCardTop >= minimumCardTop) {
                 desiredCardTop = minimumCardTop + (maximumCardTop - minimumCardTop) / 2;
             } else {
-                // Prioritise keeping the title/artist readable. If Samsung briefly
-                // reports a transient action row, use the lower safe band instead
-                // of placing the card on top of the song metadata.
-                desiredCardTop = Math.max(minimumCardTop, safeBottom - cardHeight);
+                // When the gap is briefly smaller than the card, keep the card
+                // immediately below the metadata. Never push it back over the
+                // title/artist merely to satisfy the safe-bottom heuristic.
+                desiredCardTop = minimumCardTop;
             }
 
             // Convert the desired position in Full Player coordinates into the
