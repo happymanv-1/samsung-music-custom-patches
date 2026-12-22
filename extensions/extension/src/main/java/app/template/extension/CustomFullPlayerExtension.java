@@ -1,5 +1,6 @@
 package app.template.extension;
 
+import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -22,7 +23,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
-import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -153,8 +153,6 @@ public final class CustomFullPlayerExtension {
         Bitmap lastArtworkBitmap;
         Drawable lastArtworkDrawable;
         View.OnLayoutChangeListener layoutListener;
-        ViewTreeObserver.OnGlobalLayoutListener globalLayoutListener;
-        ViewTreeObserver registeredTreeObserver;
         Runnable ticker;
         boolean active = true;
         boolean layoutReady;
@@ -680,22 +678,6 @@ public final class CustomFullPlayerExtension {
             };
             root.addOnLayoutChangeListener(state.layoutListener);
         }
-        if (state.globalLayoutListener == null) {
-            state.globalLayoutListener = () -> {
-                if (state.active) layoutSurface(state);
-            };
-        }
-        ViewTreeObserver observer = root.getViewTreeObserver();
-        if (observer.isAlive() && state.registeredTreeObserver != observer) {
-            if (state.registeredTreeObserver != null
-                && state.registeredTreeObserver.isAlive()) {
-                state.registeredTreeObserver.removeOnGlobalLayoutListener(
-                    state.globalLayoutListener
-                );
-            }
-            observer.addOnGlobalLayoutListener(state.globalLayoutListener);
-            state.registeredTreeObserver = observer;
-        }
     }
 
     private static void layoutSurface(PlayerState state) {
@@ -1002,15 +984,7 @@ public final class CustomFullPlayerExtension {
             if (state.layoutListener != null) {
                 root.removeOnLayoutChangeListener(state.layoutListener);
             }
-            if (state.globalLayoutListener != null
-                && state.registeredTreeObserver != null
-                && state.registeredTreeObserver.isAlive()) {
-                state.registeredTreeObserver.removeOnGlobalLayoutListener(
-                    state.globalLayoutListener
-                );
-            }
         }
-        state.registeredTreeObserver = null;
 
         restoreNative(state);
         removeOverlay(state);
