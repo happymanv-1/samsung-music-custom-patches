@@ -11,7 +11,6 @@ import android.widget.ScrollView;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.Insets;
 import android.graphics.Outline;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -407,7 +406,7 @@ public final class InlineLyricsExtension {
             if (maximumCardTop >= minimumCardTop) {
                 desiredCardTop = minimumCardTop + (maximumCardTop - minimumCardTop) / 2;
             } else {
-                // Never place the expanded card over the native action row.
+                // Never place the fixed three-line card over the native action row.
                 // The previous fallback chose minimumCardTop, even when that
                 // put the card below the maximum safe top and directly on top
                 // of the playlist/favourite/plus controls.
@@ -1623,8 +1622,9 @@ public final class InlineLyricsExtension {
         if (lineIndex >= 0 && model != null) {
             try {
                 int count = ((Number) invoke(model, "getCount", new Class<?>[]{})).intValue();
-                int start = Math.max(0, lineIndex - 1);
-                int end = Math.min(count - 1, lineIndex + 1);
+                int start = Math.max(0, Math.min(lineIndex - 1, count - 3));
+                start = Math.max(0, start);
+                int end = Math.min(count - 1, start + 2);
                 SpannableStringBuilder threeLines = new SpannableStringBuilder();
                 for (int i = start; i <= end; i++) {
                     Object line = invoke(model, "t0", new Class<?>[]{int.class}, i);
