@@ -177,6 +177,16 @@ public final class FullPlayerLayoutRefinementExtension {
         ViewGroup common = findCommonContainer(buttons, root);
         if (common == null || common.getWidth() <= 0 || common.getHeight() <= 0) return;
 
+        // In this Samsung layout the controls can share the Full Player root itself.
+        // Replacing a full-scene root background to draw a tiny transport capsule
+        // couples independent scene extensions and can leave an orphaned drawable
+        // during swipe-dismiss / scene reuse. Prefer native controls and the native
+        // root surface over this optional decoration.
+        if (common == root) {
+            if (state.transportParent != null) restoreTransportSurface(state);
+            return;
+        }
+
         int[] parentPosition = new int[2];
         common.getLocationInWindow(parentPosition);
 
@@ -250,17 +260,7 @@ public final class FullPlayerLayoutRefinementExtension {
         Drawable pill = new InsetDrawable(
             capsule, insetLeft, insetTop, insetRight, insetBottom
         );
-        Drawable original = state.originalTransportBackground;
-        if (common == root && original != null) {
-            // The native controls live directly under the Full Player root
-            // (their XML include is a merge). Keep the artwork backdrop below
-            // the measured pill instead of replacing that full-screen layer.
-            state.appliedTransportBackground = new android.graphics.drawable.LayerDrawable(
-                new Drawable[] { original, pill }
-            );
-        } else {
-            state.appliedTransportBackground = pill;
-        }
+        state.appliedTransportBackground = pill;
         common.setBackground(state.appliedTransportBackground);
         // InsetDrawable reports the space around the pill as drawable padding.
         // Never allow that decorative inset to become the View's content padding:
@@ -353,6 +353,17 @@ public final class FullPlayerLayoutRefinementExtension {
             PlayerState state = STATES.get(root);
             if (state != null && state.controller.get() == controller) clearState(state);
         });
+    }
+
+    /**
+     * Restore this extension's measured transport surface before the Now Playing
+     * extension restores the Full Player root background. This makes cleanup
+     * independent of the order in which the two OEM detach hooks are inserted.
+     */
+    static void restoreForRoot(ViewGroup root) {
+        if (root == null) return;
+        PlayerState state = STATES.get(root);
+        if (state != null) clearState(state);
     }
 
     /** Final disposal boundary for the Full Player controller. */
