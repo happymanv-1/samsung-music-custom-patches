@@ -13,7 +13,7 @@ import app.template.patches.shared.Constants.SAMSUNG_MUSIC
 @Suppress("unused")
 val auroraGlassExperiencePatch = patch(
     name = "Aurora Glass experience",
-    description = "Applies the artwork-derived static Aurora background, floating Library actions, refined My Music tabs, square album art, circular seek thumb, glass transport capsule, expandable lyrics capsule, Mini Player glass and optional slow movement (off by default).",
+    description = "Applies the static blurred album-art background, floating Library actions, refined My Music tabs, native album-art layout, circular seek thumb, glass transport capsule, expandable lyrics capsule, Mini Player glass and optional slow movement (off by default).",
     default = true
 ) {
     compatibleWith(SAMSUNG_MUSIC)
