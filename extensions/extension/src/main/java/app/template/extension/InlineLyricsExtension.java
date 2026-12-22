@@ -1067,13 +1067,49 @@ public final class InlineLyricsExtension {
      * measurement and squeeze the whole Full Player during repeated scene transitions.
      */
     private static ViewGroup findLyricsOverlayHost(ViewGroup root) {
+        if (root == null || root.getWidth() <= 0 || root.getHeight() <= 0) return null;
+
+        // Dev52 correctly scopes all player lookups to controller_root, but that
+        // container is not necessarily a FrameLayout. Keep the overlay in the
+        // original fullscreen ContentFrameLayout when it is a safe FrameLayout
+        // ancestor; geometry and metadata remain measured against controller_root.
+        ViewGroup sceneHost = fullPlayerSceneHostRef.get();
+        if (sceneHost instanceof FrameLayout
+            && sceneHost.isAttachedToWindow()
+            && sceneHost.getWidth() >= root.getWidth() * 0.80f
+            && sceneHost.getHeight() >= root.getHeight() * 0.80f
+            && isViewDescendantOf(root, sceneHost)) {
+            Log.i(TAG, "Using fullscreen scene FrameLayout as lyrics overlay host: "
+                + sceneHost.getClass().getName()
+                + ", hostSize=" + sceneHost.getWidth() + "x" + sceneHost.getHeight()
+                + ", playerRoot=" + root.getWidth() + "x" + root.getHeight());
+            return sceneHost;
+        }
+
+        // If controller_root itself is a FrameLayout, it remains the safest host.
         if (root instanceof FrameLayout) return root;
         if (root.getWidth() <= 0 || root.getHeight() <= 0) return null;
 
         ViewGroup[] best = new ViewGroup[] { null };
         long[] bestArea = new long[] { 0L };
         findLyricsOverlayHost(root, root, best, bestArea);
+        if (best[0] == null) {
+            Log.w(TAG, "No safe FrameLayout overlay host: sceneHost="
+                + (sceneHost == null ? "null" : sceneHost.getClass().getName())
+                + ", playerRoot=" + root.getClass().getName()
+                + ", playerRootSize=" + root.getWidth() + "x" + root.getHeight());
+        }
         return best[0];
+    }
+
+    private static boolean isViewDescendantOf(View child, ViewGroup ancestor) {
+        View current = child;
+        while (current != null) {
+            if (current == ancestor) return true;
+            if (!(current.getParent() instanceof View)) return false;
+            current = (View) current.getParent();
+        }
+        return false;
     }
 
     private static void findLyricsOverlayHost(
