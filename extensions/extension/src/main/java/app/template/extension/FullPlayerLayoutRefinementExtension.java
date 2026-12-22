@@ -39,6 +39,7 @@ public final class FullPlayerLayoutRefinementExtension {
 
     private static final WeakHashMap<ViewGroup, PlayerState> STATES = new WeakHashMap<>();
     private static PlayerState activeState;
+    private static volatile long attachGeneration;
 
     private FullPlayerLayoutRefinementExtension() {
     }
@@ -75,12 +76,14 @@ public final class FullPlayerLayoutRefinementExtension {
     /** Called at the beginning of Samsung's Full Player scene setup. */
     public static void attachAfter(Object controller, ViewGroup sceneHost) {
         if (controller == null || sceneHost == null) return;
-        MAIN.post(() -> resolveAndAttach(controller, sceneHost, 0));
+        final long generation = ++attachGeneration;
+        MAIN.post(() -> resolveAndAttach(controller, sceneHost, generation, 0));
     }
 
     private static void resolveAndAttach(
-        Object controller, ViewGroup sceneHost, int attempt
+        Object controller, ViewGroup sceneHost, long generation, int attempt
     ) {
+        if (generation != attachGeneration) return;
         View candidate = sceneHost.getId() == FULL_PLAYER_CONTENT_ROOT_ID
             ? sceneHost
             : sceneHost.findViewById(FULL_PLAYER_CONTENT_ROOT_ID);
@@ -95,7 +98,7 @@ public final class FullPlayerLayoutRefinementExtension {
         }
         if (attempt < 24) {
             MAIN.postDelayed(
-                () -> resolveAndAttach(controller, sceneHost, attempt + 1), 120L
+                () -> resolveAndAttach(controller, sceneHost, generation, attempt + 1), 120L
             );
         } else {
             Log.w(TAG, "Could not resolve controller_root; skipping Full Player styling "
@@ -375,7 +378,9 @@ public final class FullPlayerLayoutRefinementExtension {
     /** Restore all extension-owned surfaces before Samsung detaches the scene. */
     public static void detach(Object controller, ViewGroup sceneHost) {
         if (controller == null || sceneHost == null) return;
+        final long generation = ++attachGeneration;
         MAIN.post(() -> {
+            if (generation != attachGeneration) return;
             View candidate = sceneHost.getId() == FULL_PLAYER_CONTENT_ROOT_ID
                 ? sceneHost
                 : sceneHost.findViewById(FULL_PLAYER_CONTENT_ROOT_ID);
@@ -397,7 +402,9 @@ public final class FullPlayerLayoutRefinementExtension {
     /** Final disposal boundary for the Full Player controller. */
     public static void release(Object controller) {
         if (controller == null) return;
+        final long generation = ++attachGeneration;
         MAIN.post(() -> {
+            if (generation != attachGeneration) return;
             PlayerState state = activeState;
             if (state != null && state.controller.get() == controller) clearState(state);
         });
