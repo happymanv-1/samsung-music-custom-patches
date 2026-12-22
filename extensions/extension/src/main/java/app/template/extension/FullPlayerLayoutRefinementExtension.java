@@ -56,6 +56,11 @@ public final class FullPlayerLayoutRefinementExtension {
         Drawable appliedTransportBackground;
         float originalTransportElevation;
         boolean transportBackgroundCaptured;
+        int originalTransportPaddingStart;
+        int originalTransportPaddingTop;
+        int originalTransportPaddingEnd;
+        int originalTransportPaddingBottom;
+        boolean transportPaddingCaptured;
 
         View.OnLayoutChangeListener rootLayoutListener;
         boolean active = true;
@@ -207,7 +212,12 @@ public final class FullPlayerLayoutRefinementExtension {
             state.transportParent = common;
             state.originalTransportBackground = common.getBackground();
             state.originalTransportElevation = common.getElevation();
+            state.originalTransportPaddingStart = common.getPaddingStart();
+            state.originalTransportPaddingTop = common.getPaddingTop();
+            state.originalTransportPaddingEnd = common.getPaddingEnd();
+            state.originalTransportPaddingBottom = common.getPaddingBottom();
             state.transportBackgroundCaptured = true;
+            state.transportPaddingCaptured = true;
         } else if (common.getBackground() != state.appliedTransportBackground) {
             // Another Samsung / player extension may have installed the Aurora
             // backdrop after this patch's first pass. Adopt that as the new base.
@@ -252,6 +262,10 @@ public final class FullPlayerLayoutRefinementExtension {
             state.appliedTransportBackground = pill;
         }
         common.setBackground(state.appliedTransportBackground);
+        // InsetDrawable reports the space around the pill as drawable padding.
+        // Never allow that decorative inset to become the View's content padding:
+        // it was shrinking the entire Full Player root on each scene re-entry.
+        restoreTransportPadding(state);
         common.setElevation(state.originalTransportElevation);
     }
 
@@ -297,6 +311,17 @@ public final class FullPlayerLayoutRefinementExtension {
         return false;
     }
 
+    private static void restoreTransportPadding(PlayerState state) {
+        ViewGroup parent = state.transportParent;
+        if (parent == null || !state.transportPaddingCaptured) return;
+        parent.setPaddingRelative(
+            state.originalTransportPaddingStart,
+            state.originalTransportPaddingTop,
+            state.originalTransportPaddingEnd,
+            state.originalTransportPaddingBottom
+        );
+    }
+
     private static void restoreTransportSurface(PlayerState state) {
         if (state.transportParent != null && state.transportBackgroundCaptured) {
             // Do not overwrite a newer background installed by the independent
@@ -305,12 +330,20 @@ public final class FullPlayerLayoutRefinementExtension {
                 state.transportParent.setBackground(state.originalTransportBackground);
                 state.transportParent.setElevation(state.originalTransportElevation);
             }
+            // Restore layout geometry even when another extension has already
+            // replaced the background drawable. This prevents inset accumulation.
+            restoreTransportPadding(state);
         }
         state.transportParent = null;
         state.originalTransportBackground = null;
         state.appliedTransportBackground = null;
         state.originalTransportElevation = 0.0f;
         state.transportBackgroundCaptured = false;
+        state.originalTransportPaddingStart = 0;
+        state.originalTransportPaddingTop = 0;
+        state.originalTransportPaddingEnd = 0;
+        state.originalTransportPaddingBottom = 0;
+        state.transportPaddingCaptured = false;
     }
 
     /** Restore all extension-owned surfaces before Samsung detaches the scene. */

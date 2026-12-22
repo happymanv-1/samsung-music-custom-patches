@@ -63,6 +63,7 @@ public final class InlineLyricsExtension {
     private static final int FALLBACK_GLASS_COLOR = Color.rgb(78, 55, 52);
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final WeakHashMap<ViewGroup, FrameLayout> OVERLAYS = new WeakHashMap<>();
+    private static final WeakHashMap<ViewGroup, ViewGroup> OVERLAY_HOSTS = new WeakHashMap<>();
     private static final WeakHashMap<ViewGroup, PlayerRootAttachListener> DETACH_LISTENERS =
         new WeakHashMap<>();
     private static final WeakHashMap<ViewGroup, CardPositionObserver> POSITION_OBSERVERS =
@@ -160,18 +161,39 @@ public final class InlineLyricsExtension {
 
         private final WeakReference<ViewGroup> rootRef;
         private final WeakReference<Object> controllerRef;
+        private final Runnable pendingDetach;
 
         PlayerRootAttachListener(ViewGroup root, Object controller) {
             rootRef = new WeakReference<>(root);
             controllerRef = new WeakReference<>(controller);
+            pendingDetach = () -> {
+                ViewGroup currentRoot = rootRef.get();
+                Object currentController = controllerRef.get();
+                if (currentRoot == null || currentController == null
+                    || !fullPlayerSceneActive
+                    || fullPlayerRootRef.get() != currentRoot
+                    || activeFullPlayerController.get() != currentController
+                    || currentRoot.isAttachedToWindow()) return;
+
+                // Scene transitions can temporarily detach and reattach the same
+                // host. Only treat it as a real exit if it stays detached.
+                fullPlayerSceneActive = false;
+                dismissLyricsPanel();
+                detach(currentRoot);
+            };
         }
 
         boolean belongsTo(Object controller) {
             return controllerRef.get() == controller;
         }
 
+        void cancelPendingDetach() {
+            MAIN.removeCallbacks(pendingDetach);
+        }
+
         @Override
         public void onViewAttachedToWindow(View view) {
+            cancelPendingDetach();
             ViewGroup root = rootRef.get();
             Object controller = controllerRef.get();
             if (root == null || controller == null) return;
@@ -185,12 +207,15 @@ public final class InlineLyricsExtension {
         public void onViewDetachedFromWindow(View view) {
             ViewGroup root = rootRef.get();
             Object controller = controllerRef.get();
-            if (root == null || controller == null) return;
-            if (fullPlayerRootRef.get() != root
+            if (root == null || controller == null
+                || !fullPlayerSceneActive
+                || fullPlayerRootRef.get() != root
                 || activeFullPlayerController.get() != controller) return;
-            fullPlayerSceneActive = false;
-            dismissLyricsPanel();
-            detach(root);
+
+            // Do not tear down the lyrics layer on a transient detach during the
+            // Full Player's scene/transition animation.
+            cancelPendingDetach();
+            MAIN.postDelayed(pendingDetach, 420L);
         }
     }
 
@@ -268,13 +293,15 @@ public final class InlineLyricsExtension {
         private void updatePosition() {
             ViewGroup root = rootRef.get();
             TextView card = cardRef.get();
-            if (root == null || card == null || root.getHeight() <= 0) return;
+            if (root == null || card == null || !root.isAttachedToWindow()
+                || root.getWidth() <= 0 || root.getHeight() <= 0) return;
 
             ViewGroup.LayoutParams rawParams = card.getLayoutParams();
             // The card is inside our FrameLayout. Never cast Samsung's ConstraintLayout params.
             if (!(rawParams instanceof FrameLayout.LayoutParams)) return;
 
             FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) rawParams;
+            int height = root.getHeight();
             int actionRowTop = Integer.MAX_VALUE;
             int measuredAnchors = 0;
 
@@ -282,7 +309,8 @@ public final class InlineLyricsExtension {
             // queue/list, favourite, and add-to-playlist. It must never cover them.
             for (WeakReference<View> reference : actionAnchors) {
                 View anchor = reference.get();
-                if (anchor == null || anchor.getVisibility() != View.VISIBLE || anchor.getHeight() <= 0) {
+                if (anchor == null || anchor.getVisibility() != View.VISIBLE
+                    || anchor.getHeight() <= 0 || !anchor.isLaidOut()) {
                     continue;
                 }
                 int[] rootPosition = new int[2];
@@ -290,48 +318,62 @@ public final class InlineLyricsExtension {
                 root.getLocationInWindow(rootPosition);
                 anchor.getLocationInWindow(anchorPosition);
                 int anchorTopInRoot = anchorPosition[1] - rootPosition[1];
+                if (anchorTopInRoot < 0 || anchorTopInRoot > height) continue;
                 actionRowTop = Math.min(actionRowTop, anchorTopInRoot);
                 measuredAnchors++;
             }
 
-            int desiredBottomMargin;
-            int cardHeight = card.getHeight() > 0 ? card.getHeight() : card.getMeasuredHeight();
+            int cardHeight = card.getHeight() > 0
+                ? card.getHeight()
+                : card.getMeasuredHeight();
+            if (cardHeight <= 0) cardHeight = dp(root.getContext(), 54);
 
-            if (measuredAnchors > 0) {
-                int gap = dp(root.getContext(), 20);
+            int gap = dp(root.getContext(), 20);
+            int safeTop = Math.round(height * 0.24f);
+            int safeBottom = Math.round(height * 0.82f);
+            int fallbackTop = Math.round(height * 0.56f - cardHeight * 0.5f);
+            int desiredCardTop = fallbackTop;
+
+            if (measuredAnchors > 0
+                && actionRowTop > safeTop + cardHeight + gap
+                && actionRowTop < height - dp(root.getContext(), 12)) {
+                int availableTop = safeTop;
                 View artist = root.findViewById(ARTIST_VIEW_ID);
-                int artistBottom = 0;
-                if (artist != null && artist.getVisibility() == View.VISIBLE && artist.getHeight() > 0) {
+                if (artist != null && artist.getVisibility() == View.VISIBLE
+                    && artist.isLaidOut() && artist.getHeight() > 0) {
                     int[] rootPosition = new int[2];
                     int[] artistPosition = new int[2];
                     root.getLocationInWindow(rootPosition);
                     artist.getLocationInWindow(artistPosition);
-                    artistBottom = artistPosition[1] - rootPosition[1] + artist.getHeight();
+                    int candidateArtistBottom = artistPosition[1] - rootPosition[1]
+                        + artist.getHeight();
+                    if (candidateArtistBottom > safeTop
+                        && candidateArtistBottom + gap < actionRowTop - gap) {
+                        availableTop = candidateArtistBottom + gap;
+                    }
                 }
 
-                int availableTop = artistBottom > 0
-                    ? artistBottom + gap
-                    : Math.round(actionRowTop * 0.55f);
                 int availableBottom = actionRowTop - gap;
-
-                if (cardHeight > 0 && availableBottom - availableTop >= cardHeight) {
-                    // Center the floating lyric capsule in the free band between
-                    // the artist label and the queue/favourite action row.
-                    int cardTop = availableTop + (availableBottom - availableTop - cardHeight) / 2;
-                    desiredBottomMargin = root.getHeight() - cardTop - cardHeight;
-                } else {
-                    // On compact layouts, keep the card directly above the action row.
-                    desiredBottomMargin = root.getHeight()
-                        - actionRowTop + dp(root.getContext(), 20);
+                if (availableBottom - availableTop >= cardHeight) {
+                    desiredCardTop = availableTop
+                        + (availableBottom - availableTop - cardHeight) / 2;
+                } else if (availableBottom - safeTop >= cardHeight) {
+                    desiredCardTop = availableBottom - cardHeight;
                 }
-            } else {
-                // Initial-measure fallback is deliberately high enough to avoid
-                // the native action row and transport controls until their views lay out.
-                desiredBottomMargin = Math.round(root.getHeight() * 0.38f);
             }
 
-            desiredBottomMargin = Math.max(dp(root.getContext(), 8), desiredBottomMargin);
-            if (params.bottomMargin != desiredBottomMargin) {
+            // During scene transitions Samsung briefly reports action anchors near
+            // the top edge. Clamp the card to a stable central band instead of
+            // converting that transient coordinate into a near-screen-height margin.
+            int minCardTop = safeTop;
+            int maxCardTop = Math.max(minCardTop, safeBottom - cardHeight);
+            desiredCardTop = Math.max(minCardTop, Math.min(maxCardTop, desiredCardTop));
+
+            int desiredBottomMargin = Math.max(
+                dp(root.getContext(), 8),
+                height - desiredCardTop - cardHeight
+            );
+            if (Math.abs(params.bottomMargin - desiredBottomMargin) > dp(root.getContext(), 2)) {
                 params.bottomMargin = desiredBottomMargin;
                 card.setLayoutParams(params);
             }
@@ -413,22 +455,46 @@ public final class InlineLyricsExtension {
             if (requestGeneration != fullPlayerAttachGeneration
                 || activeFullPlayerController.get() != controller
                 || fullPlayerRootRef.get() != root) return;
-            attach(root);
+            ensureRootAttachListener(root, controller);
+            attach(root, 0);
         });
-        if (!posted) Log.w(TAG, "attachAfter: View.post returned false");
+        if (!posted) {
+            Log.w(TAG, "attachAfter: View.post returned false; posting on main handler");
+            MAIN.post(() -> attach(root, 0));
+        }
     }
 
     /** Called after the Full Player scene has been attached. */
     public static void attach(ViewGroup root) {
+        attach(root, 0);
+    }
+
+    private static void attach(ViewGroup root, int attempt) {
         if (root == null) return;
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            MAIN.post(() -> attach(root));
+            MAIN.post(() -> attach(root, attempt));
             return;
         }
 
         Object controller = activeFullPlayerController.get();
         if (!fullPlayerSceneActive
             || controller == null || fullPlayerRootRef.get() != root) return;
+
+        // Register before checking measurement so an initially detached scene can
+        // resume when Samsung attaches it to the player host.
+        ensureRootAttachListener(root, controller);
+
+        if (!root.isAttachedToWindow() || root.getWidth() <= 0 || root.getHeight() <= 0) {
+            scheduleAttachRetry(root, attempt, "Full Player host is not attached/measured");
+            return;
+        }
+
+        ViewGroup overlayHost = findLyricsOverlayHost(root);
+        if (overlayHost == null) {
+            scheduleAttachRetry(root, attempt,
+                "No safe full-size FrameLayout host found for the lyrics overlay");
+            return;
+        }
 
         if (activeRoot != null && activeRoot != root) {
             TextView oldText = activeText;
@@ -438,7 +504,11 @@ public final class InlineLyricsExtension {
 
         TextView nextText;
         try {
-            nextText = findOrCreateTextView(root);
+            nextText = findOrCreateTextView(root, overlayHost);
+            if (nextText == null) {
+                scheduleAttachRetry(root, attempt, "Lyrics overlay host is not ready");
+                return;
+            }
         } catch (RuntimeException error) {
             Log.e(TAG, "attach: could not create overlay", error);
             activeRoot = null;
@@ -448,8 +518,7 @@ public final class InlineLyricsExtension {
 
         activeRoot = root;
         activeText = nextText;
-        ensureRootAttachListener(root, controller);
-        ensureCardPositionObserver(root, nextText);
+        ensureCardPositionObserver(overlayHost, nextText);
         loadGlassSettings(root.getContext());
 
         // FullPlayer.k.u() is hooked at its return point as well. This attach-time
@@ -457,7 +526,9 @@ public final class InlineLyricsExtension {
         suppressAlbumArtworkLyricsTap(controller);
 
         Log.i(TAG, "attach: overlay ready; root=" + root.getClass().getName()
-            + ", children=" + root.getChildCount());
+            + ", host=" + overlayHost.getClass().getName()
+            + ", rootSize=" + root.getWidth() + "x" + root.getHeight()
+            + ", hostSize=" + overlayHost.getWidth() + "x" + overlayHost.getHeight());
         scheduleGlassTintUpdate(root, 180L);
 
         if (!lyricsPanelOpen && !tickerScheduled) {
@@ -467,11 +538,31 @@ public final class InlineLyricsExtension {
         }
     }
 
+    private static void scheduleAttachRetry(ViewGroup root, int attempt, String reason) {
+        if (attempt >= 8) {
+            Log.w(TAG, "attach: giving up after measured retries; " + reason
+                + ", root=" + root.getClass().getName());
+            return;
+        }
+        final long generation = fullPlayerAttachGeneration;
+        MAIN.postDelayed(() -> {
+            if (generation != fullPlayerAttachGeneration
+                || !fullPlayerSceneActive
+                || fullPlayerRootRef.get() != root
+                || !root.isAttachedToWindow()) return;
+            attach(root, attempt + 1);
+        }, 140L);
+    }
+
     private static void ensureRootAttachListener(ViewGroup root, Object controller) {
         synchronized (DETACH_LISTENERS) {
             PlayerRootAttachListener existing = DETACH_LISTENERS.get(root);
-            if (existing != null && existing.belongsTo(controller)) return;
+            if (existing != null && existing.belongsTo(controller)) {
+                existing.cancelPendingDetach();
+                return;
+            }
             if (existing != null) {
+                existing.cancelPendingDetach();
                 root.removeOnAttachStateChangeListener(existing);
                 DETACH_LISTENERS.remove(root);
             }
@@ -488,7 +579,10 @@ public final class InlineLyricsExtension {
             listener = DETACH_LISTENERS.remove(root);
         }
         // Unregister unconditionally, even if Android is already dispatching detach.
-        if (listener != null) root.removeOnAttachStateChangeListener(listener);
+        if (listener != null) {
+            listener.cancelPendingDetach();
+            root.removeOnAttachStateChangeListener(listener);
+        }
     }
 
     private static void ensureCardPositionObserver(ViewGroup root, TextView card) {
@@ -670,30 +764,80 @@ public final class InlineLyricsExtension {
         });
     }
 
-    private static TextView findOrCreateTextView(ViewGroup root) {
+    /**
+     * The overlay is attached only to a full-size FrameLayout. Adding a MATCH_PARENT
+     * child to an arbitrary native ViewGroup can change LinearLayout/ConstraintLayout
+     * measurement and squeeze the whole Full Player during repeated scene transitions.
+     */
+    private static ViewGroup findLyricsOverlayHost(ViewGroup root) {
+        if (root instanceof FrameLayout) return root;
+        if (root.getWidth() <= 0 || root.getHeight() <= 0) return null;
+
+        ViewGroup[] best = new ViewGroup[] { null };
+        long[] bestArea = new long[] { 0L };
+        findLyricsOverlayHost(root, root, best, bestArea);
+        return best[0];
+    }
+
+    private static void findLyricsOverlayHost(
+        View view, ViewGroup root, ViewGroup[] best, long[] bestArea
+    ) {
+        if (view instanceof FrameLayout) {
+            ViewGroup candidate = (ViewGroup) view;
+            boolean fillsHost = candidate.getWidth() >= root.getWidth() * 0.80f
+                && candidate.getHeight() >= root.getHeight() * 0.80f;
+            int anchorCount = 0;
+            for (int id : ACTION_ROW_ANCHOR_IDS) {
+                if (candidate.findViewById(id) != null) anchorCount++;
+            }
+            long area = (long) candidate.getWidth() * candidate.getHeight();
+            if (fillsHost && anchorCount >= 2 && area > bestArea[0]) {
+                best[0] = candidate;
+                bestArea[0] = area;
+            }
+        }
+
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                findLyricsOverlayHost(group.getChildAt(i), root, best, bestArea);
+            }
+        }
+    }
+
+    private static TextView findOrCreateTextView(ViewGroup root, ViewGroup overlayHost) {
         FrameLayout overlay = OVERLAYS.get(root);
-        if (overlay != null && overlay.getParent() == root && overlay.getChildCount() > 0) {
+        ViewGroup savedHost = OVERLAY_HOSTS.get(root);
+        if (overlay != null && savedHost == overlayHost
+            && overlay.getParent() == overlayHost && overlay.getChildCount() > 0) {
             return (TextView) overlay.getChildAt(0);
         }
 
-        Context context = root.getContext();
-        overlay = new FrameLayout(context);
+        if (overlay != null && savedHost != null && overlay.getParent() == savedHost) {
+            releaseCardPositionObserver(savedHost);
+            savedHost.removeView(overlay);
+        }
+        overlay = new FrameLayout(overlayHost.getContext());
+        OVERLAYS.remove(root);
+        OVERLAY_HOSTS.remove(root);
+        Context context = overlayHost.getContext();
         overlay.setClipChildren(false);
         overlay.setClipToPadding(false);
         overlay.setClickable(false);
         overlay.setFocusable(false);
         overlay.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
 
-        // A full-size transparent layer lets the lyric card sit above the existing player UI
-        // without changing the app's own layout hierarchy or intercepting touch events.
-        root.addView(
+        // Use a FrameLayout-only host so this MATCH_PARENT overlay never participates
+        // in Samsung's native list/constraint measurement or changes player bounds.
+        overlayHost.addView(
             overlay,
-            new ViewGroup.LayoutParams(
+            new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
         );
         OVERLAYS.put(root, overlay);
+        OVERLAY_HOSTS.put(root, overlayHost);
 
         TextView textView = new TextView(context);
         textView.setTextColor(Color.WHITE);
@@ -724,7 +868,7 @@ public final class InlineLyricsExtension {
         // The real backdrop is recorded from the parent and clipped to this rounded card.
         GlassBackdropDrawable lyricGlass = new GlassBackdropDrawable(
             textView,
-            root,
+            overlayHost,
             overlay,
             activeGlassColor,
             Math.min(glassBlurRadiusDp, 12),
@@ -1209,11 +1353,16 @@ public final class InlineLyricsExtension {
     }
 
     private static void removeOverlay(ViewGroup root) {
-        releaseCardPositionObserver(root);
         FrameLayout overlay = OVERLAYS.remove(root);
-        if (overlay != null && overlay.getParent() == root) {
+        ViewGroup host = OVERLAY_HOSTS.remove(root);
+        if (host != null) releaseCardPositionObserver(host);
+        if (host == null && overlay != null && overlay.getParent() instanceof ViewGroup) {
+            host = (ViewGroup) overlay.getParent();
+            releaseCardPositionObserver(host);
+        }
+        if (overlay != null && host != null && overlay.getParent() == host) {
             try {
-                root.removeView(overlay);
+                host.removeView(overlay);
             } catch (RuntimeException ignored) {
                 // Detachment is best-effort; the player must remain unaffected.
             }
