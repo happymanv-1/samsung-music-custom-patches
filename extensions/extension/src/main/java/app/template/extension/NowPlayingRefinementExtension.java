@@ -209,7 +209,9 @@ public final class NowPlayingRefinementExtension {
         View titleAnchor = root.findViewById(TITLE_ID);
         View seekAnchor = root.findViewById(SEEK_BAR_ID);
         View playbackAnchor = root.findViewById(PLAY_PAUSE_ID);
-        View artworkAnchor = pager != null ? pager : root.findViewById(ALBUM_TRANSITION_ID);
+        View artworkAnchor = isUsableAnchor(pager)
+            ? pager
+            : root.findViewById(ALBUM_TRANSITION_ID);
         boolean rootReady = root.isAttachedToWindow()
             && root.getWidth() > 0 && root.getHeight() > 0;
         boolean artworkReady = isUsableAnchor(artworkAnchor);
@@ -232,7 +234,7 @@ public final class NowPlayingRefinementExtension {
             return;
         }
 
-        ImageView artworkCandidate = pager == null
+        ImageView artworkCandidate = !isUsableAnchor(pager)
             ? null
             : findLargestArtwork(pager, new long[] {0L});
         if (artworkCandidate == null || artworkCandidate.getDrawable() == null) {
@@ -250,7 +252,7 @@ public final class NowPlayingRefinementExtension {
 
         ensureAuroraBackground(state, root);
         ensureRootAttachObserver(state, root);
-        if (pager != null) {
+        if (isUsableAnchor(pager)) {
             // Keep Samsung's native album artwork ImageView and ScaleType untouched.
             // Only the existing pager viewport receives a reversible soft outline.
             applyRoundedArtworkClip(state, pager);
