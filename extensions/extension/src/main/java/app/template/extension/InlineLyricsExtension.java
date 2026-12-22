@@ -1,5 +1,7 @@
 package app.template.extension;
 
+import android.animation.ValueAnimator;
+
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.app.Activity;
@@ -29,12 +31,14 @@ import android.os.SystemClock;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.animation.DecelerateInterpolator;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
+import android.view.ViewTreeObserver;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -102,6 +106,7 @@ public final class InlineLyricsExtension {
     private static Object lyricsPanelModel;
     private static int activeLyricsPanelIndex = Integer.MIN_VALUE;
     private static long manualLyricsScrollUntilUptimeMs;
+    private static ValueAnimator lyricsPanelScrollAnimator;
     private static View lyricsPanelNativeView;
     private static int lyricsPanelNativeOriginalVisibility = -1;
     private static volatile long latestPlayerPositionMs = -1L;
@@ -227,6 +232,11 @@ public final class InlineLyricsExtension {
         private final WeakReference<TextView> cardRef;
         private final ArrayList<WeakReference<View>> actionAnchors = new ArrayList<>();
         private String lastPositionSignature;
+        private ViewTreeObserver rootTreeObserver;
+        private final ViewTreeObserver.OnPreDrawListener preDrawListener = () -> {
+            updatePosition();
+            return true;
+        };
 
         private final View.OnLayoutChangeListener rootLayoutListener =
             (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
@@ -262,6 +272,10 @@ public final class InlineLyricsExtension {
             overlayHost.addOnLayoutChangeListener(hostLayoutListener);
             overlay.addOnLayoutChangeListener(overlayLayoutListener);
             card.addOnLayoutChangeListener(cardLayoutListener);
+            rootTreeObserver = playerRoot.getViewTreeObserver();
+            if (rootTreeObserver.isAlive()) {
+                rootTreeObserver.addOnPreDrawListener(preDrawListener);
+            }
             updateAnchorAndPosition();
         }
 
@@ -404,43 +418,60 @@ public final class InlineLyricsExtension {
                 maximumCardTop = Math.min(maximumCardTop, actionRowTop - gap - cardHeight);
             }
 
-            int desiredCardTop;
-            if (maximumCardTop >= minimumCardTop) {
-                desiredCardTop = minimumCardTop + (maximumCardTop - minimumCardTop) / 2;
-            } else {
-                // Never place the fixed three-line card over the native action row.
-                // The previous fallback chose minimumCardTop, even when that
-                // put the card below the maximum safe top and directly on top
-                // of the playlist/favourite/plus controls.
-                desiredCardTop = Math.max(0, maximumCardTop);
+            if (maximumCardTop < minimumCardTop) {
+                // During Samsung's play/pause metadata transition there may briefly
+                // be no physical gap between the moving title/artist and the action row.
+                // Hide the card for those frames rather than drawing it over either area.
+                if (card.getVisibility() != View.GONE) card.setVisibility(View.GONE);
+                if (Math.abs(card.getTranslationY()) > 0.5f) card.setTranslationY(0.0f);
+
+                String blockedSignature = "root=" + playerRoot.getWidth() + "x"
+                    + playerRoot.getHeight() + " cardHeight=" + cardHeight + " fit=false";
+                if (!blockedSignature.equals(lastPositionSignature)) {
+                    lastPositionSignature = blockedSignature;
+                    Log.i(TAG, "Lyrics card temporarily hidden; no safe metadata/action gap: "
+                        + blockedSignature);
+                }
+                return;
             }
 
-            // Use an absolute top anchor relative to the actual overlay child.
-            // This is the coordinate system FrameLayout.LayoutParams.topMargin uses.
+            int desiredCardTop = minimumCardTop
+                + (maximumCardTop - minimumCardTop) / 2;
+
+            // Keep the extension-owned card's native layout margin constant. The
+            // live Samsung metadata can move through property animations without
+            // triggering layout callbacks, so follow its measured screen position
+            // with translationY instead of requesting a new layout every frame.
+            int baseTopMargin = dp(playerRoot.getContext(), 8);
             int desiredTopMargin = Math.max(
-                dp(playerRoot.getContext(), 8),
+                baseTopMargin,
                 desiredCardTop - overlayContentTopInRoot
             );
             boolean cardParamsChanged = params.gravity
                     != (Gravity.TOP | Gravity.CENTER_HORIZONTAL)
-                || Math.abs(params.topMargin - desiredTopMargin)
-                    > dp(playerRoot.getContext(), 2)
+                || params.topMargin != baseTopMargin
                 || params.bottomMargin != 0;
             if (cardParamsChanged) {
                 params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-                params.topMargin = desiredTopMargin;
+                params.topMargin = baseTopMargin;
                 params.bottomMargin = 0;
                 card.setLayoutParams(params);
             }
 
-            String positionSignature = "root=" + playerRoot.getWidth() + "x" + playerRoot.getHeight()
-                + " overlay=" + overlay.getWidth() + "x" + overlay.getHeight()
-                + " overlayTop=" + overlayContentTopInRoot
-                + " metadataBottom=" + metadataBottom
-                + " actionRowTop=" + (measuredAnchors == 0 ? -1 : actionRowTop)
-                + " cardHeight=" + cardHeight
-                + " desiredRootTop=" + desiredCardTop
-                + " topMargin=" + desiredTopMargin;
+            float desiredTranslationY = desiredTopMargin - baseTopMargin;
+            if (Math.abs(card.getTranslationY() - desiredTranslationY) > 0.75f) {
+                card.setTranslationY(desiredTranslationY);
+            }
+            if (lyricsModel != null && !lyricsPanelOpen
+                && !android.text.TextUtils.isEmpty(card.getText())
+                && card.getVisibility() != View.VISIBLE) {
+                card.setVisibility(View.VISIBLE);
+            }
+
+            String positionSignature = "root=" + playerRoot.getWidth() + "x"
+                + playerRoot.getHeight() + " overlay=" + overlay.getWidth() + "x"
+                + overlay.getHeight() + " anchors=" + measuredAnchors
+                + " cardHeight=" + cardHeight + " fit=true";
             if (!positionSignature.equals(lastPositionSignature)) {
                 lastPositionSignature = positionSignature;
                 Log.i(TAG, "Lyrics card position: " + positionSignature);
@@ -467,6 +498,11 @@ public final class InlineLyricsExtension {
                 if (anchor != null) anchor.removeOnLayoutChangeListener(anchorLayoutListener);
             }
             actionAnchors.clear();
+            ViewTreeObserver observer = rootTreeObserver;
+            if (observer != null && observer.isAlive()) {
+                observer.removeOnPreDrawListener(preDrawListener);
+            }
+            rootTreeObserver = null;
             lastPositionSignature = null;
             playerRootRef.clear();
             overlayHostRef.clear();
@@ -479,7 +515,7 @@ public final class InlineLyricsExtension {
         @Override
         public void run() {
             renderCurrentLine();
-            if (activeRoot != null) {
+            if (activeRoot != null && lyricsModel != null && !lyricsPanelOpen) {
                 MAIN.postDelayed(this, UPDATE_INTERVAL_MS);
             } else {
                 tickerScheduled = false;
@@ -566,6 +602,13 @@ public final class InlineLyricsExtension {
         Object controller = activeFullPlayerController.get();
         if (!fullPlayerSceneActive
             || controller == null || fullPlayerRootRef.get() != root) return;
+
+        // A track without loaded lyrics must use Samsung's untouched native player.
+        // Do not install a full-size overlay or keep a render ticker alive for it.
+        if (lyricsModel == null && !lyricsPanelOpen) {
+            detach(root);
+            return;
+        }
 
         // Register before checking measurement so an initially detached scene can
         // resume when Samsung attaches it to the player host.
@@ -843,8 +886,8 @@ public final class InlineLyricsExtension {
         Log.i(TAG, model == null
             ? "setLyrics called with null model"
             : "setLyrics received model type=" + model.getClass().getName());
-        ViewGroup root = activeRoot;
-        if (root != null) {
+        ViewGroup root = fullPlayerRootRef.get();
+        if (root != null && model != null) {
             scheduleGlassTintUpdate(root, 120L);
         }
         MAIN.post(() -> {
@@ -852,8 +895,17 @@ public final class InlineLyricsExtension {
                 rebuildLyricsPanelRows();
                 refreshLyricsPanelArtwork();
             }
+            if (model != null && lyricsModel == model && fullPlayerSceneActive) {
+                ViewGroup currentRoot = fullPlayerRootRef.get();
+                if (currentRoot != null) attach(currentRoot);
+            } else if (model == null && lyricsModel == null && !lyricsPanelOpen) {
+                ViewGroup currentRoot = fullPlayerRootRef.get();
+                if (currentRoot != null) detach(currentRoot);
+            }
         });
-        MAIN.postDelayed(InlineLyricsExtension::refreshLyricsPanelArtwork, 220L);
+        if (model != null) {
+            MAIN.postDelayed(InlineLyricsExtension::refreshLyricsPanelArtwork, 220L);
+        }
     }
 
     /** Clears the active model when a new track starts. */
@@ -861,17 +913,26 @@ public final class InlineLyricsExtension {
         lyricsModel = null;
         latestCardLyric = "";
         latestCardLineIndex = Integer.MIN_VALUE;
+        MAIN.removeCallbacks(TICKER);
+        tickerScheduled = false;
         TextView textView = activeText;
         if (textView != null) {
             textView.post(() -> {
-                if (textView == activeText) {
+                if (textView == activeText && lyricsModel == null) {
                     textView.setText("");
                     textView.setVisibility(View.GONE);
+                    textView.setTranslationY(0.0f);
                 }
             });
         }
         MAIN.post(() -> {
-            if (lyricsPanelOpen) rebuildLyricsPanelRows();
+            if (lyricsPanelOpen) {
+                rebuildLyricsPanelRows();
+            } else if (lyricsModel == null) {
+                ViewGroup root = fullPlayerRootRef.get();
+                if (root == null) root = activeRoot;
+                if (root != null) detach(root);
+            }
         });
     }
 
@@ -1491,11 +1552,11 @@ public final class InlineLyricsExtension {
         Object model = lyricsModel;
         if (textView == null) return;
 
-        if (isNativeLyricsVisible() || lyricsPanelOpen) {
+        if (model == null) {
             hideText(textView);
             return;
         }
-        if (model == null) {
+        if (isNativeLyricsVisible() || lyricsPanelOpen) {
             hideText(textView);
             return;
         }
@@ -1825,6 +1886,9 @@ public final class InlineLyricsExtension {
             int action = event.getActionMasked();
             if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
                 manualLyricsScrollUntilUptimeMs = SystemClock.uptimeMillis() + 2600L;
+                ValueAnimator runningScroll = lyricsPanelScrollAnimator;
+                lyricsPanelScrollAnimator = null;
+                if (runningScroll != null) runningScroll.cancel();
             }
             return false;
         });
@@ -2025,10 +2089,28 @@ public final class InlineLyricsExtension {
         ScrollView scroll = lyricsPanelScrollView;
         if (scroll != null && SystemClock.uptimeMillis() >= manualLyricsScrollUntilUptimeMs) {
             scroll.post(() -> {
-                if (!lyricsPanelOpen || scroll != lyricsPanelScrollView) return;
-                int target = active.getTop()
-                    - Math.max(0, (scroll.getHeight() - active.getHeight()) / 2);
-                scroll.smoothScrollTo(0, Math.max(0, target));
+                if (!lyricsPanelOpen || scroll != lyricsPanelScrollView
+                    || SystemClock.uptimeMillis() < manualLyricsScrollUntilUptimeMs) return;
+
+                int target = Math.max(0, active.getTop()
+                    - Math.max(0, (scroll.getHeight() - active.getHeight()) / 2));
+                int current = scroll.getScrollY();
+                if (Math.abs(target - current) < dp(scroll.getContext(), 4)) return;
+
+                ValueAnimator previous = lyricsPanelScrollAnimator;
+                lyricsPanelScrollAnimator = null;
+                if (previous != null) previous.cancel();
+
+                ValueAnimator animator = ValueAnimator.ofInt(current, target);
+                animator.setDuration(640L);
+                animator.setInterpolator(new DecelerateInterpolator(1.7f));
+                animator.addUpdateListener(value -> {
+                    if (lyricsPanelOpen && scroll == lyricsPanelScrollView) {
+                        scroll.scrollTo(0, ((Number) value.getAnimatedValue()).intValue());
+                    }
+                });
+                lyricsPanelScrollAnimator = animator;
+                animator.start();
             });
         }
     }
@@ -2239,6 +2321,9 @@ public final class InlineLyricsExtension {
         LYRICS_PANEL_MODEL_INDICES.clear();
         activeLyricsPanelIndex = Integer.MIN_VALUE;
         manualLyricsScrollUntilUptimeMs = 0L;
+        ValueAnimator runningScroll = lyricsPanelScrollAnimator;
+        lyricsPanelScrollAnimator = null;
+        if (runningScroll != null) runningScroll.cancel();
 
         AuroraMeshDrawable oldBackground = lyricsPanelAurora;
         lyricsPanelAurora = null;
