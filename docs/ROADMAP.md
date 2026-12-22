@@ -1,5 +1,13 @@
 # Development Roadmap
 
+Baseline: Samsung Music `16.2.46.0`.
+
+## Dev45 withdrawal and Dev46 recovery
+
+Dev45's experimental Full Player / inline-lyrics lifecycle change caused a target-device regression and was withdrawn. The implementation source for `InlineLyricsExtension.java` was restored byte-for-byte to the Dev44 baseline. Dev46 is a recovery build of that known-good player/lyrics implementation; it does not claim to solve the original album/title transition overlap or the pre-existing player disappearance issue.
+
+Future work on those two issues must be isolated from the lyrics attach/detach lifecycle, built as a separate candidate, and accepted on the target device before release.
+
 Baseline: Samsung Music `16.2.46.0`, latest published patch bundle Dev35.
 
 The roadmap is deliberately incremental. Each runtime feature should be developed on its own branch, built in CI, and tested on the target Samsung Music version before the next dependent feature starts.
