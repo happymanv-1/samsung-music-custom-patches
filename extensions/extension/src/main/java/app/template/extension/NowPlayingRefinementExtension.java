@@ -342,7 +342,7 @@ public final class NowPlayingRefinementExtension {
                         Color.green(state.accent),
                         Color.blue(state.accent))
                 );
-                int thumbSize = dp(seekBar, 18);
+                int thumbSize = Math.round(dp(seekBar, 18.0f));
                 circularThumb.setSize(thumbSize, thumbSize);
                 seekBar.setThumb(circularThumb);
                 seekBar.setThumbTintList(null);
