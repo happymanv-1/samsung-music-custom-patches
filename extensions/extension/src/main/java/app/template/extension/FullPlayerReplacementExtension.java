@@ -84,7 +84,7 @@ public final class FullPlayerReplacementExtension {
             ViewParent currentParent = view.getParent();
             parent = currentParent instanceof ViewGroup ? (ViewGroup) currentParent : null;
             index = parent == null ? -1 : parent.indexOfChild(view);
-            layoutParams = cloneLayoutParams(view.getLayoutParams());
+            layoutParams = view.getLayoutParams();
             visibility = view.getVisibility();
             alpha = view.getAlpha();
         }
@@ -773,7 +773,7 @@ public final class FullPlayerReplacementExtension {
             ViewParent current = record.view.getParent();
             if (current instanceof ViewGroup) ((ViewGroup) current).removeView(record.view);
             int index = Math.max(0, Math.min(record.index, record.parent.getChildCount()));
-            ViewGroup.LayoutParams params = cloneLayoutParams(record.layoutParams);
+            ViewGroup.LayoutParams params = record.layoutParams;
             try {
                 if (params == null) record.parent.addView(record.view, index);
                 else record.parent.addView(record.view, index, params);
@@ -847,18 +847,14 @@ public final class FullPlayerReplacementExtension {
     private static ViewGroup findSafeContentContainer(
         ViewGroup root, ViewGroup candidate
     ) {
-        ViewGroup current = candidate;
-        while (current != null) {
-            String name = current.getClass().getName();
-            if (current instanceof FrameLayout || name.contains("ConstraintLayout")) {
-                return current;
-            }
-            if (current == root) break;
-            ViewParent parent = current.getParent();
-            current = parent instanceof ViewGroup ? (ViewGroup) parent : null;
+        if (candidate == null) return null;
+        String name = candidate.getClass().getName();
+        if (candidate instanceof FrameLayout || name.contains("ConstraintLayout")) {
+            return candidate;
         }
-        // Never add a MATCH_PARENT replacement child to a vertical/horizontal
-        // LinearLayout: that would change the native scene's measurement.
+        // Do not fall back to the outer scene host: hiding that branch could also
+        // hide the native toolbar. A non-overlay-capable content parent is a safe
+        // no-op rather than a risky hierarchy rewrite.
         return null;
     }
 
