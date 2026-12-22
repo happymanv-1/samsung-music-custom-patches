@@ -857,6 +857,9 @@ public final class InlineLyricsExtension {
             int tint = artwork == null
                 ? FALLBACK_GLASS_COLOR
                 : sampleViewColor(artwork);
+            if (artwork != null && artwork.getDrawable() != null) {
+                AuroraMeshDrawable.updateAllArtwork(artwork.getDrawable());
+            }
             float cornerRadius = dp(miniPlayerView.getContext(), miniPlayerCornerRadiusDp);
             state.cornerRadiusPx = cornerRadius;
 
@@ -990,6 +993,15 @@ public final class InlineLyricsExtension {
      * surfaces. The drawable is read-only here; callers sample it immediately.
      */
     public static Drawable getCurrentArtworkDrawable() {
+        try {
+            ImageView miniArtwork = currentMiniPlayerArtwork();
+            if (miniArtwork != null && miniArtwork.getDrawable() != null) {
+                return miniArtwork.getDrawable();
+            }
+        } catch (Exception error) {
+            Log.w(TAG, "Could not read exact Mini Player album artwork", error);
+        }
+
         ViewGroup fullRoot = fullPlayerRootRef.get();
         if (fullRoot != null) {
             ImageView image = findLargestArtworkView(fullRoot, new long[] {0L});
@@ -1345,7 +1357,7 @@ public final class InlineLyricsExtension {
             Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
         );
 
-        String body = currentLyric == null ? "" : currentLyric.trim();
+        CharSequence body = currentLyric == null ? "" : currentLyric.trim();
         Object model = lyricsModel;
         if (lyricsCardExpanded && lineIndex >= 0 && model != null) {
             try {
@@ -1375,7 +1387,7 @@ public final class InlineLyricsExtension {
                         );
                     }
                 }
-                if (expanded.length() > 0) body = expanded.toString();
+                if (expanded.length() > 0) body = expanded;
             } catch (Exception error) {
                 Log.w(TAG, "Could not expand neighbouring lyric lines; showing current line", error);
             }
@@ -1384,7 +1396,7 @@ public final class InlineLyricsExtension {
         if (body.isEmpty()) body = currentLyric == null ? "" : currentLyric;
         int bodyStart = result.length();
         result.append(body);
-        if (result.length() > bodyStart) {
+        if (result.length() > bodyStart && !(body instanceof Spanned)) {
             result.setSpan(
                 new ForegroundColorSpan(Color.WHITE),
                 bodyStart, result.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
