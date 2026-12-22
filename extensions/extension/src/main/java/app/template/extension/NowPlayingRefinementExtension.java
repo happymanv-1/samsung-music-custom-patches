@@ -563,6 +563,13 @@ public final class NowPlayingRefinementExtension {
         for (Runnable pending : new ArrayList<>(state.pending)) MAIN.removeCallbacks(pending);
         state.pending.clear();
 
+        // Restore the optional transport surface first, regardless of which
+        // OEM detach hook was inserted first. Then restore Samsung's root background.
+        ViewGroup root = state.root.get();
+        if (root != null) {
+            FullPlayerLayoutRefinementExtension.restoreForRoot(root);
+        }
+
         View pager = state.albumPager.get();
         if (pager != null && state.outlineCaptured) {
             pager.setOutlineProvider(state.originalOutlineProvider);
@@ -590,7 +597,6 @@ public final class NowPlayingRefinementExtension {
             if (button != null) button.setForeground(savedButton.originalForeground);
         }
 
-        ViewGroup root = state.root.get();
         if (root != null) {
             if (state.auroraBackground != null) {
                 state.auroraBackground.setMotionEnabled(false);

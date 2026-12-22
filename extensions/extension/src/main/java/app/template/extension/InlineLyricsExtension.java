@@ -37,6 +37,7 @@ import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.ViewOutlineProvider;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
@@ -259,6 +260,15 @@ public final class InlineLyricsExtension {
             (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
                 updatePosition();
 
+        // Samsung animates album artwork and metadata with translation/scale transforms.
+        // Layout-change callbacks do not fire for those frames, so sample the real
+        // transformed bounds immediately before each draw while this scene is alive.
+        private final ViewTreeObserver.OnPreDrawListener preDrawListener = () -> {
+            updatePosition();
+            return true;
+        };
+        private ViewTreeObserver registeredTreeObserver;
+
         CardPositionObserver(
             ViewGroup playerRoot,
             ViewGroup overlayHost,
@@ -273,7 +283,7 @@ public final class InlineLyricsExtension {
             overlayHost.addOnLayoutChangeListener(hostLayoutListener);
             overlay.addOnLayoutChangeListener(overlayLayoutListener);
             card.addOnLayoutChangeListener(cardLayoutListener);
-            updateAnchorAndPosition();
+            refreshPosition();
         }
 
         boolean belongsTo(
@@ -287,7 +297,22 @@ public final class InlineLyricsExtension {
         }
 
         void refreshPosition() {
+            ensurePreDrawObserver();
             updateAnchorAndPosition();
+        }
+
+        private void ensurePreDrawObserver() {
+            ViewGroup playerRoot = playerRootRef.get();
+            if (playerRoot == null) return;
+            ViewTreeObserver current = playerRoot.getViewTreeObserver();
+            if (!current.isAlive() || current == registeredTreeObserver) return;
+
+            ViewTreeObserver previous = registeredTreeObserver;
+            if (previous != null && previous.isAlive()) {
+                previous.removeOnPreDrawListener(preDrawListener);
+            }
+            current.addOnPreDrawListener(preDrawListener);
+            registeredTreeObserver = current;
         }
 
         private boolean containsAnchor(ArrayList<View> views, View target) {
@@ -459,6 +484,12 @@ public final class InlineLyricsExtension {
         }
 
         void release() {
+            ViewTreeObserver observer = registeredTreeObserver;
+            if (observer != null && observer.isAlive()) {
+                observer.removeOnPreDrawListener(preDrawListener);
+            }
+            registeredTreeObserver = null;
+
             ViewGroup playerRoot = playerRootRef.get();
             ViewGroup overlayHost = overlayHostRef.get();
             TextView card = cardRef.get();
