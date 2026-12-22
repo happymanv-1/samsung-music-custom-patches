@@ -130,7 +130,6 @@ public final class FullPlayerReplacementExtension {
         int originalSeekPaddingTop;
         int originalSeekPaddingRight;
         int originalSeekPaddingBottom;
-        boolean originalSplitTrack;
         Drawable lastArtworkDrawable;
         Bitmap lastArtworkBitmap;
         int topInsetPx;
@@ -567,12 +566,10 @@ public final class FullPlayerReplacementExtension {
         state.originalSeekPaddingTop = seek.getPaddingTop();
         state.originalSeekPaddingRight = seek.getPaddingRight();
         state.originalSeekPaddingBottom = seek.getPaddingBottom();
-        state.originalSplitTrack = seek.isSplitTrack();
 
         ((ViewGroup) seek.getParent()).removeView(seek);
         seek.setProgressDrawable(createRoundedProgress(host.getContext()));
         seek.setThumb(createThumb(host.getContext()));
-        seek.setSplitTrack(false);
         seek.setPadding(dp(host.getContext(), 7), 0, dp(host.getContext(), 7), 0);
         host.addView(seek, new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(host.getContext(), 28)
@@ -814,7 +811,6 @@ public final class FullPlayerReplacementExtension {
         if (seek == null) return;
         if (state.originalProgressDrawable != null) seek.setProgressDrawable(state.originalProgressDrawable);
         if (state.originalThumb != null) seek.setThumb(state.originalThumb);
-        seek.setSplitTrack(state.originalSplitTrack);
         seek.setPadding(state.originalSeekPaddingLeft, state.originalSeekPaddingTop,
             state.originalSeekPaddingRight, state.originalSeekPaddingBottom);
     }
