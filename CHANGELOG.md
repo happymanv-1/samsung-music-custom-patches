@@ -1,3 +1,9 @@
+## [1.0.0-dev.46](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.45...v1.0.0-dev.46) (2026-12-22)
+
+### 🐛 Bug Fixes
+
+* **lyrics:** publish rollback build with Dev44 player baseline ([60346ae](https://github.com/happymanv-1/samsung-music-custom-patches/commit/60346aee9ded00c578f79c1e7de9096a2728bd54))
+
 ## [1.0.0-dev.45](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.44...v1.0.0-dev.45) (2026-12-22)
 
 ### 🐛 Bug Fixes
