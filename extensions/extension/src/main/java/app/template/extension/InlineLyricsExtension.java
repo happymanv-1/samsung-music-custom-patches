@@ -5,18 +5,13 @@ import android.content.ContextWrapper;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
-import android.transition.AutoTransition;
-import android.transition.TransitionManager;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.ScrollView;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.ColorFilter;
 import android.graphics.Outline;
-import android.graphics.Paint;
-import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.ColorDrawable;
@@ -35,11 +30,11 @@ import android.util.Log;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.Window;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
-import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -68,10 +63,6 @@ public final class InlineLyricsExtension {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final WeakHashMap<ViewGroup, FrameLayout> OVERLAYS = new WeakHashMap<>();
     private static final WeakHashMap<ViewGroup, ViewGroup> OVERLAY_HOSTS = new WeakHashMap<>();
-    private static final WeakHashMap<ViewGroup, ImageView> FULL_LYRICS_BUTTONS =
-        new WeakHashMap<>();
-    private static final WeakHashMap<ViewGroup, ArrayList<ShiftedPlayerView>> PLAYER_HEADER_SHIFTS =
-        new WeakHashMap<>();
     private static final WeakHashMap<ViewGroup, PlayerRootAttachListener> DETACH_LISTENERS =
         new WeakHashMap<>();
     private static final WeakHashMap<ViewGroup, CardPositionObserver> POSITION_OBSERVERS =
@@ -80,14 +71,8 @@ public final class InlineLyricsExtension {
     private static final int FAVORITE_BUTTON_VIEW_ID = 0x7f0b0270;
     private static final int ADD_TO_PLAYLIST_BUTTON_VIEW_ID = 0x7f0b006a;
     private static final int ARTIST_VIEW_ID = 0x7f0b00ad;
-    private static final int ALBUM_PAGER_VIEW_ID = 0x7f0b02b3;
-    private static final int ALBUM_TRANSITION_VIEW_ID = 0x7f0b007e;
+    // Used only to measure the marquee title bounds; the title view is never translated.
     private static final int PLAYER_TITLE_VIEW_ID = 0x7f0b062d;
-    // The album stays near the top controls; metadata moves farther to expose
-    // both the song title and artist above the expanded three-line lyric card.
-    private static final int ALBUM_HEADER_LIFT_DP = 8;
-    private static final int METADATA_HEADER_LIFT_DP = 56;
-    private static final long PLAYER_HEADER_ANIMATION_MS = 240L;
     private static final int[] ACTION_ROW_ANCHOR_IDS = {
         LIST_BUTTON_VIEW_ID,
         FAVORITE_BUTTON_VIEW_ID,
@@ -109,6 +94,7 @@ public final class InlineLyricsExtension {
     private static WeakReference<ViewGroup> fullPlayerRootRef = new WeakReference<>(null);
     private static boolean lyricsPanelOpen;
     private static Dialog lyricsDialog;
+    private static AuroraMeshDrawable lyricsPanelAurora;
     private static ScrollView lyricsPanelScrollView;
     private static LinearLayout lyricsPanelRowsContainer;
     private static final ArrayList<TextView> LYRICS_PANEL_ROWS = new ArrayList<>();
@@ -120,7 +106,6 @@ public final class InlineLyricsExtension {
     private static int lyricsPanelNativeOriginalVisibility = -1;
     private static volatile long latestPlayerPositionMs = -1L;
 
-    private static boolean lyricsCardExpanded;
     private static String latestCardLyric = "";
     private static int latestCardLineIndex = Integer.MIN_VALUE;
 
@@ -235,71 +220,11 @@ public final class InlineLyricsExtension {
         }
     }
 
-    private static final class ShiftedPlayerView {
-        final WeakReference<View> view;
-        final float originalTranslationY;
-        final float liftPx;
-
-        ShiftedPlayerView(View view, float liftPx) {
-            this.view = new WeakReference<>(view);
-            this.originalTranslationY = view.getTranslationY();
-            this.liftPx = liftPx;
-        }
-    }
-
-    /** Draws a compact, language-neutral list glyph for the Full Lyrics action. */
-    private static final class FullLyricsListDrawable extends Drawable {
-        private final Paint linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-
-        FullLyricsListDrawable() {
-            linePaint.setColor(Color.WHITE);
-            linePaint.setStyle(Paint.Style.STROKE);
-            linePaint.setStrokeCap(Paint.Cap.ROUND);
-            linePaint.setStrokeWidth(2.2f);
-            dotPaint.setColor(Color.WHITE);
-            dotPaint.setStyle(Paint.Style.FILL);
-        }
-
-        @Override
-        public void draw(Canvas canvas) {
-            android.graphics.Rect bounds = getBounds();
-            float unit = Math.min(bounds.width(), bounds.height()) / 32.0f;
-            float left = bounds.left + 5.0f * unit;
-            float right = bounds.right - 5.0f * unit;
-            for (int i = 0; i < 3; i++) {
-                float y = bounds.top + (8.0f + i * 8.0f) * unit;
-                canvas.drawCircle(left + 1.5f * unit, y, 1.35f * unit, dotPaint);
-                canvas.drawLine(left + 7.0f * unit, y, right, y, linePaint);
-            }
-        }
-
-        @Override
-        public void setAlpha(int alpha) {
-            linePaint.setAlpha(alpha);
-            dotPaint.setAlpha(alpha);
-            invalidateSelf();
-        }
-
-        @Override
-        public void setColorFilter(ColorFilter colorFilter) {
-            linePaint.setColorFilter(colorFilter);
-            dotPaint.setColorFilter(colorFilter);
-            invalidateSelf();
-        }
-
-        @Override
-        public int getOpacity() {
-            return PixelFormat.TRANSLUCENT;
-        }
-    }
-
     private static final class CardPositionObserver {
         private final WeakReference<ViewGroup> playerRootRef;
         private final WeakReference<ViewGroup> overlayHostRef;
         private final WeakReference<FrameLayout> overlayRef;
         private final WeakReference<TextView> cardRef;
-        private final WeakReference<View> fullLyricsButtonRef;
         private final ArrayList<WeakReference<View>> actionAnchors = new ArrayList<>();
         private String lastPositionSignature;
 
@@ -327,14 +252,12 @@ public final class InlineLyricsExtension {
             ViewGroup playerRoot,
             ViewGroup overlayHost,
             FrameLayout overlay,
-            TextView card,
-            View fullLyricsButton
+            TextView card
         ) {
             playerRootRef = new WeakReference<>(playerRoot);
             overlayHostRef = new WeakReference<>(overlayHost);
             overlayRef = new WeakReference<>(overlay);
             cardRef = new WeakReference<>(card);
-            fullLyricsButtonRef = new WeakReference<>(fullLyricsButton);
             playerRoot.addOnLayoutChangeListener(rootLayoutListener);
             overlayHost.addOnLayoutChangeListener(hostLayoutListener);
             overlay.addOnLayoutChangeListener(overlayLayoutListener);
@@ -485,7 +408,7 @@ public final class InlineLyricsExtension {
             if (maximumCardTop >= minimumCardTop) {
                 desiredCardTop = minimumCardTop + (maximumCardTop - minimumCardTop) / 2;
             } else {
-                // Never place the expanded card over the native action row.
+                // Never place the fixed three-line card over the native action row.
                 // The previous fallback chose minimumCardTop, even when that
                 // put the card below the maximum safe top and directly on top
                 // of the playlist/favourite/plus controls.
@@ -510,26 +433,6 @@ public final class InlineLyricsExtension {
                 card.setLayoutParams(params);
             }
 
-            View fullLyricsButton = fullLyricsButtonRef.get();
-            if (fullLyricsButton != null
-                && fullLyricsButton.getParent() == overlay
-                && fullLyricsButton.getLayoutParams() instanceof FrameLayout.LayoutParams) {
-                FrameLayout.LayoutParams buttonParams =
-                    (FrameLayout.LayoutParams) fullLyricsButton.getLayoutParams();
-                int buttonTopMargin = desiredTopMargin + cardHeight
-                    - dp(playerRoot.getContext(), 17);
-                boolean buttonParamsChanged = buttonParams.gravity != (Gravity.TOP | Gravity.END)
-                    || Math.abs(buttonParams.topMargin - buttonTopMargin)
-                        > dp(playerRoot.getContext(), 2)
-                    || buttonParams.bottomMargin != 0;
-                    if (buttonParamsChanged) {
-                    buttonParams.gravity = Gravity.TOP | Gravity.END;
-                    buttonParams.topMargin = buttonTopMargin;
-                    buttonParams.bottomMargin = 0;
-                    fullLyricsButton.setLayoutParams(buttonParams);
-                }
-            }
-
             String positionSignature = "root=" + playerRoot.getWidth() + "x" + playerRoot.getHeight()
                 + " overlay=" + overlay.getWidth() + "x" + overlay.getHeight()
                 + " overlayTop=" + overlayContentTopInRoot
@@ -537,8 +440,7 @@ public final class InlineLyricsExtension {
                 + " actionRowTop=" + (measuredAnchors == 0 ? -1 : actionRowTop)
                 + " cardHeight=" + cardHeight
                 + " desiredRootTop=" + desiredCardTop
-                + " topMargin=" + desiredTopMargin
-                + " expanded=" + lyricsCardExpanded;
+                + " topMargin=" + desiredTopMargin;
             if (!positionSignature.equals(lastPositionSignature)) {
                 lastPositionSignature = positionSignature;
                 Log.i(TAG, "Lyrics card position: " + positionSignature);
@@ -624,13 +526,10 @@ public final class InlineLyricsExtension {
         if (startingNewScene) {
             // Treat every new Full Player presentation as a clean layout session.
             // This also covers Samsung reusing the same root after swipe-dismiss.
-            lyricsCardExpanded = false;
             dismissLyricsPanel();
             ViewGroup staleRoot = previousRoot != null ? previousRoot : root;
             removeRootAttachListener(staleRoot);
             detach(staleRoot);
-            if (staleRoot != root) restorePlayerHeaderLift(root);
-            else restorePlayerHeaderLift(staleRoot);
         }
 
         final long requestGeneration = ++fullPlayerAttachGeneration;
@@ -706,15 +605,10 @@ public final class InlineLyricsExtension {
 
         activeRoot = root;
         activeText = nextText;
-        ImageView fullLyricsButton = FULL_LYRICS_BUTTONS.get(root);
-        if (fullLyricsButton != null) {
-            fullLyricsButton.setVisibility(lyricsCardExpanded ? View.VISIBLE : View.GONE);
-        }
         FrameLayout overlay = OVERLAYS.get(root);
         if (overlay != null) {
-            ensureCardPositionObserver(root, overlayHost, overlay, nextText, fullLyricsButton);
+            ensureCardPositionObserver(root, overlayHost, overlay, nextText);
         }
-        if (lyricsCardExpanded) setPlayerHeaderLift(root, true);
         loadGlassSettings(root.getContext());
 
         // FullPlayer.k.u() is hooked at its return point as well. This attach-time
@@ -785,8 +679,7 @@ public final class InlineLyricsExtension {
         ViewGroup playerRoot,
         ViewGroup overlayHost,
         FrameLayout overlay,
-        TextView card,
-        View fullLyricsButton
+        TextView card
     ) {
         CardPositionObserver existing = POSITION_OBSERVERS.get(overlayHost);
         if (existing != null
@@ -800,9 +693,7 @@ public final class InlineLyricsExtension {
         }
         POSITION_OBSERVERS.put(
             overlayHost,
-            new CardPositionObserver(
-                playerRoot, overlayHost, overlay, card, fullLyricsButton
-            )
+            new CardPositionObserver(playerRoot, overlayHost, overlay, card)
         );
     }
 
@@ -819,10 +710,8 @@ public final class InlineLyricsExtension {
         ViewGroup root = fullPlayerRootRef.get();
         if (root == null) root = sceneContainer;
         fullPlayerSceneActive = false;
-        lyricsCardExpanded = false;
         dismissLyricsPanel();
         if (root != null) {
-            restorePlayerHeaderLift(root);
             Log.i(TAG, "Full Player scene detaching; closing lyrics panel and removing inline overlay");
             detach(root);
         }
@@ -833,7 +722,6 @@ public final class InlineLyricsExtension {
         if (controller == null || activeFullPlayerController.get() != controller) return;
 
         fullPlayerSceneActive = false;
-        lyricsCardExpanded = false;
         dismissLyricsPanel();
         ViewGroup root = fullPlayerRootRef.get();
         if (root != null) {
@@ -936,6 +824,8 @@ public final class InlineLyricsExtension {
                 if (root != null) {
                     scheduleGlassTintUpdate(root, 350L);
                 }
+                MAIN.postDelayed(InlineLyricsExtension::refreshLyricsPanelArtwork, 420L);
+                MAIN.postDelayed(InlineLyricsExtension::refreshLyricsPanelArtwork, 900L);
                 scheduleMiniPlayerTintUpdate(350L, miniPlayerAttachGeneration);
             }
         } catch (Exception ignored) {
@@ -946,13 +836,6 @@ public final class InlineLyricsExtension {
     /** Called after Samsung Music finishes loading a lyric model. */
     public static void setLyrics(Object model) {
         lyricsModel = model;
-        lyricsCardExpanded = false;
-        ViewGroup currentRoot = activeRoot;
-        if (currentRoot != null) {
-            restorePlayerHeaderLift(currentRoot);
-            ImageView fullLyricsButton = FULL_LYRICS_BUTTONS.get(currentRoot);
-            if (fullLyricsButton != null) fullLyricsButton.setVisibility(View.GONE);
-        }
         latestCardLyric = "";
         latestCardLineIndex = Integer.MIN_VALUE;
         lastRenderedLineIndex = Integer.MIN_VALUE;
@@ -965,20 +848,17 @@ public final class InlineLyricsExtension {
             scheduleGlassTintUpdate(root, 120L);
         }
         MAIN.post(() -> {
-            if (lyricsPanelOpen) rebuildLyricsPanelRows();
+            if (lyricsPanelOpen) {
+                rebuildLyricsPanelRows();
+                refreshLyricsPanelArtwork();
+            }
         });
+        MAIN.postDelayed(InlineLyricsExtension::refreshLyricsPanelArtwork, 220L);
     }
 
     /** Clears the active model when a new track starts. */
     public static void clearLyrics() {
         lyricsModel = null;
-        lyricsCardExpanded = false;
-        ViewGroup currentRoot = activeRoot;
-        if (currentRoot != null) {
-            restorePlayerHeaderLift(currentRoot);
-            ImageView fullLyricsButton = FULL_LYRICS_BUTTONS.get(currentRoot);
-            if (fullLyricsButton != null) fullLyricsButton.setVisibility(View.GONE);
-        }
         latestCardLyric = "";
         latestCardLineIndex = Integer.MIN_VALUE;
         TextView textView = activeText;
@@ -1041,7 +921,6 @@ public final class InlineLyricsExtension {
         ViewGroup savedHost = OVERLAY_HOSTS.get(root);
         if (overlay != null && savedHost == overlayHost
             && overlay.getParent() == overlayHost && overlay.getChildCount() > 0) {
-            ensureFullLyricsButton(root, overlay);
             return (TextView) overlay.getChildAt(0);
         }
 
@@ -1078,19 +957,14 @@ public final class InlineLyricsExtension {
         textView.setTextSize(15.0f);
         textView.setGravity(Gravity.CENTER);
         textView.setMaxLines(4);
+        textView.setMinLines(4);
         textView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         textView.setLineSpacing(dp(context, 3), 1.02f);
         textView.setPadding(dp(context, 18), dp(context, 10), dp(context, 18), dp(context, 10));
         textView.setClickable(true);
         textView.setFocusable(true);
-        textView.setContentDescription(
-            "Lyrics card. Tap to expand or collapse. Long press to open full lyrics."
-        );
-        textView.setOnClickListener(v -> toggleLyricsCardExpanded());
-        textView.setOnLongClickListener(v -> {
-            openNativeLyrics();
-            return true;
-        });
+        textView.setContentDescription("Three-line lyrics preview. Tap to open full lyrics.");
+        textView.setOnClickListener(v -> openNativeLyrics());
         textView.setVisibility(View.GONE);
         textView.setShadowLayer(
             dp(context, 1),
@@ -1126,45 +1000,8 @@ public final class InlineLyricsExtension {
         // metadata/action-row gap on every attach and layout pass.
         textParams.topMargin = dp(context, 8);
         overlay.addView(textView, textParams);
-        ensureFullLyricsButton(root, overlay);
 
         return textView;
-    }
-
-    private static void ensureFullLyricsButton(ViewGroup root, FrameLayout overlay) {
-        ImageView existing = FULL_LYRICS_BUTTONS.get(root);
-        if (existing != null && existing.getParent() == overlay) return;
-
-        Context context = overlay.getContext();
-        ImageView button = new ImageView(context);
-        button.setImageDrawable(new FullLyricsListDrawable());
-        button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        int iconPadding = dp(context, 8);
-        button.setPadding(iconPadding, iconPadding, iconPadding, iconPadding);
-
-        GradientDrawable surface = new GradientDrawable();
-        surface.setShape(GradientDrawable.RECTANGLE);
-        surface.setColor(Color.argb(48, 255, 255, 255));
-        surface.setCornerRadius(dp(context, 11));
-        surface.setStroke(dp(context, 1), Color.argb(52, 255, 255, 255));
-        button.setBackground(surface);
-        button.setClickable(true);
-        button.setFocusable(true);
-        button.setContentDescription("Open full lyrics");
-        button.setOnClickListener(view -> openNativeLyrics());
-        button.setVisibility(lyricsCardExpanded ? View.VISIBLE : View.GONE);
-        button.setElevation(dp(context, 8));
-
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
-            dp(context, 34),
-            dp(context, 34),
-            Gravity.TOP | Gravity.END
-        );
-        // CardPositionObserver aligns this shortcut to the card's lower-right edge.
-        params.rightMargin = dp(context, 18);
-        params.topMargin = dp(context, 8);
-        overlay.addView(button, params);
-        FULL_LYRICS_BUTTONS.put(root, button);
     }
 
     /**
@@ -1614,8 +1451,6 @@ public final class InlineLyricsExtension {
 
         if (fullPlayerRootRef.get() == root) {
             dismissLyricsPanel();
-            lyricsCardExpanded = false;
-            restorePlayerHeaderLift(root);
         }
 
         // The native Samsung LyricsView is never reparented or modified by this extension.
@@ -1636,7 +1471,6 @@ public final class InlineLyricsExtension {
 
     private static void removeOverlay(ViewGroup root) {
         FrameLayout overlay = OVERLAYS.remove(root);
-        FULL_LYRICS_BUTTONS.remove(root);
         ViewGroup host = OVERLAY_HOSTS.remove(root);
         if (host != null) releaseCardPositionObserver(host);
         if (host == null && overlay != null && overlay.getParent() instanceof ViewGroup) {
@@ -1726,7 +1560,7 @@ public final class InlineLyricsExtension {
         int count = ((Number) invoke(model, "getCount", new Class<?>[]{})).intValue();
         StringBuilder lines = new StringBuilder();
         int appended = 0;
-        for (int i = 0; i < count && appended < 2; i++) {
+        for (int i = 0; i < count && appended < 3; i++) {
             Object line = invoke(model, "t0", new Class<?>[]{int.class}, i);
             if (line == null) continue;
             String value = line.toString().trim();
@@ -1752,7 +1586,7 @@ public final class InlineLyricsExtension {
         if (lineIndex != lastRenderedLineIndex) {
             Log.i(TAG, "Rendered Aurora lyric capsule; index=" + lineIndex
                 + ", chars=" + latestCardLyric.length()
-                + ", expanded=" + lyricsCardExpanded);
+                + ", lines=" + (lineIndex >= 0 ? "3" : "plain"));
             lastRenderedLineIndex = lineIndex;
         }
         lastRenderFailureSignature = null;
@@ -1761,117 +1595,10 @@ public final class InlineLyricsExtension {
         }
     }
 
-    private static void toggleLyricsCardExpanded() {
-        lyricsCardExpanded = !lyricsCardExpanded;
-        TextView card = activeText;
-        ViewGroup root = activeRoot;
-        FrameLayout overlay = root == null ? null : OVERLAYS.get(root);
-        ImageView fullLyricsButton = root == null ? null : FULL_LYRICS_BUTTONS.get(root);
-        if (fullLyricsButton != null) {
-            fullLyricsButton.setVisibility(lyricsCardExpanded ? View.VISIBLE : View.GONE);
-        }
-
-        if (overlay != null && overlay.isLaidOut()) {
-            TransitionManager.beginDelayedTransition(
-                overlay,
-                new AutoTransition().setDuration(190L)
-            );
-        }
-        if (card != null && latestCardLyric != null && !latestCardLyric.isEmpty()) {
-            showCardText(card, latestCardLyric, latestCardLineIndex);
-        }
-
-        if (root != null) {
-            setPlayerHeaderLift(root, lyricsCardExpanded);
-            scheduleCardPositionRefresh(root, lyricsCardExpanded);
-        }
-    }
-
-    private static void setPlayerHeaderLift(ViewGroup root, boolean lifted) {
-        if (root == null) return;
-        ArrayList<ShiftedPlayerView> shifted = PLAYER_HEADER_SHIFTS.get(root);
-        if (shifted == null) {
-            shifted = new ArrayList<>();
-            View album = root.findViewById(ALBUM_PAGER_VIEW_ID);
-            if (album == null || album.getVisibility() != View.VISIBLE) {
-                album = root.findViewById(ALBUM_TRANSITION_VIEW_ID);
-            }
-            addShiftedPlayerView(
-                shifted, album, dp(root.getContext(), ALBUM_HEADER_LIFT_DP)
-            );
-            addShiftedPlayerView(
-                shifted, root.findViewById(PLAYER_TITLE_VIEW_ID),
-                dp(root.getContext(), METADATA_HEADER_LIFT_DP)
-            );
-            addShiftedPlayerView(
-                shifted, root.findViewById(ARTIST_VIEW_ID),
-                dp(root.getContext(), METADATA_HEADER_LIFT_DP)
-            );
-            if (shifted.isEmpty()) return;
-            PLAYER_HEADER_SHIFTS.put(root, shifted);
-        }
-
-        for (ShiftedPlayerView item : shifted) {
-            View view = item.view.get();
-            if (view == null) continue;
-            view.animate().cancel();
-            view.animate()
-                .translationY(item.originalTranslationY
-                    - (lifted ? item.liftPx : 0.0f))
-                .setDuration(PLAYER_HEADER_ANIMATION_MS)
-                .setInterpolator(new DecelerateInterpolator())
-                .start();
-        }
-    }
-
-    private static void addShiftedPlayerView(
-        ArrayList<ShiftedPlayerView> output, View view, float liftPx
-    ) {
-        if (view == null || view.getVisibility() != View.VISIBLE
-            || view.getWidth() <= 0 || view.getHeight() <= 0) return;
-        for (ShiftedPlayerView existing : output) {
-            if (existing.view.get() == view) return;
-        }
-        output.add(new ShiftedPlayerView(view, liftPx));
-    }
-
-    private static void restorePlayerHeaderLift(ViewGroup root) {
-        if (root == null) return;
-        ArrayList<ShiftedPlayerView> shifted = PLAYER_HEADER_SHIFTS.remove(root);
-        if (shifted == null) return;
-        for (ShiftedPlayerView item : shifted) {
-            View view = item.view.get();
-            if (view == null) continue;
-            view.animate().cancel();
-            view.setTranslationY(item.originalTranslationY);
-        }
-    }
-
-    private static void scheduleCardPositionRefresh(
-        ViewGroup playerRoot, boolean expectedExpandedState
-    ) {
-        MAIN.postDelayed(() -> {
-            if (playerRoot != activeRoot
-                || lyricsCardExpanded != expectedExpandedState) return;
-            FrameLayout overlay = OVERLAYS.get(playerRoot);
-            ViewGroup host = OVERLAY_HOSTS.get(playerRoot);
-            if (overlay != null && overlay.isLaidOut()) {
-                TransitionManager.beginDelayedTransition(
-                    overlay,
-                    new AutoTransition().setDuration(190L)
-                );
-            }
-            CardPositionObserver observer = host == null
-                ? null
-                : POSITION_OBSERVERS.get(host);
-            if (observer != null) observer.refreshPosition();
-        }, PLAYER_HEADER_ANIMATION_MS + 24L);
-    }
-
     /**
-     * The card is presentation-only: the selected line still comes from the
-     * existing Samsung timing model. Expanded mode adds its immediate neighbours
-     * without changing the model, position source, highlight ticker or seek path.
+     * The card always shows the previous, active and next synced lines.
+     * Selection still comes from Samsung's timing model; the active line is
+     * highlighted exactly as before without changing the ticker or seek path.
      */
     private static CharSequence buildLyricsCardText(String currentLyric, int lineIndex) {
         SpannableStringBuilder result = new SpannableStringBuilder();
@@ -1894,37 +1621,38 @@ public final class InlineLyricsExtension {
 
         CharSequence body = currentLyric == null ? "" : currentLyric.trim();
         Object model = lyricsModel;
-        if (lyricsCardExpanded && lineIndex >= 0 && model != null) {
+        if (lineIndex >= 0 && model != null) {
             try {
                 int count = ((Number) invoke(model, "getCount", new Class<?>[]{})).intValue();
-                int start = Math.max(0, lineIndex - 1);
-                int end = Math.min(count - 1, lineIndex + 1);
-                SpannableStringBuilder expanded = new SpannableStringBuilder();
+                int start = Math.max(0, Math.min(lineIndex - 1, count - 3));
+                start = Math.max(0, start);
+                int end = Math.min(count - 1, start + 2);
+                SpannableStringBuilder threeLines = new SpannableStringBuilder();
                 for (int i = start; i <= end; i++) {
                     Object line = invoke(model, "t0", new Class<?>[]{int.class}, i);
                     if (line == null) continue;
                     String value = line.toString().trim();
                     if (value.isEmpty()) continue;
-                    if (expanded.length() > 0) expanded.append('\n');
-                    int spanStart = expanded.length();
-                    expanded.append(value);
-                    int spanEnd = expanded.length();
-                    expanded.setSpan(
+                    if (threeLines.length() > 0) threeLines.append('\n');
+                    int spanStart = threeLines.length();
+                    threeLines.append(value);
+                    int spanEnd = threeLines.length();
+                    threeLines.setSpan(
                         new ForegroundColorSpan(i == lineIndex
                             ? Color.WHITE
                             : Color.argb(178, 224, 230, 242)),
                         spanStart, spanEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                     );
                     if (i == lineIndex) {
-                        expanded.setSpan(
+                        threeLines.setSpan(
                             new StyleSpan(Typeface.BOLD),
                             spanStart, spanEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                         );
                     }
                 }
-                if (expanded.length() > 0) body = expanded;
+                if (threeLines.length() > 0) body = threeLines;
             } catch (Exception error) {
-                Log.w(TAG, "Could not expand neighbouring lyric lines; showing current line", error);
+                Log.w(TAG, "Could not build neighbouring lyric lines; showing current line", error);
             }
         }
 
@@ -1961,6 +1689,29 @@ public final class InlineLyricsExtension {
                 && view.getAlpha() > 0.02f;
         } catch (Exception ignored) {
             return false;
+        }
+    }
+
+    /**
+     * Refresh the Full Lyrics backdrop only when the active track artwork changes.
+     * AuroraMeshDrawable copies and blurs the cover, so the live Samsung Drawable
+     * is never resized or reparented by this screen.
+     */
+    private static void refreshLyricsPanelArtwork() {
+        AuroraMeshDrawable background = lyricsPanelAurora;
+        if (background == null || !lyricsPanelOpen) return;
+
+        Runnable update = () -> {
+            if (background != lyricsPanelAurora || !lyricsPanelOpen) return;
+            Drawable artwork = getCurrentArtworkDrawable();
+            if (artwork != null) {
+                background.setArtwork(artwork);
+            }
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            update.run();
+        } else {
+            MAIN.post(update);
         }
     }
 
@@ -2011,8 +1762,29 @@ public final class InlineLyricsExtension {
         LinearLayout panel = new LinearLayout(activity);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setGravity(Gravity.CENTER_HORIZONTAL);
-        panel.setBackgroundColor(Color.rgb(10, 10, 13));
-        panel.setPadding(dp(activity, 16), dp(activity, 6), dp(activity, 16), dp(activity, 10));
+        AuroraMeshDrawable lyricsBackground = new AuroraMeshDrawable();
+        Drawable activeArtwork = getCurrentArtworkDrawable();
+        if (activeArtwork != null) {
+            lyricsBackground.setArtwork(activeArtwork);
+        }
+        lyricsPanelAurora = lyricsBackground;
+        panel.setBackground(lyricsBackground);
+        panel.setPadding(dp(activity, 16), dp(activity, 8), dp(activity, 16), dp(activity, 12));
+        panel.setOnApplyWindowInsetsListener((view, insets) -> {
+            android.graphics.Insets systemBars = insets.getInsets(
+                WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars()
+            );
+            // Edge-to-edge is intentional for the artwork glow; only the content
+            // is inset so the header never enters the status bar and the final
+            // lyric row remains above the gesture/navigation area.
+            view.setPadding(
+                dp(activity, 16),
+                systemBars.top + dp(activity, 8),
+                dp(activity, 16),
+                systemBars.bottom + dp(activity, 12)
+            );
+            return insets;
+        });
 
         LinearLayout header = new LinearLayout(activity);
         header.setOrientation(LinearLayout.HORIZONTAL);
@@ -2086,11 +1858,22 @@ public final class InlineLyricsExtension {
                     WindowManager.LayoutParams.MATCH_PARENT,
                     WindowManager.LayoutParams.MATCH_PARENT
                 );
-                window.setBackgroundDrawable(new ColorDrawable(Color.rgb(10, 10, 13)));
+                window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
                 window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
                 window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-                window.setStatusBarColor(Color.rgb(10, 10, 13));
-                window.setNavigationBarColor(Color.rgb(10, 10, 13));
+                window.setDecorFitsSystemWindows(false);
+                window.setStatusBarColor(Color.TRANSPARENT);
+                window.setNavigationBarColor(Color.TRANSPARENT);
+                window.setStatusBarContrastEnforced(false);
+                window.setNavigationBarContrastEnforced(false);
+                // Keep system icons white while allowing the album-derived glow
+                // to continue beneath the transparent status/navigation bars.
+                window.getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                );
+                panel.requestApplyInsets();
             }
 
             rebuildLyricsPanelRows();
@@ -2456,6 +2239,12 @@ public final class InlineLyricsExtension {
         LYRICS_PANEL_MODEL_INDICES.clear();
         activeLyricsPanelIndex = Integer.MIN_VALUE;
         manualLyricsScrollUntilUptimeMs = 0L;
+
+        AuroraMeshDrawable oldBackground = lyricsPanelAurora;
+        lyricsPanelAurora = null;
+        if (oldBackground != null) {
+            oldBackground.setVisible(false, false);
+        }
 
         View nativeView = lyricsPanelNativeView;
         int originalVisibility = lyricsPanelNativeOriginalVisibility;
