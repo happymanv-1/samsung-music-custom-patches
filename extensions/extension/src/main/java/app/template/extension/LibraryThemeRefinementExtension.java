@@ -365,6 +365,13 @@ public final class LibraryThemeRefinementExtension {
         View settings = findToolbarAction(toolbar, toolbar, false);
         if (search == null || settings == null || search == settings) return;
 
+        // Keep the OEM clickable targets untouched, but size the visible capsule
+        // around the actual glyphs instead of the oversized hit-target containers.
+        View searchGlyph = findToolbarGlyph(search);
+        View settingsGlyph = findToolbarGlyph(settings);
+        if (searchGlyph == null) searchGlyph = search;
+        if (settingsGlyph == null) settingsGlyph = settings;
+
         ViewGroup surface = findLowestCommonContainer(search, settings, toolbar);
         if (surface == null) surface = toolbar;
 
@@ -382,31 +389,32 @@ public final class LibraryThemeRefinementExtension {
         }
 
         if (surface.getWidth() <= 0 || surface.getHeight() <= 0
-            || search.getWidth() <= 0 || settings.getWidth() <= 0
-            || search.getHeight() <= 0 || settings.getHeight() <= 0) {
+            || searchGlyph.getWidth() <= 0 || settingsGlyph.getWidth() <= 0
+            || searchGlyph.getHeight() <= 0 || settingsGlyph.getHeight() <= 0) {
             return;
         }
 
         int[] parentPosition = new int[2];
-        int[] searchPosition = new int[2];
-        int[] settingsPosition = new int[2];
+        int[] searchBounds = new int[4];
+        int[] settingsBounds = new int[4];
         surface.getLocationInWindow(parentPosition);
-        search.getLocationInWindow(searchPosition);
-        settings.getLocationInWindow(settingsPosition);
+        getToolbarGlyphBounds(searchGlyph, searchBounds);
+        getToolbarGlyphBounds(settingsGlyph, settingsBounds);
 
-        int left = Math.min(searchPosition[0], settingsPosition[0]) - parentPosition[0];
+        int left = Math.min(searchBounds[0], settingsBounds[0]) - parentPosition[0];
         int right = Math.max(
-            searchPosition[0] + search.getWidth(),
-            settingsPosition[0] + settings.getWidth()
+            searchBounds[0] + searchBounds[2],
+            settingsBounds[0] + settingsBounds[2]
         ) - parentPosition[0];
-        int top = Math.min(searchPosition[1], settingsPosition[1]) - parentPosition[1];
+        int top = Math.min(searchBounds[1], settingsBounds[1]) - parentPosition[1];
         int bottom = Math.max(
-            searchPosition[1] + search.getHeight(),
-            settingsPosition[1] + settings.getHeight()
+            searchBounds[1] + searchBounds[3],
+            settingsBounds[1] + settingsBounds[3]
         ) - parentPosition[1];
 
-        int horizontalInset = dp(surface, 5);
-        int verticalInset = dp(surface, 4);
+        // Compact but breathable margins around the two glyphs.
+        int horizontalInset = dp(surface, 9);
+        int verticalInset = dp(surface, 8);
         int insetLeft = Math.max(0, left - horizontalInset);
         int insetTop = Math.max(0, top - verticalInset);
         int insetRight = Math.max(0, surface.getWidth() - right - horizontalInset);
@@ -415,7 +423,7 @@ public final class LibraryThemeRefinementExtension {
         GradientDrawable capsule = new GradientDrawable();
         capsule.setShape(GradientDrawable.RECTANGLE);
         capsule.setColor(Color.argb(32, 255, 255, 255));
-        float pillRadius = Math.min(surface.getHeight() * 0.5f, dp(surface, 36));
+        float pillRadius = (bottom - top + verticalInset * 2) * 0.5f;
         capsule.setCornerRadius(pillRadius);
         capsule.setStroke(dp(surface, 1), Color.argb(46, 255, 255, 255));
 
@@ -444,6 +452,65 @@ public final class LibraryThemeRefinementExtension {
         // Do not elevate the individual buttons; the common capsule is the only
         // new surface and sits at the toolbar's existing elevation.
         surface.setElevation(state.originalToolbarSurfaceElevation);
+    }
+
+    /**
+     * Returns the centered visual icon box, not the ImageView's full touch target.
+     * Samsung's native toolbar actions stay at their original size and remain clickable.
+     */
+    private static void getToolbarGlyphBounds(View glyph, int[] output) {
+        int[] location = new int[2];
+        glyph.getLocationInWindow(location);
+        int width = glyph.getWidth();
+        int height = glyph.getHeight();
+
+        if (glyph instanceof ImageView) {
+            ImageView image = (ImageView) glyph;
+            int contentWidth = Math.max(0,
+                width - image.getPaddingLeft() - image.getPaddingRight());
+            int contentHeight = Math.max(0,
+                height - image.getPaddingTop() - image.getPaddingBottom());
+            int visualWidth = Math.min(contentWidth, dp(glyph, 24));
+            int visualHeight = Math.min(contentHeight, dp(glyph, 24));
+            output[0] = location[0] + image.getPaddingLeft()
+                + Math.max(0, (contentWidth - visualWidth) / 2);
+            output[1] = location[1] + image.getPaddingTop()
+                + Math.max(0, (contentHeight - visualHeight) / 2);
+            output[2] = visualWidth;
+            output[3] = visualHeight;
+            return;
+        }
+
+        output[0] = location[0];
+        output[1] = location[1];
+        output[2] = width;
+        output[3] = height;
+    }
+
+    private static View findToolbarGlyph(View action) {
+        if (action == null) return null;
+        View[] best = new View[] { null };
+        long[] bestArea = new long[] { Long.MAX_VALUE };
+        collectToolbarGlyphs(action, best, bestArea);
+        return best[0];
+    }
+
+    private static void collectToolbarGlyphs(View view, View[] best, long[] bestArea) {
+        if (view == null || view.getVisibility() != View.VISIBLE) return;
+        if (view instanceof ImageView && ((ImageView) view).getDrawable() != null
+            && view.getWidth() > 0 && view.getHeight() > 0) {
+            long area = (long) view.getWidth() * (long) view.getHeight();
+            if (area < bestArea[0]) {
+                best[0] = view;
+                bestArea[0] = area;
+            }
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                collectToolbarGlyphs(group.getChildAt(i), best, bestArea);
+            }
+        }
     }
 
     private static View findToolbarAction(View view, ViewGroup toolbar, boolean search) {
