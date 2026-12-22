@@ -181,7 +181,9 @@ public final class LibraryThemeRefinementExtension {
             backgroundCaptured = true;
             observer = list.getViewTreeObserver();
             layoutListener = () -> scanListChildren(this);
-            list.setBackground(new ColorDrawable(Color.argb(78, 8, 11, 18)));
+            list.setBackground(createTranslucentSurface(
+                list, originalBackground, Color.rgb(8, 11, 18), 82
+            ));
             if (observer.isAlive()) observer.addOnGlobalLayoutListener(layoutListener);
         }
     }
@@ -518,6 +520,27 @@ public final class LibraryThemeRefinementExtension {
         }
     }
 
+    private static Drawable createTranslucentSurface(
+        View view, Drawable original, int fallbackColor, int alpha
+    ) {
+        if (original != null) {
+            Drawable.ConstantState constantState = original.getConstantState();
+            if (constantState != null) {
+                try {
+                    Drawable copy = constantState.newDrawable(
+                        view.getResources()
+                    ).mutate();
+                    copy.setAlpha(alpha);
+                    return copy;
+                } catch (RuntimeException error) {
+                    Log.w(TAG, "Could not clone native page surface; using translucent fallback", error);
+                }
+            }
+        }
+        return new ColorDrawable(Color.argb(alpha, Color.red(fallbackColor),
+            Color.green(fallbackColor), Color.blue(fallbackColor)));
+    }
+
     private static void collectFullPageSurface(
         LibraryState state, View view, int pageWidth, int pageHeight, int depth
     ) {
@@ -544,8 +567,11 @@ public final class LibraryThemeRefinementExtension {
 
         if (fillsPage && !foundFullPageChild && view.getBackground() != null
             && !state.originalPageBackgrounds.containsKey(view)) {
-            state.originalPageBackgrounds.put(view, view.getBackground());
-            view.setBackground(new ColorDrawable(Color.argb(72, 7, 10, 17)));
+            Drawable original = view.getBackground();
+            state.originalPageBackgrounds.put(view, original);
+            view.setBackground(createTranslucentSurface(
+                view, original, Color.rgb(7, 10, 17), 78
+            ));
         }
     }
 
