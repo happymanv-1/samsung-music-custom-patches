@@ -59,6 +59,12 @@ val inlineSyncedLyricsPatch = patch(
             "invoke-static { p1 }, $EXTENSION_CLASS->onMetadata(Ljava/lang/Object;)V"
         )
 
+        // Observe native playback-state transitions for read-only album/metadata motion diagnostics.
+        FullPlayerPlaybackStateChangedFingerprint.method.addInstructions(
+            0,
+            "invoke-static { p0, p1 }, $EXTENSION_CLASS->onPlaybackStateChanged(Ljava/lang/Object;Ljava/lang/Object;)V"
+        )
+
         // Capture the generic lyric model; the extension handles both timed and untimed models.
         SyncedLyricsLoadedFingerprint.method.addInstructions(
             0,
