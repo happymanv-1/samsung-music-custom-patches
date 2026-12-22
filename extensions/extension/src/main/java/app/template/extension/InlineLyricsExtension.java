@@ -557,8 +557,12 @@ public final class InlineLyricsExtension {
     private static void ensureRootAttachListener(ViewGroup root, Object controller) {
         synchronized (DETACH_LISTENERS) {
             PlayerRootAttachListener existing = DETACH_LISTENERS.get(root);
-            if (existing != null && existing.belongsTo(controller)) return;
+            if (existing != null && existing.belongsTo(controller)) {
+                existing.cancelPendingDetach();
+                return;
+            }
             if (existing != null) {
+                existing.cancelPendingDetach();
                 root.removeOnAttachStateChangeListener(existing);
                 DETACH_LISTENERS.remove(root);
             }
@@ -810,6 +814,7 @@ public final class InlineLyricsExtension {
         }
 
         if (overlay != null && savedHost != null && overlay.getParent() == savedHost) {
+            releaseCardPositionObserver(savedHost);
             savedHost.removeView(overlay);
         }
         overlay = new FrameLayout(overlayHost.getContext());
