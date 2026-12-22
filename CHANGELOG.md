@@ -1,3 +1,9 @@
+## [1.0.0-dev.45](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.44...v1.0.0-dev.45) (2026-12-22)
+
+### 🐛 Bug Fixes
+
+* **lyrics:** follow player metadata motion and fail open without lyrics ([c3dc05a](https://github.com/happymanv-1/samsung-music-custom-patches/commit/c3dc05a35214844e7f35f63079a99efdac64aefc))
+
 ## [1.0.0-dev.44](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.43...v1.0.0-dev.44) (2026-12-22)
 
 ### ✨ New Features
