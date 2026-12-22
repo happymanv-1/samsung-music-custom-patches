@@ -1,3 +1,12 @@
+## [1.0.0-dev.38](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.37...v1.0.0-dev.38) (2026-12-22)
+
+### 🐛 Bug Fixes
+
+* **full-player:** preserve root padding around inset transport surface ([37d56ee](https://github.com/happymanv-1/samsung-music-custom-patches/commit/37d56ee82c0fa2812cfd5ee9356546d528333868))
+* **library:** round search capsule and prevent tab label clipping ([3439ed6](https://github.com/happymanv-1/samsung-music-custom-patches/commit/3439ed6deae28739e7f228eea9c117bb1c77e16d))
+* **lyrics:** attach only to a safe frame host and clamp transition positioning ([52cd43e](https://github.com/happymanv-1/samsung-music-custom-patches/commit/52cd43e65fca24983289d5dab02b4cae9cc9a348))
+* **lyrics:** cancel stale scene cleanup and release old host observers ([e6b5ed6](https://github.com/happymanv-1/samsung-music-custom-patches/commit/e6b5ed6378eaefe67b7aa354643f403aff4d7ae4))
+
 ## [1.0.0-dev.37](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.36...v1.0.0-dev.37) (2026-12-22)
 
 ### 🐛 Bug Fixes
