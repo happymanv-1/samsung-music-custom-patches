@@ -182,11 +182,16 @@ public final class LibraryThemeRefinementExtension {
         final WeakHashMap<View, ItemState> items = new WeakHashMap<>();
         final ViewTreeObserver observer;
         final ViewTreeObserver.OnGlobalLayoutListener layoutListener;
+        final Drawable originalBackground;
+        final boolean backgroundCaptured;
 
         RecyclerState(ViewGroup list) {
             this.list = new WeakReference<>(list);
+            originalBackground = list.getBackground();
+            backgroundCaptured = true;
             observer = list.getViewTreeObserver();
             layoutListener = () -> scanListChildren(this);
+            list.setBackgroundColor(Color.argb(126, 14, 18, 28));
             if (observer.isAlive()) observer.addOnGlobalLayoutListener(layoutListener);
         }
     }
@@ -382,10 +387,13 @@ public final class LibraryThemeRefinementExtension {
         CharSequence tooltip = view.getTooltipText();
         if (tooltip != null) metadata.append(tooltip).append(' ');
         String value = metadata.toString().toLowerCase(java.util.Locale.ROOT);
-        return value.contains("search")
+        return value.contains("menu_launch_search")
+            || value.contains("search")
+            || value.contains("menu_launch_setting")
             || value.contains("more options")
+            || value.contains("more_options")
             || value.contains("overflow")
-            || value.contains("menu");
+            || value.contains("action_menu_overflow");
     }
 
     private static void styleFloatingToolbarButton(LibraryState state, View target) {
@@ -497,8 +505,8 @@ public final class LibraryThemeRefinementExtension {
 
         // A little extra scroll range at both ends prevents the edge tab label
         // from being clipped by the native HorizontalScrollView viewport.
-        int edgeStart = dp(tabLayout, 12);
-        int edgeEnd = dp(tabLayout, 22);
+        int edgeStart = dp(tabLayout, 16);
+        int edgeEnd = dp(tabLayout, 32);
         tabLayout.setPaddingRelative(
             state.originalTabPaddingStart + edgeStart,
             state.originalTabPaddingTop,
@@ -541,7 +549,8 @@ public final class LibraryThemeRefinementExtension {
                     : Typeface.create("sans-serif-medium", Typeface.NORMAL));
                 Float originalSp = state.originalTabTextSizes.get(label);
                 if (originalSp != null) {
-                    label.setTextSize(TypedValue.COMPLEX_UNIT_SP, originalSp + 1.5f);
+                    // Preserve native width so the rightmost tab does not become harder to reveal.
+                    label.setTextSize(TypedValue.COMPLEX_UNIT_SP, originalSp);
                 }
                 styleSelectedTabSurface(state, label, true);
             } else {
@@ -802,6 +811,11 @@ public final class LibraryThemeRefinementExtension {
             releaseItem(state, item);
         }
         state.items.clear();
+
+        ViewGroup list = state.list.get();
+        if (list != null && state.backgroundCaptured) {
+            list.setBackground(state.originalBackground);
+        }
     }
 
     /** Restores every extension-owned change when the My Music page leaves the screen. */
