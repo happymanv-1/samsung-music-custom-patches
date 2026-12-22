@@ -5,6 +5,8 @@ import android.content.ContextWrapper;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
+import android.transition.AutoTransition;
+import android.transition.TransitionManager;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.ScrollView;
@@ -1328,6 +1330,16 @@ public final class InlineLyricsExtension {
     private static void toggleLyricsCardExpanded() {
         lyricsCardExpanded = !lyricsCardExpanded;
         TextView card = activeText;
+        ViewGroup root = activeRoot;
+        FrameLayout overlay = root == null ? null : OVERLAYS.get(root);
+        if (overlay != null && overlay.isLaidOut()) {
+            // Use the platform transition system for one short bounds change;
+            // the 250ms lyric-position ticker and all timing/seek logic stay untouched.
+            TransitionManager.beginDelayedTransition(
+                overlay,
+                new AutoTransition().setDuration(190L)
+            );
+        }
         if (card != null && latestCardLyric != null && !latestCardLyric.isEmpty()) {
             showCardText(card, latestCardLyric, latestCardLineIndex);
         }
@@ -2002,7 +2014,7 @@ public final class InlineLyricsExtension {
                 entry = preferenceClass.getConstructor(Context.class).newInstance(context);
                 setField(entry, "l", SETTINGS_ENTRY_KEY);
                 setField(entry, "h", "Appearance");
-                setField(entry, "i", "Adjust glass blur, tint and Mini Player corner radius.");
+                setField(entry, "i", "Adjust glass blur, tint, Mini Player radius and Aurora movement.");
                 setField(entry, "g", Integer.MAX_VALUE - 99);
                 invoke(category, "G", new Class<?>[]{preferenceClass}, entry);
             }
