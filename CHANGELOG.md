@@ -1,3 +1,9 @@
+## [1.0.0-dev.43](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.42...v1.0.0-dev.43) (2026-12-22)
+
+### 🐛 Bug Fixes
+
+* **ui:** correct toolbar pill and lyrics overlay positioning ([269fd83](https://github.com/happymanv-1/samsung-music-custom-patches/commit/269fd83fcdbb56fcc909f99a9807f1f8d17a662c))
+
 ## [1.0.0-dev.42](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.41...v1.0.0-dev.42) (2026-12-22)
 
 ### 🐛 Bug Fixes
