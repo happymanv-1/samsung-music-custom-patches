@@ -1688,6 +1688,29 @@ public final class InlineLyricsExtension {
         }
     }
 
+    /**
+     * Refresh the Full Lyrics backdrop only when the active track artwork changes.
+     * AuroraMeshDrawable copies and blurs the cover, so the live Samsung Drawable
+     * is never resized or reparented by this screen.
+     */
+    private static void refreshLyricsPanelArtwork() {
+        AuroraMeshDrawable background = lyricsPanelAurora;
+        if (background == null || !lyricsPanelOpen) return;
+
+        Runnable update = () -> {
+            if (background != lyricsPanelAurora || !lyricsPanelOpen) return;
+            Drawable artwork = getCurrentArtworkDrawable();
+            if (artwork != null) {
+                background.setArtwork(artwork);
+            }
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            update.run();
+        } else {
+            MAIN.post(update);
+        }
+    }
+
     /** Opens the independent lyrics screen; Samsung's original LyricsView is never reparented. */
     private static void openNativeLyrics() {
         Dialog existing = lyricsDialog;
@@ -1735,8 +1758,29 @@ public final class InlineLyricsExtension {
         LinearLayout panel = new LinearLayout(activity);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setGravity(Gravity.CENTER_HORIZONTAL);
-        panel.setBackgroundColor(Color.rgb(10, 10, 13));
-        panel.setPadding(dp(activity, 16), dp(activity, 6), dp(activity, 16), dp(activity, 10));
+        AuroraMeshDrawable lyricsBackground = new AuroraMeshDrawable();
+        Drawable activeArtwork = getCurrentArtworkDrawable();
+        if (activeArtwork != null) {
+            lyricsBackground.setArtwork(activeArtwork);
+        }
+        lyricsPanelAurora = lyricsBackground;
+        panel.setBackground(lyricsBackground);
+        panel.setPadding(dp(activity, 16), dp(activity, 8), dp(activity, 16), dp(activity, 12));
+        panel.setOnApplyWindowInsetsListener((view, insets) -> {
+            android.graphics.Insets systemBars = insets.getInsets(
+                WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars()
+            );
+            // Edge-to-edge is intentional for the artwork glow; only the content
+            // is inset so the header never enters the status bar and the final
+            // lyric row remains above the gesture/navigation area.
+            view.setPadding(
+                dp(activity, 16),
+                systemBars.top + dp(activity, 8),
+                dp(activity, 16),
+                systemBars.bottom + dp(activity, 12)
+            );
+            return insets;
+        });
 
         LinearLayout header = new LinearLayout(activity);
         header.setOrientation(LinearLayout.HORIZONTAL);
@@ -1810,11 +1854,22 @@ public final class InlineLyricsExtension {
                     WindowManager.LayoutParams.MATCH_PARENT,
                     WindowManager.LayoutParams.MATCH_PARENT
                 );
-                window.setBackgroundDrawable(new ColorDrawable(Color.rgb(10, 10, 13)));
+                window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
                 window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
                 window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-                window.setStatusBarColor(Color.rgb(10, 10, 13));
-                window.setNavigationBarColor(Color.rgb(10, 10, 13));
+                window.setDecorFitsSystemWindows(false);
+                window.setStatusBarColor(Color.TRANSPARENT);
+                window.setNavigationBarColor(Color.TRANSPARENT);
+                window.setStatusBarContrastEnforced(false);
+                window.setNavigationBarContrastEnforced(false);
+                // Keep system icons white while allowing the album-derived glow
+                // to continue beneath the transparent status/navigation bars.
+                window.getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                );
+                panel.requestApplyInsets();
             }
 
             rebuildLyricsPanelRows();
@@ -2180,6 +2235,12 @@ public final class InlineLyricsExtension {
         LYRICS_PANEL_MODEL_INDICES.clear();
         activeLyricsPanelIndex = Integer.MIN_VALUE;
         manualLyricsScrollUntilUptimeMs = 0L;
+
+        AuroraMeshDrawable oldBackground = lyricsPanelAurora;
+        lyricsPanelAurora = null;
+        if (oldBackground != null) {
+            oldBackground.setVisible(false, false);
+        }
 
         View nativeView = lyricsPanelNativeView;
         int originalVisibility = lyricsPanelNativeOriginalVisibility;
