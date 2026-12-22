@@ -439,8 +439,7 @@ public final class InlineLyricsExtension {
                 + " actionRowTop=" + (measuredAnchors == 0 ? -1 : actionRowTop)
                 + " cardHeight=" + cardHeight
                 + " desiredRootTop=" + desiredCardTop
-                + " topMargin=" + desiredTopMargin
-                + " expanded=" + lyricsCardExpanded;
+                + " topMargin=" + desiredTopMargin;
             if (!positionSignature.equals(lastPositionSignature)) {
                 lastPositionSignature = positionSignature;
                 Log.i(TAG, "Lyrics card position: " + positionSignature);
@@ -919,7 +918,6 @@ public final class InlineLyricsExtension {
         ViewGroup savedHost = OVERLAY_HOSTS.get(root);
         if (overlay != null && savedHost == overlayHost
             && overlay.getParent() == overlayHost && overlay.getChildCount() > 0) {
-            ensureFullLyricsButton(root, overlay);
             return (TextView) overlay.getChildAt(0);
         }
 
@@ -1620,7 +1618,7 @@ public final class InlineLyricsExtension {
 
         CharSequence body = currentLyric == null ? "" : currentLyric.trim();
         Object model = lyricsModel;
-        if (lyricsCardExpanded && lineIndex >= 0 && model != null) {
+        if (lineIndex >= 0 && model != null) {
             try {
                 int count = ((Number) invoke(model, "getCount", new Class<?>[]{})).intValue();
                 int start = Math.max(0, lineIndex - 1);
