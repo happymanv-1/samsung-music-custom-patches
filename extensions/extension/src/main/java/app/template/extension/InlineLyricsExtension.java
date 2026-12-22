@@ -416,8 +416,11 @@ public final class InlineLyricsExtension {
             int[] hostPosition = new int[2];
             playerRoot.getLocationInWindow(rootPosition);
             overlayHost.getLocationInWindow(hostPosition);
-            int hostTopInRoot = hostPosition[1] - rootPosition[1];
-            int hostBottomInRoot = hostTopInRoot + overlayHost.getHeight();
+            // The MATCH_PARENT overlay is laid out inside the host's padded
+            // content rectangle, so account for top padding when converting
+            // Player-root coordinates into its child topMargin.
+            int hostContentTopInRoot = hostPosition[1] - rootPosition[1]
+                + overlayHost.getPaddingTop();
 
             int actionRowTop = Integer.MAX_VALUE;
             int measuredAnchors = 0;
@@ -479,7 +482,7 @@ public final class InlineLyricsExtension {
             // every open/close cycle until it covered the transport controls.
             int desiredTopMargin = Math.max(
                 dp(playerRoot.getContext(), 8),
-                desiredCardTop - hostTopInRoot
+                desiredCardTop - hostContentTopInRoot
             );
             boolean cardParamsChanged = params.gravity
                     != (Gravity.TOP | Gravity.CENTER_HORIZONTAL)
