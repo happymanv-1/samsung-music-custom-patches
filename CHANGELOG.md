@@ -1,3 +1,21 @@
+## [1.0.0-dev.41](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.40...v1.0.0-dev.41) (2026-12-22)
+
+### ✨ New Features
+
+* **aurora:** add steady album-colour glow fields ([8e345e2](https://github.com/happymanv-1/samsung-music-custom-patches/commit/8e345e28ff4ea34d39396bbe8e669af5e787440c))
+* **library:** update Library Aurora from confirmed track artwork ([aa73533](https://github.com/happymanv-1/samsung-music-custom-patches/commit/aa7353373b723a42fa4b00db84f333734c3ca657))
+
+### 🐛 Bug Fixes
+
+* **aurora:** keep Full Player Aurora bound only to Full Player artwork ([7468fa5](https://github.com/happymanv-1/samsung-music-custom-patches/commit/7468fa581a4410b38383d773b1f3105574e75703))
+* **aurora:** stop lyrics tint refresh from changing every Aurora surface ([4543993](https://github.com/happymanv-1/samsung-music-custom-patches/commit/45439935b131d0b9ff110a76d8a73ce6d9d34bc0))
+* **aurora:** stop Mini Player from repainting unrelated Aurora instances ([facdbc9](https://github.com/happymanv-1/samsung-music-custom-patches/commit/facdbc99287865098369784feaa137e472b278be))
+* **aurora:** sync attached Library from confirmed Full Player artwork ([167d0f1](https://github.com/happymanv-1/samsung-music-custom-patches/commit/167d0f19ca7adeab2edcd0da02e1fb0861a392d0))
+* **aurora:** sync Library from current Full Player or Mini Player artwork ([23df9fb](https://github.com/happymanv-1/samsung-music-custom-patches/commit/23df9fb764326c16a3c0fd951d100d41b02197e4))
+* **library:** keep Aurora bound to active art and tighten toolbar capsule ([99ce276](https://github.com/happymanv-1/samsung-music-custom-patches/commit/99ce276e8bf29a97dd6dbe2276e30568af3e7c98))
+* **lyrics:** never move card back over title when space is tight ([5103fbd](https://github.com/happymanv-1/samsung-music-custom-patches/commit/5103fbdfa7bfe42b1cdfde57ee718e8f44409b64))
+* **lyrics:** position expanded card against real player metadata ([8a7fc5b](https://github.com/happymanv-1/samsung-music-custom-patches/commit/8a7fc5b83666a0f6ac1a4f76e74bc08dc32afe3a))
+
 ## [1.0.0-dev.40](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.39...v1.0.0-dev.40) (2026-12-22)
 
 ### 🐛 Bug Fixes
