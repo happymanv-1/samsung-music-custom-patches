@@ -1,3 +1,9 @@
+## [1.0.0-dev.47](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.46...v1.0.0-dev.47) (2026-12-22)
+
+### 🐛 Bug Fixes
+
+* **lyrics:** publish Dev47 experimental candidate ([17c2ae2](https://github.com/happymanv-1/samsung-music-custom-patches/commit/17c2ae2a3140297c69d7ca8052493a7eaec5307d))
+
 ## [1.0.0-dev.46](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.45...v1.0.0-dev.46) (2026-12-22)
 
 ### 🐛 Bug Fixes
