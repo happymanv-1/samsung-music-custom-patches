@@ -16,6 +16,13 @@ import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.text.Layout;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.AlignmentSpan;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
+import android.text.style.StyleSpan;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -93,6 +100,10 @@ public final class InlineLyricsExtension {
     private static View lyricsPanelNativeView;
     private static int lyricsPanelNativeOriginalVisibility = -1;
     private static volatile long latestPlayerPositionMs = -1L;
+
+    private static boolean lyricsCardExpanded;
+    private static String latestCardLyric = "";
+    private static int latestCardLineIndex = Integer.MIN_VALUE;
 
     private static long fullPlayerAttachGeneration;
     private static boolean fullPlayerSceneActive;
@@ -620,6 +631,9 @@ public final class InlineLyricsExtension {
     /** Called after Samsung Music finishes loading a lyric model. */
     public static void setLyrics(Object model) {
         lyricsModel = model;
+        lyricsCardExpanded = false;
+        latestCardLyric = "";
+        latestCardLineIndex = Integer.MIN_VALUE;
         lastRenderedLineIndex = Integer.MIN_VALUE;
         lastRenderFailureSignature = null;
         Log.i(TAG, model == null
@@ -637,6 +651,9 @@ public final class InlineLyricsExtension {
     /** Clears the active model when a new track starts. */
     public static void clearLyrics() {
         lyricsModel = null;
+        lyricsCardExpanded = false;
+        latestCardLyric = "";
+        latestCardLineIndex = Integer.MIN_VALUE;
         TextView textView = activeText;
         if (textView != null) {
             textView.post(() -> {
@@ -678,15 +695,22 @@ public final class InlineLyricsExtension {
 
         TextView textView = new TextView(context);
         textView.setTextColor(Color.WHITE);
-        textView.setTextSize(14.5f);
+        textView.setTextSize(15.0f);
         textView.setGravity(Gravity.CENTER);
-        textView.setMaxLines(2);
+        textView.setMaxLines(4);
         textView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        textView.setLineSpacing(dp(context, 2), 1.0f);
-        textView.setPadding(dp(context, 16), dp(context, 8), dp(context, 16), dp(context, 8));
+        textView.setLineSpacing(dp(context, 3), 1.02f);
+        textView.setPadding(dp(context, 18), dp(context, 10), dp(context, 18), dp(context, 10));
         textView.setClickable(true);
         textView.setFocusable(true);
-        textView.setOnClickListener(v -> openNativeLyrics());
+        textView.setContentDescription(
+            "Lyrics card. Tap to expand or collapse. Long press to open full lyrics."
+        );
+        textView.setOnClickListener(v -> toggleLyricsCardExpanded());
+        textView.setOnLongClickListener(v -> {
+            openNativeLyrics();
+            return true;
+        });
         textView.setVisibility(View.GONE);
         textView.setShadowLayer(
             dp(context, 1),
@@ -1271,18 +1295,108 @@ public final class InlineLyricsExtension {
     }
 
     private static void showCardText(TextView textView, String lyric, int lineIndex) {
-        if (!lyric.contentEquals(textView.getText())) {
-            textView.setText(lyric);
-            if (lineIndex != lastRenderedLineIndex) {
-                Log.i(TAG, "Rendered lyric card; index=" + lineIndex
-                    + ", chars=" + lyric.length());
-                lastRenderedLineIndex = lineIndex;
-            }
+        latestCardLyric = lyric == null ? "" : lyric;
+        latestCardLineIndex = lineIndex;
+        CharSequence formatted = buildLyricsCardText(latestCardLyric, latestCardLineIndex);
+        if (!android.text.TextUtils.equals(formatted, textView.getText())) {
+            textView.setText(formatted);
+        }
+        if (lineIndex != lastRenderedLineIndex) {
+            Log.i(TAG, "Rendered Aurora lyric capsule; index=" + lineIndex
+                + ", chars=" + latestCardLyric.length()
+                + ", expanded=" + lyricsCardExpanded);
+            lastRenderedLineIndex = lineIndex;
         }
         lastRenderFailureSignature = null;
         if (textView.getVisibility() != View.VISIBLE) {
             textView.setVisibility(View.VISIBLE);
         }
+    }
+
+    private static void toggleLyricsCardExpanded() {
+        lyricsCardExpanded = !lyricsCardExpanded;
+        TextView card = activeText;
+        if (card != null && latestCardLyric != null && !latestCardLyric.isEmpty()) {
+            showCardText(card, latestCardLyric, latestCardLineIndex);
+        }
+    }
+
+    /**
+     * The card is presentation-only: the selected line still comes from the
+     * existing Samsung timing model. Expanded mode adds its immediate neighbours
+     * without changing the model, position source, highlight ticker or seek path.
+     */
+    private static CharSequence buildLyricsCardText(String currentLyric, int lineIndex) {
+        SpannableStringBuilder result = new SpannableStringBuilder();
+        String heading = "LYRICS\n";
+        result.append(heading);
+        result.setSpan(
+            new RelativeSizeSpan(0.64f), 0, heading.length() - 1,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        );
+        result.setSpan(
+            new ForegroundColorSpan(Color.argb(188, 238, 242, 250)),
+            0, heading.length() - 1,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        );
+        result.setSpan(
+            new StyleSpan(Typeface.BOLD),
+            0, heading.length() - 1,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        );
+
+        String body = currentLyric == null ? "" : currentLyric.trim();
+        Object model = lyricsModel;
+        if (lyricsCardExpanded && lineIndex >= 0 && model != null) {
+            try {
+                int count = ((Number) invoke(model, "getCount", new Class<?>[]{})).intValue();
+                int start = Math.max(0, lineIndex - 1);
+                int end = Math.min(count - 1, lineIndex + 1);
+                SpannableStringBuilder expanded = new SpannableStringBuilder();
+                for (int i = start; i <= end; i++) {
+                    Object line = invoke(model, "t0", new Class<?>[]{int.class}, i);
+                    if (line == null) continue;
+                    String value = line.toString().trim();
+                    if (value.isEmpty()) continue;
+                    if (expanded.length() > 0) expanded.append('\n');
+                    int spanStart = expanded.length();
+                    expanded.append(value);
+                    int spanEnd = expanded.length();
+                    expanded.setSpan(
+                        new ForegroundColorSpan(i == lineIndex
+                            ? Color.WHITE
+                            : Color.argb(178, 224, 230, 242)),
+                        spanStart, spanEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    );
+                    if (i == lineIndex) {
+                        expanded.setSpan(
+                            new StyleSpan(Typeface.BOLD),
+                            spanStart, spanEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                        );
+                    }
+                }
+                if (expanded.length() > 0) body = expanded.toString();
+            } catch (Exception error) {
+                Log.w(TAG, "Could not expand neighbouring lyric lines; showing current line", error);
+            }
+        }
+
+        if (body.isEmpty()) body = currentLyric == null ? "" : currentLyric;
+        int bodyStart = result.length();
+        result.append(body);
+        if (result.length() > bodyStart) {
+            result.setSpan(
+                new ForegroundColorSpan(Color.WHITE),
+                bodyStart, result.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            );
+        }
+        if (result.length() > 0) {
+            result.setSpan(
+                new AlignmentSpan.Standard(Layout.Alignment.ALIGN_CENTER),
+                0, result.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            );
+        }
+        return result;
     }
 
     private static boolean isNativeLyricsVisible() {
