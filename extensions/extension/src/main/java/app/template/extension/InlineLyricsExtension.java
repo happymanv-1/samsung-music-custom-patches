@@ -5,18 +5,14 @@ import android.content.ContextWrapper;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
-import android.transition.AutoTransition;
-import android.transition.TransitionManager;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.ScrollView;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.ColorFilter;
+import android.graphics.Insets;
 import android.graphics.Outline;
-import android.graphics.Paint;
-import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.ColorDrawable;
@@ -35,11 +31,11 @@ import android.util.Log;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.Window;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
-import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -68,10 +64,6 @@ public final class InlineLyricsExtension {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final WeakHashMap<ViewGroup, FrameLayout> OVERLAYS = new WeakHashMap<>();
     private static final WeakHashMap<ViewGroup, ViewGroup> OVERLAY_HOSTS = new WeakHashMap<>();
-    private static final WeakHashMap<ViewGroup, ImageView> FULL_LYRICS_BUTTONS =
-        new WeakHashMap<>();
-    private static final WeakHashMap<ViewGroup, ArrayList<ShiftedPlayerView>> PLAYER_HEADER_SHIFTS =
-        new WeakHashMap<>();
     private static final WeakHashMap<ViewGroup, PlayerRootAttachListener> DETACH_LISTENERS =
         new WeakHashMap<>();
     private static final WeakHashMap<ViewGroup, CardPositionObserver> POSITION_OBSERVERS =
@@ -80,14 +72,6 @@ public final class InlineLyricsExtension {
     private static final int FAVORITE_BUTTON_VIEW_ID = 0x7f0b0270;
     private static final int ADD_TO_PLAYLIST_BUTTON_VIEW_ID = 0x7f0b006a;
     private static final int ARTIST_VIEW_ID = 0x7f0b00ad;
-    private static final int ALBUM_PAGER_VIEW_ID = 0x7f0b02b3;
-    private static final int ALBUM_TRANSITION_VIEW_ID = 0x7f0b007e;
-    private static final int PLAYER_TITLE_VIEW_ID = 0x7f0b062d;
-    // The album stays near the top controls; metadata moves farther to expose
-    // both the song title and artist above the expanded three-line lyric card.
-    private static final int ALBUM_HEADER_LIFT_DP = 8;
-    private static final int METADATA_HEADER_LIFT_DP = 56;
-    private static final long PLAYER_HEADER_ANIMATION_MS = 240L;
     private static final int[] ACTION_ROW_ANCHOR_IDS = {
         LIST_BUTTON_VIEW_ID,
         FAVORITE_BUTTON_VIEW_ID,
@@ -109,6 +93,7 @@ public final class InlineLyricsExtension {
     private static WeakReference<ViewGroup> fullPlayerRootRef = new WeakReference<>(null);
     private static boolean lyricsPanelOpen;
     private static Dialog lyricsDialog;
+    private static AuroraMeshDrawable lyricsPanelAurora;
     private static ScrollView lyricsPanelScrollView;
     private static LinearLayout lyricsPanelRowsContainer;
     private static final ArrayList<TextView> LYRICS_PANEL_ROWS = new ArrayList<>();
@@ -120,7 +105,6 @@ public final class InlineLyricsExtension {
     private static int lyricsPanelNativeOriginalVisibility = -1;
     private static volatile long latestPlayerPositionMs = -1L;
 
-    private static boolean lyricsCardExpanded;
     private static String latestCardLyric = "";
     private static int latestCardLineIndex = Integer.MIN_VALUE;
 
@@ -232,65 +216,6 @@ public final class InlineLyricsExtension {
             // Full Player's scene/transition animation.
             cancelPendingDetach();
             MAIN.postDelayed(pendingDetach, 420L);
-        }
-    }
-
-    private static final class ShiftedPlayerView {
-        final WeakReference<View> view;
-        final float originalTranslationY;
-        final float liftPx;
-
-        ShiftedPlayerView(View view, float liftPx) {
-            this.view = new WeakReference<>(view);
-            this.originalTranslationY = view.getTranslationY();
-            this.liftPx = liftPx;
-        }
-    }
-
-    /** Draws a compact, language-neutral list glyph for the Full Lyrics action. */
-    private static final class FullLyricsListDrawable extends Drawable {
-        private final Paint linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-
-        FullLyricsListDrawable() {
-            linePaint.setColor(Color.WHITE);
-            linePaint.setStyle(Paint.Style.STROKE);
-            linePaint.setStrokeCap(Paint.Cap.ROUND);
-            linePaint.setStrokeWidth(2.2f);
-            dotPaint.setColor(Color.WHITE);
-            dotPaint.setStyle(Paint.Style.FILL);
-        }
-
-        @Override
-        public void draw(Canvas canvas) {
-            android.graphics.Rect bounds = getBounds();
-            float unit = Math.min(bounds.width(), bounds.height()) / 32.0f;
-            float left = bounds.left + 5.0f * unit;
-            float right = bounds.right - 5.0f * unit;
-            for (int i = 0; i < 3; i++) {
-                float y = bounds.top + (8.0f + i * 8.0f) * unit;
-                canvas.drawCircle(left + 1.5f * unit, y, 1.35f * unit, dotPaint);
-                canvas.drawLine(left + 7.0f * unit, y, right, y, linePaint);
-            }
-        }
-
-        @Override
-        public void setAlpha(int alpha) {
-            linePaint.setAlpha(alpha);
-            dotPaint.setAlpha(alpha);
-            invalidateSelf();
-        }
-
-        @Override
-        public void setColorFilter(ColorFilter colorFilter) {
-            linePaint.setColorFilter(colorFilter);
-            dotPaint.setColorFilter(colorFilter);
-            invalidateSelf();
-        }
-
-        @Override
-        public int getOpacity() {
-            return PixelFormat.TRANSLUCENT;
         }
     }
 
