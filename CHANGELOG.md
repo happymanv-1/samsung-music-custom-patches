@@ -1,3 +1,9 @@
+## [1.0.0-dev.37](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.36...v1.0.0-dev.37) (2026-12-22)
+
+### 🐛 Bug Fixes
+
+* **ui:** stabilize tabs and guard Aurora scene ([df5599f](https://github.com/happymanv-1/samsung-music-custom-patches/commit/df5599f34b15720ddfafe79a7d7f02e3de7727b3))
+
 ## [1.0.0-dev.36](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.35...v1.0.0-dev.36) (2026-12-22)
 
 ### 🐛 Bug Fixes
