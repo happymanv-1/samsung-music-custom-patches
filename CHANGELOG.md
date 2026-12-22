@@ -1,3 +1,9 @@
+## [1.0.0-dev.36](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.35...v1.0.0-dev.36) (2026-12-22)
+
+### 🐛 Bug Fixes
+
+* **aurora:** correct Library and Full Player surfaces ([#21](https://github.com/happymanv-1/samsung-music-custom-patches/issues/21)) ([bcb92a6](https://github.com/happymanv-1/samsung-music-custom-patches/commit/bcb92a64eca1313b7ac9495a506ae4ba62b5191e))
+
 ## [1.0.0-dev.35](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.34...v1.0.0-dev.35) (2026-12-22)
 
 ### ✨ New Features

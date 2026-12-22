@@ -1,10 +1,10 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file. If you are not using semantic release, then on every release regenerate this file by running \"./gradlew generatePatchesList\" and commit patches-list.json with patches-bundle.json",
-  "version": "1.0.0-dev.35",
+  "version": "1.0.0-dev.36",
   "patches": [
     {
       "name": "Aurora Glass experience",
-      "description": "Applies the artwork-derived static Aurora background, floating Library actions, refined My Music tabs, square album art, circular seek thumb, glass transport capsule, expandable lyrics capsule, Mini Player glass and optional slow movement (off by default).",
+      "description": "Applies the static blurred album-art background, floating Library actions, refined My Music tabs, native album-art layout, circular seek thumb, glass transport capsule, expandable lyrics capsule, Mini Player glass and optional slow movement (off by default).",
       "default": true,
       "category": null,
       "compatiblePackages": [
@@ -31,7 +31,7 @@
     },
     {
       "name": "Full Player layout refinement",
-      "description": "Creates a balanced, artwork-tinted transport row with clearer play emphasis and safer spacing below the lyrics/seek area.",
+      "description": "Places one compact glass capsule behind the measured native transport row without changing button sizes, positions, or click behaviour.",
       "default": false,
       "category": null,
       "compatiblePackages": [
