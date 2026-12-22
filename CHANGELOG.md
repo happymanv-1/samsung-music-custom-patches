@@ -1,3 +1,9 @@
+## [1.0.0-dev.44](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.43...v1.0.0-dev.44) (2026-12-22)
+
+### ✨ New Features
+
+* **lyrics:** fixed three-line card and album Aurora Full Lyrics ([2ffe791](https://github.com/happymanv-1/samsung-music-custom-patches/commit/2ffe79166f54e94b546833bc34b2abbf6731e6c6))
+
 ## [1.0.0-dev.43](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.42...v1.0.0-dev.43) (2026-12-22)
 
 ### 🐛 Bug Fixes
