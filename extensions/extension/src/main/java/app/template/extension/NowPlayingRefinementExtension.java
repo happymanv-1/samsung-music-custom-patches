@@ -501,6 +501,9 @@ public final class NowPlayingRefinementExtension {
 
         ViewGroup root = state.root.get();
         if (root != null) {
+            if (state.auroraBackground != null) {
+                state.auroraBackground.setMotionEnabled(false);
+            }
             if (state.rootAttachListener != null) {
                 root.removeOnAttachStateChangeListener(state.rootAttachListener);
             }
