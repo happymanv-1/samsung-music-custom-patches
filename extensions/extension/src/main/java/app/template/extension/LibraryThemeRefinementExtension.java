@@ -1,14 +1,22 @@
 package app.template.extension;
 
-import android.graphics.Typeface;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
 import android.graphics.Outline;
+import android.graphics.Rect;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.ViewTreeObserver;
+import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.TextView;
 
@@ -37,6 +45,10 @@ public final class LibraryThemeRefinementExtension {
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
+    private static final int TOOLBAR_ID = 0x7f0b0648;
+    // Exact IDs resolved from resources.arsc for Samsung Music 16.2.46.0.
+    private static final int MENU_LAUNCH_SEARCH_ID = 0x7f0b039b;
+    private static final int MENU_LAUNCH_SETTING_ID = 0x7f0b039c;
     private static final int VIEW_PAGER_ID = 0x7f0b067a;
     private static final int TAB_LAYOUT_ID = 0x7f0b05dc;
     private static final int TAB_TEXT_ID = 0x7f0b05dd;
@@ -53,11 +65,33 @@ public final class LibraryThemeRefinementExtension {
     private LibraryThemeRefinementExtension() {
     }
 
+    private static final class ToolbarButtonState {
+        final WeakReference<View> view;
+        final Drawable originalBackground;
+        final Drawable originalForeground;
+        final float originalElevation;
+        final ViewOutlineProvider originalOutlineProvider;
+        final boolean originalClipToOutline;
+
+        ToolbarButtonState(View view) {
+            this.view = new WeakReference<>(view);
+            originalBackground = view.getBackground();
+            originalForeground = view.getForeground();
+            originalElevation = view.getElevation();
+            originalOutlineProvider = view.getOutlineProvider();
+            originalClipToOutline = view.getClipToOutline();
+        }
+    }
+
     private static final class LibraryState {
         final WeakReference<ViewGroup> root;
         final Map<ViewGroup, RecyclerState> lists = new HashMap<>();
         final WeakHashMap<TextView, Typeface> originalTabTypefaces = new WeakHashMap<>();
+        final WeakHashMap<TextView, Float> originalTabTextSizes = new WeakHashMap<>();
+        final WeakHashMap<View, Drawable> originalTabBackgrounds = new WeakHashMap<>();
+        final WeakHashMap<View, ToolbarButtonState> toolbarButtons = new WeakHashMap<>();
 
+        ViewGroup toolbar;
         ViewGroup pager;
         ViewGroup tabLayout;
         Object pageChangeListener;
@@ -65,8 +99,22 @@ public final class LibraryThemeRefinementExtension {
         Runnable pendingRefresh;
         View.OnLayoutChangeListener rootLayoutListener;
         ViewTreeObserver.OnGlobalLayoutListener globalLayoutListener;
+        View.OnLayoutChangeListener toolbarLayoutListener;
         View.OnLayoutChangeListener pagerLayoutListener;
         View.OnLayoutChangeListener tabLayoutListener;
+
+        Drawable originalRootBackground;
+        AuroraMeshDrawable auroraBackground;
+        boolean rootBackgroundCaptured;
+
+        int originalTabPaddingStart;
+        int originalTabPaddingTop;
+        int originalTabPaddingEnd;
+        int originalTabPaddingBottom;
+        boolean originalTabClipToPadding;
+        boolean originalTabFadingEdge;
+        boolean tabViewportCaptured;
+
         boolean active = true;
 
         LibraryState(ViewGroup root) {
@@ -137,11 +185,16 @@ public final class LibraryThemeRefinementExtension {
         final WeakHashMap<View, ItemState> items = new WeakHashMap<>();
         final ViewTreeObserver observer;
         final ViewTreeObserver.OnGlobalLayoutListener layoutListener;
+        final Drawable originalBackground;
+        final boolean backgroundCaptured;
 
         RecyclerState(ViewGroup list) {
             this.list = new WeakReference<>(list);
+            originalBackground = list.getBackground();
+            backgroundCaptured = true;
             observer = list.getViewTreeObserver();
             layoutListener = () -> scanListChildren(this);
+            list.setBackgroundColor(Color.argb(126, 14, 18, 28));
             if (observer.isAlive()) observer.addOnGlobalLayoutListener(layoutListener);
         }
     }
@@ -204,6 +257,12 @@ public final class LibraryThemeRefinementExtension {
         ViewGroup root = state.root.get();
         if (root == null || !root.isAttachedToWindow()) return;
 
+        ensureAuroraBackground(state, root);
+        updateAuroraArtwork(state, root);
+
+        View toolbarView = root.findViewById(TOOLBAR_ID);
+        if (toolbarView instanceof ViewGroup) bindToolbar(state, (ViewGroup) toolbarView);
+
         View pagerView = root.findViewById(VIEW_PAGER_ID);
         View tabView = root.findViewById(TAB_LAYOUT_ID);
 
@@ -226,6 +285,141 @@ public final class LibraryThemeRefinementExtension {
         }
 
         styleTabTypography(state);
+    }
+
+    private static void ensureAuroraBackground(LibraryState state, ViewGroup root) {
+        if (state.auroraBackground == null) {
+            state.originalRootBackground = root.getBackground();
+            state.rootBackgroundCaptured = true;
+            state.auroraBackground = new AuroraMeshDrawable();
+            root.setBackground(state.auroraBackground);
+            boolean motionEnabled = root.getContext().getSharedPreferences(
+                "happyman_patches", android.content.Context.MODE_PRIVATE
+            ).getBoolean("aurora_motion_enabled", false);
+            AuroraMeshDrawable.setGlobalMotionEnabled(motionEnabled);
+            state.auroraBackground.setMotionEnabled(motionEnabled);
+            Log.i(TAG, "Static artwork-derived Aurora background attached to My Music");
+        }
+    }
+
+    private static void updateAuroraArtwork(LibraryState state, ViewGroup root) {
+        if (state.auroraBackground == null) return;
+        Drawable artwork = InlineLyricsExtension.getCurrentArtworkDrawable();
+        if (artwork == null) {
+            ImageView image = findLargestArtwork(root.getRootView(), new long[] {0L});
+            if (image != null) artwork = image.getDrawable();
+        }
+        state.auroraBackground.setArtwork(artwork);
+    }
+
+    private static ImageView findLargestArtwork(View view, long[] largestArea) {
+        ImageView best = null;
+        if (view instanceof ImageView) {
+            ImageView image = (ImageView) view;
+            long area = (long) image.getWidth() * (long) image.getHeight();
+            if (image.getVisibility() == View.VISIBLE
+                && image.getDrawable() != null
+                && image.getWidth() >= dp(image, 32)
+                && image.getHeight() >= dp(image, 32)
+                && area > largestArea[0]) {
+                largestArea[0] = area;
+                best = image;
+            }
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                ImageView candidate = findLargestArtwork(group.getChildAt(i), largestArea);
+                if (candidate != null) best = candidate;
+            }
+        }
+        return best;
+    }
+
+    private static void bindToolbar(LibraryState state, ViewGroup toolbar) {
+        if (state.toolbar == toolbar) {
+            styleToolbarButtons(state, toolbar);
+            return;
+        }
+        if (state.toolbar != null && state.toolbarLayoutListener != null) {
+            state.toolbar.removeOnLayoutChangeListener(state.toolbarLayoutListener);
+        }
+        state.toolbar = toolbar;
+        state.toolbarLayoutListener = (view, left, top, right, bottom,
+            oldLeft, oldTop, oldRight, oldBottom) -> styleToolbarButtons(state, toolbar);
+        toolbar.addOnLayoutChangeListener(state.toolbarLayoutListener);
+        styleToolbarButtons(state, toolbar);
+    }
+
+    private static void styleToolbarButtons(LibraryState state, ViewGroup toolbar) {
+        if (toolbar == null) return;
+        collectToolbarButtons(state, toolbar, toolbar);
+    }
+
+    private static void collectToolbarButtons(
+        LibraryState state, View view, ViewGroup toolbar
+    ) {
+        if (view != toolbar && isFloatingToolbarAction(view)) {
+            View target = view;
+            while (target.getParent() instanceof View
+                && target.getParent() != toolbar
+                && !target.isClickable()) {
+                target = (View) target.getParent();
+            }
+            if (target.isClickable()) styleFloatingToolbarButton(state, target);
+        }
+
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                collectToolbarButtons(state, group.getChildAt(i), toolbar);
+            }
+        }
+    }
+
+    private static boolean isFloatingToolbarAction(View view) {
+        if (view.getId() == MENU_LAUNCH_SEARCH_ID
+            || view.getId() == MENU_LAUNCH_SETTING_ID) {
+            return true;
+        }
+
+        // Samsung may wrap an action in a generated icon view, so retain only
+        // narrow semantic fallbacks for the visible overflow/search controls.
+        CharSequence description = view.getContentDescription();
+        CharSequence tooltip = view.getTooltipText();
+        String value = ((description == null ? "" : description.toString()) + " "
+            + (tooltip == null ? "" : tooltip.toString()))
+            .toLowerCase(java.util.Locale.ROOT);
+        return value.contains("search")
+            || value.contains("more options")
+            || value.contains("overflow");
+    }
+
+    private static void styleFloatingToolbarButton(LibraryState state, View target) {
+        if (!(target instanceof ImageButton)
+            && !(target instanceof ImageView)
+            && !target.getClass().getName().contains("ActionMenuItemView")) return;
+        if (!state.toolbarButtons.containsKey(target)) {
+            state.toolbarButtons.put(target, new ToolbarButtonState(target));
+        }
+
+        GradientDrawable surface = new GradientDrawable();
+        surface.setShape(GradientDrawable.OVAL);
+        surface.setColor(Color.argb(42, 255, 255, 255));
+        surface.setStroke(dp(target, 1), Color.argb(58, 255, 255, 255));
+        target.setBackground(surface);
+
+        GradientDrawable mask = new GradientDrawable();
+        mask.setShape(GradientDrawable.OVAL);
+        mask.setColor(Color.WHITE);
+        target.setForeground(new RippleDrawable(
+            ColorStateList.valueOf(Color.argb(50, 255, 255, 255)),
+            null,
+            mask
+        ));
+        target.setElevation(dp(target, 4));
+        target.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
+        target.setClipToOutline(true);
     }
 
     private static void bindPager(LibraryState state, ViewGroup pager) {
@@ -296,7 +490,31 @@ public final class LibraryThemeRefinementExtension {
         if (state.tabLayout != null && state.tabLayoutListener != null) {
             state.tabLayout.removeOnLayoutChangeListener(state.tabLayoutListener);
         }
+
         state.tabLayout = tabLayout;
+        if (!state.tabViewportCaptured) {
+            state.originalTabPaddingStart = tabLayout.getPaddingStart();
+            state.originalTabPaddingTop = tabLayout.getPaddingTop();
+            state.originalTabPaddingEnd = tabLayout.getPaddingEnd();
+            state.originalTabPaddingBottom = tabLayout.getPaddingBottom();
+            state.originalTabClipToPadding = tabLayout.getClipToPadding();
+            state.originalTabFadingEdge = tabLayout.isHorizontalFadingEdgeEnabled();
+            state.tabViewportCaptured = true;
+        }
+
+        // A little extra scroll range at both ends prevents the edge tab label
+        // from being clipped by the native HorizontalScrollView viewport.
+        int edgeStart = dp(tabLayout, 16);
+        int edgeEnd = dp(tabLayout, 32);
+        tabLayout.setPaddingRelative(
+            state.originalTabPaddingStart + edgeStart,
+            state.originalTabPaddingTop,
+            state.originalTabPaddingEnd + edgeEnd,
+            state.originalTabPaddingBottom
+        );
+        tabLayout.setClipToPadding(false);
+        tabLayout.setHorizontalFadingEdgeEnabled(false);
+
         state.tabLayoutListener = (view, left, top, right, bottom,
             oldLeft, oldTop, oldRight, oldBottom) -> styleTabTypography(state);
         tabLayout.addOnLayoutChangeListener(state.tabLayoutListener);
@@ -309,22 +527,105 @@ public final class LibraryThemeRefinementExtension {
 
         ArrayList<TextView> labels = new ArrayList<>();
         collectTabLabels(tabs, labels);
+        TextView selectedLabel = null;
+
         for (TextView label : labels) {
             Typeface original = state.originalTabTypefaces.get(label);
             if (original == null) {
                 original = label.getTypeface();
                 state.originalTabTypefaces.put(label, original);
+                state.originalTabTextSizes.put(
+                    label,
+                    label.getTextSize() / label.getResources().getDisplayMetrics().scaledDensity
+                );
             }
 
             boolean selected = isInsideSelectedTab(label, tabs);
             if (selected) {
+                selectedLabel = label;
                 label.setTypeface(original != null
                     ? Typeface.create(original, Typeface.BOLD)
                     : Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                Float originalSp = state.originalTabTextSizes.get(label);
+                if (originalSp != null) {
+                    // Preserve native width so the rightmost tab does not become harder to reveal.
+                    label.setTextSize(TypedValue.COMPLEX_UNIT_SP, originalSp);
+                }
+                styleSelectedTabSurface(state, label, true);
             } else {
                 label.setTypeface(original);
+                Float originalSp = state.originalTabTextSizes.get(label);
+                if (originalSp != null) {
+                    label.setTextSize(TypedValue.COMPLEX_UNIT_SP, originalSp);
+                }
+                styleSelectedTabSurface(state, label, false);
             }
         }
+
+        if (selectedLabel != null) ensureSelectedTabVisible(tabs, selectedLabel);
+    }
+
+    private static void styleSelectedTabSurface(
+        LibraryState state, TextView label, boolean selected
+    ) {
+        View tabItem = label;
+        while (tabItem.getParent() instanceof View
+            && tabItem.getParent() != state.tabLayout) {
+            tabItem = (View) tabItem.getParent();
+        }
+
+        if (!state.originalTabBackgrounds.containsKey(tabItem)) {
+            state.originalTabBackgrounds.put(tabItem, tabItem.getBackground());
+        }
+
+        if (!selected) {
+            tabItem.setBackground(state.originalTabBackgrounds.get(tabItem));
+            return;
+        }
+
+        GradientDrawable pill = new GradientDrawable();
+        pill.setShape(GradientDrawable.RECTANGLE);
+        pill.setColor(Color.argb(42, 255, 255, 255));
+        pill.setCornerRadius(dp(tabItem, 24));
+        pill.setStroke(dp(tabItem, 1), Color.argb(34, 255, 255, 255));
+        tabItem.setBackground(pill);
+    }
+
+    private static void ensureSelectedTabVisible(ViewGroup tabs, TextView label) {
+        View tabItem = label;
+        while (tabItem.getParent() instanceof View
+            && tabItem.getParent() != tabs) {
+            tabItem = (View) tabItem.getParent();
+        }
+        final View target = tabItem;
+        tabs.post(() -> {
+            if (target.getParent() == null || tabs.getWidth() <= 0) return;
+            Rect rect = new Rect(0, 0, target.getWidth(), target.getHeight());
+            try {
+                tabs.offsetDescendantRectToMyCoords(target, rect);
+                int scrollX = tabs.getScrollX();
+                int startEdge = scrollX + tabs.getPaddingLeft() + dp(tabs, 8);
+                int endEdge = scrollX + tabs.getWidth() - tabs.getPaddingRight() - dp(tabs, 8);
+                int nextScroll = scrollX;
+                if (rect.left < startEdge) {
+                    nextScroll = rect.left - tabs.getPaddingLeft() - dp(tabs, 8);
+                } else if (rect.right > endEdge) {
+                    nextScroll = rect.right - tabs.getWidth() + tabs.getPaddingRight() + dp(tabs, 8);
+                }
+                if (nextScroll != scrollX) {
+                    try {
+                        Method smoothScroll = tabs.getClass().getMethod(
+                            "smoothScrollTo", int.class, int.class
+                        );
+                        smoothScroll.invoke(tabs, Math.max(0, nextScroll), 0);
+                    } catch (Exception ignored) {
+                        tabs.scrollTo(Math.max(0, nextScroll), 0);
+                    }
+                }
+            } catch (RuntimeException error) {
+                Log.w(TAG, "Could not reveal the selected My Music tab fully", error);
+            }
+        });
     }
 
     private static void collectTabLabels(View view, ArrayList<TextView> output) {
@@ -509,6 +810,11 @@ public final class LibraryThemeRefinementExtension {
             releaseItem(state, item);
         }
         state.items.clear();
+
+        ViewGroup list = state.list.get();
+        if (list != null && state.backgroundCaptured) {
+            list.setBackground(state.originalBackground);
+        }
     }
 
     /** Restores every extension-owned change when the My Music page leaves the screen. */
@@ -537,15 +843,57 @@ public final class LibraryThemeRefinementExtension {
 
         unbindPager(state);
 
+        if (state.toolbar != null && state.toolbarLayoutListener != null) {
+            state.toolbar.removeOnLayoutChangeListener(state.toolbarLayoutListener);
+        }
+        for (ToolbarButtonState saved : new ArrayList<>(state.toolbarButtons.values())) {
+            View target = saved.view.get();
+            if (target == null) continue;
+            target.setBackground(saved.originalBackground);
+            target.setForeground(saved.originalForeground);
+            target.setElevation(saved.originalElevation);
+            target.setOutlineProvider(saved.originalOutlineProvider);
+            target.setClipToOutline(saved.originalClipToOutline);
+        }
+        state.toolbarButtons.clear();
+
         if (state.tabLayout != null && state.tabLayoutListener != null) {
             state.tabLayout.removeOnLayoutChangeListener(state.tabLayoutListener);
+        }
+        if (state.tabViewportCaptured && state.tabLayout != null) {
+            state.tabLayout.setPaddingRelative(
+                state.originalTabPaddingStart,
+                state.originalTabPaddingTop,
+                state.originalTabPaddingEnd,
+                state.originalTabPaddingBottom
+            );
+            state.tabLayout.setClipToPadding(state.originalTabClipToPadding);
+            state.tabLayout.setHorizontalFadingEdgeEnabled(state.originalTabFadingEdge);
         }
         for (Map.Entry<TextView, Typeface> entry
             : new ArrayList<>(state.originalTabTypefaces.entrySet())) {
             TextView label = entry.getKey();
-            if (label != null) label.setTypeface(entry.getValue());
+            if (label == null) continue;
+            label.setTypeface(entry.getValue());
+            Float originalSize = state.originalTabTextSizes.get(label);
+            if (originalSize != null) {
+                label.setTextSize(TypedValue.COMPLEX_UNIT_SP, originalSize);
+            }
         }
         state.originalTabTypefaces.clear();
+        state.originalTabTextSizes.clear();
+        for (Map.Entry<View, Drawable> entry
+            : new ArrayList<>(state.originalTabBackgrounds.entrySet())) {
+            if (entry.getKey() != null) entry.getKey().setBackground(entry.getValue());
+        }
+        state.originalTabBackgrounds.clear();
+
+        if (state.auroraBackground != null) {
+            state.auroraBackground.setMotionEnabled(false);
+        }
+        if (state.rootBackgroundCaptured) {
+            root.setBackground(state.originalRootBackground);
+        }
 
         for (RecyclerState listState : new ArrayList<>(state.lists.values())) {
             releaseList(listState);

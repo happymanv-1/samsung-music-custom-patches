@@ -1,6 +1,6 @@
 # Development Roadmap
 
-Baseline: Samsung Music `16.2.46.0`, latest published patch bundle Dev32.
+Baseline: Samsung Music `16.2.46.0`, latest published patch bundle Dev34.
 
 The roadmap is deliberately incremental. Each runtime feature should be developed on its own branch, built in CI, and tested on the target Samsung Music version before the next dependent feature starts.
 
@@ -102,6 +102,20 @@ Device acceptance must cover Tracks, Albums (grid and list where available), Art
 
 Evaluate additions such as smart playlists, queue improvements, library search, file information, and listening statistics. Each must solve a real user need and remain lightweight.
 
+## Dev35 — Aurora Glass experience
+
+**Integrated implementation candidate; target-device acceptance is pending.**
+
+- Add one aggregate patch, default-selected in Morphe Manager, which depends on the existing independently testable Library, Now Playing, Full Player, synchronized-lyrics, and Mini Player patches.
+- Use one shared, artwork-derived four-colour Aurora mesh for Library and Full Player. It is static by default; optional movement is slow and persisted as a Settings toggle that defaults off.
+- In My Music, keep Samsung's `ScrollableTabLayout` and tab click/scroll behavior. Add safe start/end viewport padding and reveal the selected tab without enlarging its native text width. Use the exact APK toolbar IDs for Search and Settings floating actions.
+- Keep Library rows and their touch bounds untouched. Apply only a restrained translucent list surface, rounded existing artwork, selected-tab pill, and reversible toolbar/tab styling.
+- In Full Player, square-crop the current artwork within its existing pager, use a circular seek thumb, and place a restrained glass capsule behind the native transport row.
+- Refine the independent lyrics pill to show a `LYRICS` label, one current line, and an expanded three-line view. Long press opens the existing full lyrics panel.
+- Do not change the lyrics timing-model lookup, position ticker, active line selection, full-panel synchronization, line-seek dispatch, Samsung's native LyricsView, or the repaired `ViewHolder.v` click fallback.
+- Restore all original view backgrounds, foregrounds, outlines, typefaces, scale types, colours, scroll properties, and observers at the corresponding scene detach boundary.
+
+Device acceptance must cover first launch, tab-end scrolling and selection on narrow screens, Search and overflow actions, Tracks / Playlists / Albums / Artists / Folders, scrolling and multi-select, playback and seek, all five transport controls, bright/dark album artwork, lyrics tap/long-press/expand/line-seek, Mini Player album changes, Settings Save/Cancel/Reset, and repeated attach/detach. CI compilation is necessary but is not device acceptance.
 ## Release gate
 
 A feature is not complete just because Gradle builds:

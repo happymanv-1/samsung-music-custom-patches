@@ -214,3 +214,17 @@ The Library's tab host and representative list/grid layouts were decoded from th
 - Item spacing is added through RecyclerView `ItemDecoration` offsets, outside the row's own bounds. No row LayoutParams, item backgrounds, foreground ripples, checkbox state, adapters, click listeners, or more-menu actions are replaced.
 - Artwork clipping is applied only to the existing `thumbnail` ImageView and is restored when its row detaches or the My Music page leaves the screen.
 - Samsung's SESL popup menu layouts are global/shared resources. The first Dev30 pass does not replace them; popup styling is deferred until the exact Library menu host is verified, to avoid changing dialogs or menus elsewhere in Samsung Music.
+
+
+## Aurora Glass integration notes — Samsung Music 16.2.46.0
+
+The integrated visual candidate continues to use the verified My Music host and player IDs above.
+
+- My Music toolbar: `Toolbar` ID `0x7f0b0648`.
+- Search action: `menu_launch_search` ID `0x7f0b039b`.
+- Settings / overflow action: `menu_launch_setting` ID `0x7f0b039c`.
+- The tab viewport remains Samsung's `ScrollableTabLayout` at `0x7f0b05dc`. The candidate only changes its padding/fading-edge presentation and selected-tab appearance; it does not replace the tab adapter or selected-state logic.
+- Search and Settings floating surfaces are applied to these exact action IDs where present. The original background, foreground, elevation and outline are captured and restored.
+- The Aurora drawable samples the displayed album artwork without changing its bounds, then restores the original drawable bounds. Its default draw is static; only the persisted Settings option schedules slow invalidation.
+- The Library background and list-surface overlays are restored when My Music detaches. The extension does not link `androidx.recyclerview.widget.RecyclerView.ItemDecoration` or mutate native Library row LayoutParams.
+- The Full Player seek thumb and album ImageView scale type are captured and restored. Native listeners and the lyrics time / seek model are not modified by the Aurora visual hooks.

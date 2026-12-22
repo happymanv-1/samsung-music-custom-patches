@@ -5,6 +5,8 @@ import android.content.ContextWrapper;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
+import android.transition.AutoTransition;
+import android.transition.TransitionManager;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.ScrollView;
@@ -16,6 +18,13 @@ import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.text.Layout;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.AlignmentSpan;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
+import android.text.style.StyleSpan;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -30,6 +39,7 @@ import android.view.ViewOutlineProvider;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
+import android.widget.Switch;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -92,6 +102,10 @@ public final class InlineLyricsExtension {
     private static View lyricsPanelNativeView;
     private static int lyricsPanelNativeOriginalVisibility = -1;
     private static volatile long latestPlayerPositionMs = -1L;
+
+    private static boolean lyricsCardExpanded;
+    private static String latestCardLyric = "";
+    private static int latestCardLineIndex = Integer.MIN_VALUE;
 
     private static long fullPlayerAttachGeneration;
     private static boolean fullPlayerSceneActive;
@@ -619,6 +633,9 @@ public final class InlineLyricsExtension {
     /** Called after Samsung Music finishes loading a lyric model. */
     public static void setLyrics(Object model) {
         lyricsModel = model;
+        lyricsCardExpanded = false;
+        latestCardLyric = "";
+        latestCardLineIndex = Integer.MIN_VALUE;
         lastRenderedLineIndex = Integer.MIN_VALUE;
         lastRenderFailureSignature = null;
         Log.i(TAG, model == null
@@ -636,6 +653,9 @@ public final class InlineLyricsExtension {
     /** Clears the active model when a new track starts. */
     public static void clearLyrics() {
         lyricsModel = null;
+        lyricsCardExpanded = false;
+        latestCardLyric = "";
+        latestCardLineIndex = Integer.MIN_VALUE;
         TextView textView = activeText;
         if (textView != null) {
             textView.post(() -> {
@@ -677,15 +697,22 @@ public final class InlineLyricsExtension {
 
         TextView textView = new TextView(context);
         textView.setTextColor(Color.WHITE);
-        textView.setTextSize(14.5f);
+        textView.setTextSize(15.0f);
         textView.setGravity(Gravity.CENTER);
-        textView.setMaxLines(2);
+        textView.setMaxLines(4);
         textView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        textView.setLineSpacing(dp(context, 2), 1.0f);
-        textView.setPadding(dp(context, 16), dp(context, 8), dp(context, 16), dp(context, 8));
+        textView.setLineSpacing(dp(context, 3), 1.02f);
+        textView.setPadding(dp(context, 18), dp(context, 10), dp(context, 18), dp(context, 10));
         textView.setClickable(true);
         textView.setFocusable(true);
-        textView.setOnClickListener(v -> openNativeLyrics());
+        textView.setContentDescription(
+            "Lyrics card. Tap to expand or collapse. Long press to open full lyrics."
+        );
+        textView.setOnClickListener(v -> toggleLyricsCardExpanded());
+        textView.setOnLongClickListener(v -> {
+            openNativeLyrics();
+            return true;
+        });
         textView.setVisibility(View.GONE);
         textView.setShadowLayer(
             dp(context, 1),
@@ -832,6 +859,9 @@ public final class InlineLyricsExtension {
             int tint = artwork == null
                 ? FALLBACK_GLASS_COLOR
                 : sampleViewColor(artwork);
+            if (artwork != null && artwork.getDrawable() != null) {
+                AuroraMeshDrawable.updateAllArtwork(artwork.getDrawable());
+            }
             float cornerRadius = dp(miniPlayerView.getContext(), miniPlayerCornerRadiusDp);
             state.cornerRadiusPx = cornerRadius;
 
@@ -960,6 +990,36 @@ public final class InlineLyricsExtension {
         return currentView instanceof ImageView ? (ImageView) currentView : null;
     }
 
+    /**
+     * Exposes the current Full Player / Mini Player artwork to other visual
+     * surfaces. The drawable is read-only here; callers sample it immediately.
+     */
+    public static Drawable getCurrentArtworkDrawable() {
+        // The visible Full Player is authoritative when open; otherwise use the
+        // Mini Player's exact album-switcher image before searching its root.
+        ViewGroup fullRoot = fullPlayerRootRef.get();
+        if (fullRoot != null && fullRoot.isAttachedToWindow()) {
+            ImageView image = findLargestArtworkView(fullRoot, new long[] {0L});
+            if (image != null && image.getDrawable() != null) return image.getDrawable();
+        }
+
+        try {
+            ImageView miniArtwork = currentMiniPlayerArtwork();
+            if (miniArtwork != null && miniArtwork.getDrawable() != null) {
+                return miniArtwork.getDrawable();
+            }
+        } catch (Exception error) {
+            Log.w(TAG, "Could not read exact Mini Player album artwork", error);
+        }
+
+        View miniRoot = activeMiniPlayerView.get();
+        if (miniRoot != null) {
+            ImageView image = findLargestArtworkView(miniRoot, new long[] {0L});
+            if (image != null && image.getDrawable() != null) return image.getDrawable();
+        }
+        return null;
+    }
+
     private static void scheduleGlassTintUpdate(ViewGroup root, long delayMs) {
         if (root == null) {
             return;
@@ -975,6 +1035,7 @@ public final class InlineLyricsExtension {
         ImageView artwork = findLargestArtworkView(root, new long[] { 0L });
         int sampledColor = artwork == null ? FALLBACK_GLASS_COLOR : sampleViewColor(artwork);
         activeGlassColor = sampledColor;
+        AuroraMeshDrawable.updateAllArtwork(artwork == null ? null : artwork.getDrawable());
 
         TextView textView = activeText;
         if (textView != null) {
@@ -1250,18 +1311,118 @@ public final class InlineLyricsExtension {
     }
 
     private static void showCardText(TextView textView, String lyric, int lineIndex) {
-        if (!lyric.contentEquals(textView.getText())) {
-            textView.setText(lyric);
-            if (lineIndex != lastRenderedLineIndex) {
-                Log.i(TAG, "Rendered lyric card; index=" + lineIndex
-                    + ", chars=" + lyric.length());
-                lastRenderedLineIndex = lineIndex;
-            }
+        latestCardLyric = lyric == null ? "" : lyric;
+        latestCardLineIndex = lineIndex;
+        CharSequence formatted = buildLyricsCardText(latestCardLyric, latestCardLineIndex);
+        if (!android.text.TextUtils.equals(formatted, textView.getText())) {
+            textView.setText(formatted);
+        }
+        if (lineIndex != lastRenderedLineIndex) {
+            Log.i(TAG, "Rendered Aurora lyric capsule; index=" + lineIndex
+                + ", chars=" + latestCardLyric.length()
+                + ", expanded=" + lyricsCardExpanded);
+            lastRenderedLineIndex = lineIndex;
         }
         lastRenderFailureSignature = null;
         if (textView.getVisibility() != View.VISIBLE) {
             textView.setVisibility(View.VISIBLE);
         }
+    }
+
+    private static void toggleLyricsCardExpanded() {
+        lyricsCardExpanded = !lyricsCardExpanded;
+        TextView card = activeText;
+        ViewGroup root = activeRoot;
+        FrameLayout overlay = root == null ? null : OVERLAYS.get(root);
+        if (overlay != null && overlay.isLaidOut()) {
+            // Use the platform transition system for one short bounds change;
+            // the 250ms lyric-position ticker and all timing/seek logic stay untouched.
+            TransitionManager.beginDelayedTransition(
+                overlay,
+                new AutoTransition().setDuration(190L)
+            );
+        }
+        if (card != null && latestCardLyric != null && !latestCardLyric.isEmpty()) {
+            showCardText(card, latestCardLyric, latestCardLineIndex);
+        }
+    }
+
+    /**
+     * The card is presentation-only: the selected line still comes from the
+     * existing Samsung timing model. Expanded mode adds its immediate neighbours
+     * without changing the model, position source, highlight ticker or seek path.
+     */
+    private static CharSequence buildLyricsCardText(String currentLyric, int lineIndex) {
+        SpannableStringBuilder result = new SpannableStringBuilder();
+        String heading = "LYRICS\n";
+        result.append(heading);
+        result.setSpan(
+            new RelativeSizeSpan(0.64f), 0, heading.length() - 1,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        );
+        result.setSpan(
+            new ForegroundColorSpan(Color.argb(188, 238, 242, 250)),
+            0, heading.length() - 1,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        );
+        result.setSpan(
+            new StyleSpan(Typeface.BOLD),
+            0, heading.length() - 1,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        );
+
+        CharSequence body = currentLyric == null ? "" : currentLyric.trim();
+        Object model = lyricsModel;
+        if (lyricsCardExpanded && lineIndex >= 0 && model != null) {
+            try {
+                int count = ((Number) invoke(model, "getCount", new Class<?>[]{})).intValue();
+                int start = Math.max(0, lineIndex - 1);
+                int end = Math.min(count - 1, lineIndex + 1);
+                SpannableStringBuilder expanded = new SpannableStringBuilder();
+                for (int i = start; i <= end; i++) {
+                    Object line = invoke(model, "t0", new Class<?>[]{int.class}, i);
+                    if (line == null) continue;
+                    String value = line.toString().trim();
+                    if (value.isEmpty()) continue;
+                    if (expanded.length() > 0) expanded.append('\n');
+                    int spanStart = expanded.length();
+                    expanded.append(value);
+                    int spanEnd = expanded.length();
+                    expanded.setSpan(
+                        new ForegroundColorSpan(i == lineIndex
+                            ? Color.WHITE
+                            : Color.argb(178, 224, 230, 242)),
+                        spanStart, spanEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    );
+                    if (i == lineIndex) {
+                        expanded.setSpan(
+                            new StyleSpan(Typeface.BOLD),
+                            spanStart, spanEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                        );
+                    }
+                }
+                if (expanded.length() > 0) body = expanded;
+            } catch (Exception error) {
+                Log.w(TAG, "Could not expand neighbouring lyric lines; showing current line", error);
+            }
+        }
+
+        if (body.length() == 0) body = currentLyric == null ? "" : currentLyric;
+        int bodyStart = result.length();
+        result.append(body);
+        if (result.length() > bodyStart && !(body instanceof Spanned)) {
+            result.setSpan(
+                new ForegroundColorSpan(Color.WHITE),
+                bodyStart, result.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            );
+        }
+        if (result.length() > 0) {
+            result.setSpan(
+                new AlignmentSpan.Standard(Layout.Alignment.ALIGN_CENTER),
+                0, result.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            );
+        }
+        return result;
     }
 
     private static boolean isNativeLyricsVisible() {
@@ -1806,6 +1967,9 @@ public final class InlineLyricsExtension {
             prefs.getInt("glass_opacity", 32)));
         miniPlayerCornerRadiusDp = Math.max(0, Math.min(28,
             prefs.getInt("glass_corner_radius", 18)));
+        AuroraMeshDrawable.setGlobalMotionEnabled(
+            prefs.getBoolean("aurora_motion_enabled", false)
+        );
     }
 
     private static final String SETTINGS_CATEGORY_KEY = "happy_man_category";
@@ -1852,7 +2016,7 @@ public final class InlineLyricsExtension {
                 entry = preferenceClass.getConstructor(Context.class).newInstance(context);
                 setField(entry, "l", SETTINGS_ENTRY_KEY);
                 setField(entry, "h", "Appearance");
-                setField(entry, "i", "Adjust glass blur, tint and Mini Player corner radius.");
+                setField(entry, "i", "Adjust glass blur, tint, Mini Player radius and Aurora movement.");
                 setField(entry, "g", Integer.MAX_VALUE - 99);
                 invoke(category, "G", new Class<?>[]{preferenceClass}, entry);
             }
@@ -1898,6 +2062,7 @@ public final class InlineLyricsExtension {
         int savedOpacity = stored.getInt("glass_opacity", 32);
         int savedCornerRadius = Math.max(0, Math.min(28,
             stored.getInt("glass_corner_radius", 18)));
+        boolean savedAuroraMotion = stored.getBoolean("aurora_motion_enabled", false);
 
         LinearLayout content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -1981,6 +2146,41 @@ public final class InlineLyricsExtension {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ));
 
+        LinearLayout motionRow = new LinearLayout(context);
+        motionRow.setOrientation(LinearLayout.HORIZONTAL);
+        motionRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams motionRowParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        motionRowParams.topMargin = dp(context, 14);
+        motionRow.setPadding(0, dp(context, 4), 0, dp(context, 4));
+
+        TextView motionLabel = new TextView(context);
+        motionLabel.setText("Slow Aurora movement");
+        motionLabel.setTextSize(14);
+        motionLabel.setGravity(Gravity.CENTER_VERTICAL);
+        motionRow.addView(motionLabel, new LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+        ));
+
+        Switch motionToggle = new Switch(context);
+        motionToggle.setChecked(savedAuroraMotion);
+        motionToggle.setContentDescription("Enable slow Aurora background movement");
+        motionRow.addView(motionToggle, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+        content.addView(motionRow, motionRowParams);
+
+        TextView motionDescription = new TextView(context);
+        motionDescription.setText("Off by default. The artwork colours remain static until enabled.");
+        motionDescription.setTextSize(11);
+        motionDescription.setAlpha(0.68f);
+        LinearLayout.LayoutParams motionDescriptionParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        motionDescriptionParams.topMargin = dp(context, 1);
+        content.addView(motionDescription, motionDescriptionParams);
+
         Runnable refreshPreview = () -> {
             blurLabel.setText("Backdrop blur  •  " + blur.getProgress() + " dp");
             opacityLabel.setText("Glass tint  •  " + opacity.getProgress() + "%");
@@ -2006,18 +2206,20 @@ public final class InlineLyricsExtension {
         AlertDialog dialog = new AlertDialog.Builder(context)
             .setView(content)
             .setNegativeButton("Cancel", (d, which) ->
-                updateGlassSettings(savedBlur, savedOpacity, savedCornerRadius))
+                updateGlassSettings(savedBlur, savedOpacity, savedCornerRadius, savedAuroraMotion))
             .setNeutralButton("Reset", null)
             .setPositiveButton("Save", (d, which) -> {
                 int newBlur = blur.getProgress();
                 int newOpacity = opacity.getProgress();
                 int newCornerRadius = cornerRadius.getProgress();
+                boolean newAuroraMotion = motionToggle.isChecked();
                 stored.edit()
                     .putInt("glass_blur_radius", newBlur)
                     .putInt("glass_opacity", newOpacity)
                     .putInt("glass_corner_radius", newCornerRadius)
+                    .putBoolean("aurora_motion_enabled", newAuroraMotion)
                     .apply();
-                updateGlassSettings(newBlur, newOpacity, newCornerRadius);
+                updateGlassSettings(newBlur, newOpacity, newCornerRadius, newAuroraMotion);
             })
             .create();
         dialog.setOnShowListener(ignored -> {
@@ -2027,6 +2229,7 @@ public final class InlineLyricsExtension {
                     blur.setProgress(18);
                     opacity.setProgress(32);
                     cornerRadius.setProgress(18);
+                    motionToggle.setChecked(false);
                 });
             }
         });
@@ -2042,9 +2245,20 @@ public final class InlineLyricsExtension {
     public static void updateGlassSettings(
         int blurRadiusDp, int opacityPercent, int cornerRadiusDp
     ) {
+        updateGlassSettings(
+            blurRadiusDp, opacityPercent, cornerRadiusDp,
+            AuroraMeshDrawable.isGlobalMotionEnabled()
+        );
+    }
+
+    /** Settings entry point for the optional, disabled-by-default Aurora movement. */
+    public static void updateGlassSettings(
+        int blurRadiusDp, int opacityPercent, int cornerRadiusDp, boolean auroraMotionEnabled
+    ) {
         glassBlurRadiusDp = Math.max(0, Math.min(40, blurRadiusDp));
         glassOpacityPercent = Math.max(0, Math.min(90, opacityPercent));
         miniPlayerCornerRadiusDp = Math.max(0, Math.min(28, cornerRadiusDp));
+        AuroraMeshDrawable.setGlobalMotionEnabled(auroraMotionEnabled);
 
         synchronized (GLASS_BACKDROPS) {
             for (View target : new ArrayList<>(GLASS_BACKDROPS.keySet())) {

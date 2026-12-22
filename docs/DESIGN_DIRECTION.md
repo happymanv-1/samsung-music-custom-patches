@@ -24,6 +24,12 @@ A refined Samsung Music experience that feels current without being visually lou
 - Small visual buttons with undersized touch targets.
 - Effects that consume battery or reduce scrolling and playback responsiveness.
 
+## Aurora Glass surfaces
+
+- Derive a small muted palette from the current album artwork and use it to create a static, softly blended mesh background.
+- Keep the static version as the default. Slow movement is opt-in, off by default, and disabled while its scene is detached.
+- Keep controls on lightly translucent surfaces with clear icons, subtle borders, and native press feedback. Avoid bright glow, heavy blur, and continuous decorative animation.
+- Reuse the same colour language across Library and Full Player, but preserve each screen's native hierarchy and hit targets.
 ## Library surfaces
 
 - Let Samsung's native list and grid layouts remain the foundation; improve their rhythm rather than wrapping every item in a new card.

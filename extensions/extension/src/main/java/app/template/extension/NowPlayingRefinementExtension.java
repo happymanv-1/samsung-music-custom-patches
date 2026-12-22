@@ -66,12 +66,14 @@ public final class NowPlayingRefinementExtension {
         final ColorStateList progress;
         final ColorStateList background;
         final ColorStateList thumb;
+        final Drawable originalThumb;
 
         SeekBarState(SeekBar seekBar) {
             view = new WeakReference<>(seekBar);
             progress = seekBar.getProgressTintList();
             background = seekBar.getProgressBackgroundTintList();
             thumb = seekBar.getThumbTintList();
+            originalThumb = seekBar.getThumb();
         }
     }
 
@@ -88,6 +90,16 @@ public final class NowPlayingRefinementExtension {
         float originalArtistAlpha = 1.0f;
         boolean artistAlphaCaptured;
         SeekBarState seekBarState;
+
+        Drawable originalRootBackground;
+        AuroraMeshDrawable auroraBackground;
+        boolean rootBackgroundCaptured;
+        View.OnAttachStateChangeListener rootAttachListener;
+
+        WeakReference<ImageView> artworkImage = new WeakReference<>(null);
+        ImageView.ScaleType originalArtworkScaleType;
+        boolean artworkScaleTypeCaptured;
+
         int accent = FALLBACK_ACCENT;
         boolean active = true;
 
@@ -127,6 +139,8 @@ public final class NowPlayingRefinementExtension {
         }
         activeState = state;
 
+        ensureAuroraBackground(state, root);
+        ensureRootAttachObserver(state, root);
         applyNativeViewStyling(state);
         scheduleRefresh(state, 220L);
         scheduleRefresh(state, 620L);
@@ -161,7 +175,10 @@ public final class NowPlayingRefinementExtension {
         if (root == null || !state.active) return;
 
         View pager = root.findViewById(ALBUM_PAGER_ID);
-        if (pager != null) applyRoundedArtworkClip(state, pager);
+        if (pager != null) {
+            applyRoundedArtworkClip(state, pager);
+            applySquareArtworkCrop(state, pager);
+        }
 
         View titleView = root.findViewById(TITLE_ID);
         View artistView = root.findViewById(ARTIST_ID);
@@ -189,6 +206,63 @@ public final class NowPlayingRefinementExtension {
         rememberButton(state, root.findViewById(NEXT_ID));
 
         refreshArtworkAccent(state);
+    }
+
+    private static void ensureAuroraBackground(PlayerState state, ViewGroup root) {
+        if (state.auroraBackground != null) return;
+        state.originalRootBackground = root.getBackground();
+        state.rootBackgroundCaptured = true;
+        state.auroraBackground = new AuroraMeshDrawable();
+        root.setBackground(state.auroraBackground);
+        boolean motionEnabled = root.getContext().getSharedPreferences(
+            "happyman_patches", android.content.Context.MODE_PRIVATE
+        ).getBoolean("aurora_motion_enabled", false);
+        AuroraMeshDrawable.setGlobalMotionEnabled(motionEnabled);
+        state.auroraBackground.setMotionEnabled(motionEnabled);
+        Log.i(TAG, "Static artwork-derived Aurora background attached to Full Player");
+    }
+
+    private static void ensureRootAttachObserver(PlayerState state, ViewGroup root) {
+        if (state.rootAttachListener != null) return;
+        state.rootAttachListener = new View.OnAttachStateChangeListener() {
+            @Override
+            public void onViewAttachedToWindow(View view) {
+                if (state.active && state.auroraBackground != null) {
+                    state.auroraBackground.setMotionEnabled(
+                        AuroraMeshDrawable.isGlobalMotionEnabled()
+                    );
+                }
+            }
+
+            @Override
+            public void onViewDetachedFromWindow(View view) {
+                if (state.auroraBackground != null) {
+                    state.auroraBackground.setMotionEnabled(false);
+                }
+            }
+        };
+        root.addOnAttachStateChangeListener(state.rootAttachListener);
+    }
+
+    private static void applySquareArtworkCrop(PlayerState state, View pager) {
+        ImageView image = findLargestArtwork(pager, new long[] {0L});
+        if (image == null) return;
+
+        ImageView previous = state.artworkImage.get();
+        if (previous != image) {
+            if (previous != null && state.artworkScaleTypeCaptured) {
+                previous.setScaleType(state.originalArtworkScaleType);
+            }
+            state.artworkImage = new WeakReference<>(image);
+            state.originalArtworkScaleType = image.getScaleType();
+            state.artworkScaleTypeCaptured = true;
+        }
+
+        // Fill the square album-art viewport; Samsung's original scale type is
+        // restored when the Full Player scene exits.
+        if (image.getScaleType() != ImageView.ScaleType.CENTER_CROP) {
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        }
     }
 
     private static void applyRoundedArtworkClip(PlayerState state, View pager) {
@@ -245,6 +319,13 @@ public final class NowPlayingRefinementExtension {
             : sampleArtworkColor(artwork.getDrawable());
 
         state.accent = muteAccent(nextAccent);
+        if (state.auroraBackground != null) {
+            state.auroraBackground.setArtwork(artwork == null ? null : artwork.getDrawable());
+        }
+        if (artwork != null && artwork.getDrawable() != null) {
+            AuroraMeshDrawable.updateAllArtwork(artwork.getDrawable());
+        }
+
         ColorStateList accentList = ColorStateList.valueOf(state.accent);
         ColorStateList trackList = ColorStateList.valueOf(Color.argb(66, 255, 255, 255));
 
@@ -253,8 +334,22 @@ public final class NowPlayingRefinementExtension {
             SeekBar seekBar = savedSeek.view.get();
             if (seekBar != null) {
                 seekBar.setProgressTintList(accentList);
-                seekBar.setThumbTintList(accentList);
                 seekBar.setProgressBackgroundTintList(trackList);
+
+                GradientDrawable circularThumb = new GradientDrawable();
+                circularThumb.setShape(GradientDrawable.OVAL);
+                circularThumb.setColor(Color.argb(244, 246, 248, 255));
+                circularThumb.setStroke(
+                    Math.round(dp(seekBar, 1.0f)),
+                    Color.argb(112,
+                        Color.red(state.accent),
+                        Color.green(state.accent),
+                        Color.blue(state.accent))
+                );
+                int thumbSize = Math.round(dp(seekBar, 18.0f));
+                circularThumb.setSize(thumbSize, thumbSize);
+                seekBar.setThumb(circularThumb);
+                seekBar.setThumbTintList(null);
             }
         }
 
@@ -378,6 +473,11 @@ public final class NowPlayingRefinementExtension {
             pager.setClipToOutline(state.originalClipToOutline);
         }
 
+        ImageView artwork = state.artworkImage.get();
+        if (artwork != null && state.artworkScaleTypeCaptured) {
+            artwork.setScaleType(state.originalArtworkScaleType);
+        }
+
         TextView artist = state.artist.get();
         if (artist != null && state.artistAlphaCaptured) {
             artist.setAlpha(state.originalArtistAlpha);
@@ -389,6 +489,7 @@ public final class NowPlayingRefinementExtension {
             if (seekBar != null) {
                 seekBar.setProgressTintList(savedSeek.progress);
                 seekBar.setProgressBackgroundTintList(savedSeek.background);
+                seekBar.setThumb(savedSeek.originalThumb);
                 seekBar.setThumbTintList(savedSeek.thumb);
             }
         }
@@ -399,7 +500,21 @@ public final class NowPlayingRefinementExtension {
         }
 
         ViewGroup root = state.root.get();
-        if (root != null) STATES.remove(root);
+        if (root != null) {
+            if (state.auroraBackground != null) {
+                state.auroraBackground.setMotionEnabled(false);
+            }
+            if (state.rootAttachListener != null) {
+                root.removeOnAttachStateChangeListener(state.rootAttachListener);
+            }
+            if (state.auroraBackground != null) {
+                state.auroraBackground.setMotionEnabled(false);
+            }
+            if (state.rootBackgroundCaptured) {
+                root.setBackground(state.originalRootBackground);
+            }
+            STATES.remove(root);
+        }
         if (activeState == state) activeState = null;
     }
 
