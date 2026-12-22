@@ -357,6 +357,7 @@ public final class LibraryThemeRefinementExtension {
         if (state.toolbar != null && state.toolbarLayoutListener != null) {
             state.toolbar.removeOnLayoutChangeListener(state.toolbarLayoutListener);
         }
+        restorePlaylistAction(state);
         restoreToolbarSurface(state);
         state.toolbar = toolbar;
         state.toolbarLayoutListener = (view, left, top, right, bottom,
@@ -842,7 +843,6 @@ public final class LibraryThemeRefinementExtension {
             state.toolbarPillAnimator.cancel();
             state.toolbarPillAnimator = null;
         }
-        restorePlaylistAction(state);
         if (state.toolbarSurfaceParent != null && state.toolbarSurfaceCaptured) {
             if (state.toolbarSurfaceParent.getBackground()
                 == state.appliedToolbarSurfaceBackground) {
@@ -1369,6 +1369,7 @@ public final class LibraryThemeRefinementExtension {
         if (state.toolbar != null && state.toolbarLayoutListener != null) {
             state.toolbar.removeOnLayoutChangeListener(state.toolbarLayoutListener);
         }
+        restorePlaylistAction(state);
         restoreToolbarSurface(state);
 
         for (Map.Entry<View, Drawable> entry
