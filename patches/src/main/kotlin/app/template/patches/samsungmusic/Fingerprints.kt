@@ -70,6 +70,15 @@ object FullPlayerMetadataChangedFingerprint : Fingerprint(
     )
 )
 
+/** Full Player playback-state callback, observed without changing Samsung's state handling. */
+object FullPlayerPlaybackStateChangedFingerprint : Fingerprint(
+    definingClass = "Lcom/samsung/android/app/music/player/fullplayer/k;",
+    name = "f",
+    returnType = "V",
+    parameters = listOf("Lcom/samsung/android/app/musiclibrary/core/service/v3/aidl/model/f;"),
+    strings = listOf("lyricsController")
+)
+
 /** Mini Player scene setup. Included for the later Liquid Glass mini-player patch. */
 object MiniPlayerCreateUiFingerprint : Fingerprint(
     definingClass = "Lcom/samsung/android/app/music/player/miniplayer/e;",

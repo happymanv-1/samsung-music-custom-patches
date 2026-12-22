@@ -8,6 +8,18 @@ Dev45's experimental Full Player / inline-lyrics lifecycle change caused a targe
 
 Future work on those two issues must be isolated from the lyrics attach/detach lifecycle, built as a separate candidate, and accepted on the target device before release.
 
+## Dev47 candidate — lyrics auto-scroll and diagnostics
+
+**Candidate branch; compile and target-device acceptance pending. This is not a claim that the original overlap or black-screen bugs are fixed.**
+
+- Replace the Full Lyrics panel's fixed ScrollView smooth-scroll movement with a cancellable, distance-scaled ValueAnimator using a restrained decelerating curve.
+- Preserve the existing manual-scroll grace period and cancel automatic movement as soon as the user touches the lyrics list.
+- Observe the verified Full Player playback-state callback and record read-only snapshots of album art, album transition image, title, artist, and lyrics card positions / translations around the callback. Do not modify native view properties or Samsung's playback-state handling.
+- Log the inline overlay's visibility / touch state when no lyrics are available, and log Full Lyrics Dialog show, dismiss, and native LyricsView visibility restoration.
+- Keep attach(), detach(), setLyrics(), and clearLyrics() unchanged. No native album animation is disabled and no card-positioning strategy is changed in this diagnostic pass.
+
+Device acceptance must confirm the new fingerprint matches Samsung Music 16.2.46.0, capture Play/Pause motion logs, check manual and automatic lyrics scrolling, and reproduce the no-lyrics track transition with Logcat enabled. Only then should a separate minimal position fix be chosen for the original title overlap or any player-black-screen regression.
+
 Baseline: Samsung Music `16.2.46.0`, latest published patch bundle Dev35.
 
 The roadmap is deliberately incremental. Each runtime feature should be developed on its own branch, built in CI, and tested on the target Samsung Music version before the next dependent feature starts.

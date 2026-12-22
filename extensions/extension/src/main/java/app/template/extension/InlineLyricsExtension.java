@@ -1,5 +1,8 @@
 package app.template.extension;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.app.Activity;
@@ -35,6 +38,7 @@ import android.view.WindowManager;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -70,6 +74,8 @@ public final class InlineLyricsExtension {
     private static final int LIST_BUTTON_VIEW_ID = 0x7f0b032a;
     private static final int FAVORITE_BUTTON_VIEW_ID = 0x7f0b0270;
     private static final int ADD_TO_PLAYLIST_BUTTON_VIEW_ID = 0x7f0b006a;
+    private static final int ALBUM_VIEW_PAGER_VIEW_ID = 0x7f0b02b3;
+    private static final int ALBUM_TRANSITION_VIEW_ID = 0x7f0b007e;
     private static final int ARTIST_VIEW_ID = 0x7f0b00ad;
     // Used only to measure the marquee title bounds; the title view is never translated.
     private static final int PLAYER_TITLE_VIEW_ID = 0x7f0b062d;
@@ -102,6 +108,8 @@ public final class InlineLyricsExtension {
     private static Object lyricsPanelModel;
     private static int activeLyricsPanelIndex = Integer.MIN_VALUE;
     private static long manualLyricsScrollUntilUptimeMs;
+    private static ValueAnimator lyricsAutoScrollAnimator;
+    private static long lyricsAutoScrollGeneration;
     private static View lyricsPanelNativeView;
     private static int lyricsPanelNativeOriginalVisibility = -1;
     private static volatile long latestPlayerPositionMs = -1L;
@@ -111,6 +119,9 @@ public final class InlineLyricsExtension {
 
     private static long fullPlayerAttachGeneration;
     private static boolean fullPlayerSceneActive;
+    private static long lastMotionProbeDispatchUptimeMs;
+    private static long motionProbeGeneration;
+    private static String lastNoLyricsDiagnosticSignature;
 
     private static int glassBlurRadiusDp = 18;
     private static int glassOpacityPercent = 32;
@@ -833,6 +844,103 @@ public final class InlineLyricsExtension {
         }
     }
 
+    /**
+     * Observer-only playback-state probe. It samples Samsung's artwork/metadata
+     * views around state transitions without changing their properties or layout.
+     */
+    public static void onPlaybackStateChanged(Object controller, Object state) {
+        if (controller == null) return;
+        MAIN.post(() -> {
+            if (activeFullPlayerController.get() != controller || !fullPlayerSceneActive) return;
+            ViewGroup root = fullPlayerRootRef.get();
+            if (root == null || !root.isAttachedToWindow()) return;
+
+            long now = SystemClock.uptimeMillis();
+            // The native callback may be delivered more than once for the same
+            // transition. Keep diagnostic sampling bounded and off the hot path.
+            if (now - lastMotionProbeDispatchUptimeMs < 550L) return;
+            lastMotionProbeDispatchUptimeMs = now;
+
+            String stateDescription;
+            try {
+                stateDescription = state == null
+                    ? "null"
+                    : state.getClass().getName() + ":" + String.valueOf(state);
+            } catch (Throwable ignored) {
+                stateDescription = state == null ? "null" : state.getClass().getName();
+            }
+            if (stateDescription.length() > 180) {
+                stateDescription = stateDescription.substring(0, 180);
+            }
+
+            Log.i(TAG, "motion-probe playback-state callback=" + stateDescription);
+            final String capturedState = stateDescription;
+            final long generation = ++motionProbeGeneration;
+            final long[] sampleDelays = {0L, 90L, 220L, 430L};
+            for (long delay : sampleDelays) {
+                Runnable sample = () -> {
+                    if (generation != motionProbeGeneration
+                        || !fullPlayerSceneActive
+                        || fullPlayerRootRef.get() != root
+                        || !root.isAttachedToWindow()) return;
+                    logPlayerMotionSnapshot(root, capturedState, delay);
+                };
+                if (delay == 0L) {
+                    sample.run();
+                } else {
+                    MAIN.postDelayed(sample, delay);
+                }
+            }
+        });
+    }
+
+    private static void logPlayerMotionSnapshot(
+        ViewGroup root, String playbackState, long sampleDelayMs
+    ) {
+        int[] rootLocation = new int[2];
+        root.getLocationInWindow(rootLocation);
+        StringBuilder snapshot = new StringBuilder(512);
+        snapshot.append("motion-probe sample=").append(sampleDelayMs)
+            .append("ms state=").append(playbackState)
+            .append(" root=").append(root.getWidth()).append("x").append(root.getHeight())
+            .append(" rootWindow=(").append(rootLocation[0]).append(',')
+            .append(rootLocation[1]).append(") ");
+        appendMotionView(snapshot, "albumPager",
+            root.findViewById(ALBUM_VIEW_PAGER_VIEW_ID));
+        appendMotionView(snapshot, "albumTransition",
+            root.findViewById(ALBUM_TRANSITION_VIEW_ID));
+        appendMotionView(snapshot, "title",
+            root.findViewById(PLAYER_TITLE_VIEW_ID));
+        appendMotionView(snapshot, "artist",
+            root.findViewById(ARTIST_VIEW_ID));
+        appendMotionView(snapshot, "lyricsCard", activeText);
+        Log.i(TAG, snapshot.toString());
+    }
+
+    private static void appendMotionView(StringBuilder out, String name, View view) {
+        out.append(name).append('=');
+        if (view == null) {
+            out.append("<missing> ");
+            return;
+        }
+        int[] location = new int[2];
+        view.getLocationInWindow(location);
+        out.append("{x=").append(view.getX())
+            .append(",y=").append(view.getY())
+            .append(",tx=").append(view.getTranslationX())
+            .append(",ty=").append(view.getTranslationY())
+            .append(",left=").append(view.getLeft())
+            .append(",top=").append(view.getTop())
+            .append(",w=").append(view.getWidth())
+            .append(",h=").append(view.getHeight())
+            .append(",winX=").append(location[0])
+            .append(",winY=").append(location[1])
+            .append(",alpha=").append(view.getAlpha())
+            .append(",visibility=").append(view.getVisibility())
+            .append(",attached=").append(view.isAttachedToWindow())
+            .append("} ");
+    }
+
     /** Called after Samsung Music finishes loading a lyric model. */
     public static void setLyrics(Object model) {
         lyricsModel = model;
@@ -1496,6 +1604,7 @@ public final class InlineLyricsExtension {
             return;
         }
         if (model == null) {
+            logNoLyricsStateOnce(textView, null, "lyricsModel=null");
             hideText(textView);
             return;
         }
@@ -1570,10 +1679,49 @@ public final class InlineLyricsExtension {
             appended++;
         }
         if (lines.length() == 0) {
+            logNoLyricsStateOnce(textView, model, "model contains no printable lyric rows");
             hideText(textView);
             return;
         }
         showCardText(textView, lines.toString(), -1);
+    }
+
+    private static void logNoLyricsStateOnce(
+        TextView textView, Object model, String reason
+    ) {
+        String modelDescription = model == null
+            ? "null"
+            : model.getClass().getName() + "@"
+                + Integer.toHexString(System.identityHashCode(model));
+        String signature = currentTrackId + "|" + reason + "|" + modelDescription;
+        if (signature.equals(lastNoLyricsDiagnosticSignature)) return;
+        lastNoLyricsDiagnosticSignature = signature;
+
+        ViewGroup root = activeRoot;
+        FrameLayout overlay = root == null ? null : OVERLAYS.get(root);
+        String overlayState = overlay == null
+            ? "missing"
+            : "visible=" + overlay.getVisibility()
+                + ",size=" + overlay.getWidth() + "x" + overlay.getHeight()
+                + ",clickable=" + overlay.isClickable()
+                + ",focusable=" + overlay.isFocusable()
+                + ",background=" + (overlay.getBackground() == null
+                    ? "null" : overlay.getBackground().getClass().getName());
+        String cardState = textView == null
+            ? "missing"
+            : "visibility=" + textView.getVisibility()
+                + ",clickable=" + textView.isClickable()
+                + ",focusable=" + textView.isFocusable()
+                + ",size=" + textView.getWidth() + "x" + textView.getHeight();
+        Log.w(TAG, "no-lyrics-state track=" + currentTrackId
+            + ", reason=" + reason
+            + ", model=" + modelDescription
+            + ", root=" + (root == null ? "missing"
+                : "attached=" + root.isAttachedToWindow()
+                    + ",visibility=" + root.getVisibility()
+                    + ",size=" + root.getWidth() + "x" + root.getHeight())
+            + ", overlay={" + overlayState + "}"
+            + ", card={" + cardState + "}");
     }
 
     private static void showCardText(TextView textView, String lyric, int lineIndex) {
@@ -1720,6 +1868,27 @@ public final class InlineLyricsExtension {
         Dialog existing = lyricsDialog;
         if (existing != null && existing.isShowing()) return;
 
+        Object model = lyricsModel;
+        if (model == null) {
+            logNoLyricsStateOnce(activeText, null, "full-lyrics-open-request");
+            hideText(activeText);
+            return;
+        }
+        try {
+            int lyricCount = ((Number) invoke(
+                model, "getCount", new Class<?>[]{}
+            )).intValue();
+            if (lyricCount <= 0) {
+                logNoLyricsStateOnce(activeText, model, "full-lyrics-open-request-empty-model");
+                hideText(activeText);
+                return;
+            }
+        } catch (Exception error) {
+            Log.w(TAG, "Cannot open full lyrics: model count is unavailable", error);
+            hideText(activeText);
+            return;
+        }
+
         Object fullPlayer = activeFullPlayerController.get();
         ViewGroup root = fullPlayerRootRef.get();
         if (fullPlayer == null || root == null) {
@@ -1823,8 +1992,13 @@ public final class InlineLyricsExtension {
 
         scroll.setOnTouchListener((view, event) -> {
             int action = event.getActionMasked();
+            long now = SystemClock.uptimeMillis();
             if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
-                manualLyricsScrollUntilUptimeMs = SystemClock.uptimeMillis() + 2600L;
+                manualLyricsScrollUntilUptimeMs = now + 2600L;
+                cancelLyricsAutoScroll();
+            } else if (action == MotionEvent.ACTION_UP
+                || action == MotionEvent.ACTION_CANCEL) {
+                manualLyricsScrollUntilUptimeMs = now + 1800L;
             }
             return false;
         });
@@ -1841,7 +2015,12 @@ public final class InlineLyricsExtension {
         dialog.setContentView(panel);
         dialog.setCancelable(true);
         dialog.setCanceledOnTouchOutside(false);
-        dialog.setOnDismissListener(ignored -> onLyricsPanelDismissed());
+        dialog.setOnCancelListener(ignored ->
+            Log.i(TAG, "lyrics-dialog cancel requested by user/system"));
+        dialog.setOnDismissListener(ignored -> {
+            Log.i(TAG, "lyrics-dialog onDismiss callback");
+            onLyricsPanelDismissed();
+        });
 
         lyricsDialog = dialog;
         lyricsPanelScrollView = scroll;
@@ -1853,6 +2032,10 @@ public final class InlineLyricsExtension {
         try {
             dialog.show();
             Window window = dialog.getWindow();
+            Log.i(TAG, "lyrics-dialog shown=" + dialog.isShowing()
+                + ", window=" + (window != null)
+                + ", activityFinishing=" + activity.isFinishing()
+                + ", rootAttached=" + root.isAttachedToWindow());
             if (window != null) {
                 window.setLayout(
                     WindowManager.LayoutParams.MATCH_PARENT,
@@ -1877,6 +2060,16 @@ public final class InlineLyricsExtension {
             }
 
             rebuildLyricsPanelRows();
+            if (window != null) {
+                View decor = window.getDecorView();
+                Log.i(TAG, "lyrics-dialog window-state decor="
+                    + decor.getWidth() + "x" + decor.getHeight()
+                    + ", decorVisibility=" + decor.getVisibility()
+                    + ", decorBackground=" + (decor.getBackground() == null
+                        ? "null" : decor.getBackground().getClass().getName())
+                    + ", panelBackground=" + (panel.getBackground() == null
+                        ? "null" : panel.getBackground().getClass().getName()));
+            }
             MAIN.removeCallbacks(LYRICS_PANEL_TICKER);
             MAIN.post(LYRICS_PANEL_TICKER);
             Log.i(TAG, "Opened independent lyrics Dialog; Samsung LyricsView parent/LayoutParams untouched");
@@ -1900,6 +2093,7 @@ public final class InlineLyricsExtension {
         LinearLayout rows = lyricsPanelRowsContainer;
         if (rows == null) return;
 
+        cancelLyricsAutoScroll();
         rows.removeAllViews();
         LYRICS_PANEL_ROWS.clear();
         LYRICS_PANEL_MODEL_INDICES.clear();
@@ -2024,13 +2218,64 @@ public final class InlineLyricsExtension {
 
         ScrollView scroll = lyricsPanelScrollView;
         if (scroll != null && SystemClock.uptimeMillis() >= manualLyricsScrollUntilUptimeMs) {
+            final int requestedIndex = modelIndex;
             scroll.post(() -> {
-                if (!lyricsPanelOpen || scroll != lyricsPanelScrollView) return;
+                if (!lyricsPanelOpen || scroll != lyricsPanelScrollView
+                    || activeLyricsPanelIndex != requestedIndex) return;
                 int target = active.getTop()
                     - Math.max(0, (scroll.getHeight() - active.getHeight()) / 2);
-                scroll.smoothScrollTo(0, Math.max(0, target));
+                animateLyricsPanelScrollTo(scroll, target);
             });
         }
+    }
+
+    private static void cancelLyricsAutoScroll() {
+        lyricsAutoScrollGeneration++;
+        ValueAnimator previous = lyricsAutoScrollAnimator;
+        lyricsAutoScrollAnimator = null;
+        if (previous != null) previous.cancel();
+    }
+
+    private static void animateLyricsPanelScrollTo(ScrollView scroll, int requestedTargetY) {
+        if (scroll == null || !lyricsPanelOpen
+            || scroll != lyricsPanelScrollView || scroll.getChildCount() == 0) return;
+
+        View content = scroll.getChildAt(0);
+        int maxScrollY = Math.max(0, content.getHeight() - scroll.getHeight());
+        int targetY = Math.max(0, Math.min(maxScrollY, requestedTargetY));
+        int startY = scroll.getScrollY();
+        int distancePx = Math.abs(targetY - startY);
+        if (distancePx <= dp(scroll.getContext(), 5)) return;
+
+        cancelLyricsAutoScroll();
+        final long generation = lyricsAutoScrollGeneration;
+        float density = Math.max(0.5f,
+            scroll.getResources().getDisplayMetrics().density);
+        int distanceDp = Math.round(distancePx / density);
+        long durationMs = Math.max(180L,
+            Math.min(420L, 160L + Math.round(distanceDp * 1.35f)));
+
+        ValueAnimator animator = ValueAnimator.ofInt(startY, targetY);
+        animator.setDuration(durationMs);
+        animator.setInterpolator(new DecelerateInterpolator(1.5f));
+        animator.addUpdateListener(value -> {
+            if (generation != lyricsAutoScrollGeneration
+                || !lyricsPanelOpen || scroll != lyricsPanelScrollView) return;
+            scroll.scrollTo(0, (Integer) value.getAnimatedValue());
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (lyricsAutoScrollAnimator == animator) {
+                    lyricsAutoScrollAnimator = null;
+                }
+            }
+        });
+        lyricsAutoScrollAnimator = animator;
+        animator.start();
+        Log.d(TAG, "lyrics-auto-scroll from=" + startY
+            + ",to=" + targetY + ",distanceDp=" + distanceDp
+            + ",durationMs=" + durationMs);
     }
 
     private static void seekLyricsPanelLine(int modelIndex) {
@@ -2229,7 +2474,15 @@ public final class InlineLyricsExtension {
     }
 
     private static void onLyricsPanelDismissed() {
+        Dialog dismissedDialog = lyricsDialog;
+        View nativeViewBeforeRestore = lyricsPanelNativeView;
+        int originalVisibilityBeforeRestore = lyricsPanelNativeOriginalVisibility;
+        Log.i(TAG, "lyrics-dialog cleanup begin; showing="
+            + (dismissedDialog != null && dismissedDialog.isShowing())
+            + ", nativeView=" + (nativeViewBeforeRestore != null)
+            + ", savedVisibility=" + originalVisibilityBeforeRestore);
         MAIN.removeCallbacks(LYRICS_PANEL_TICKER);
+        cancelLyricsAutoScroll();
         lyricsPanelOpen = false;
         lyricsDialog = null;
         lyricsPanelScrollView = null;
@@ -2252,7 +2505,12 @@ public final class InlineLyricsExtension {
         lyricsPanelNativeOriginalVisibility = -1;
         if (nativeView != null && originalVisibility >= 0) {
             try {
+                Log.i(TAG, "lyrics-dialog restoring native LyricsView visibility from="
+                    + nativeView.getVisibility() + " to=" + originalVisibility
+                    + ", attached=" + nativeView.isAttachedToWindow());
                 nativeView.setVisibility(originalVisibility);
+                Log.i(TAG, "lyrics-dialog native LyricsView restored visibility="
+                    + nativeView.getVisibility());
             } catch (RuntimeException error) {
                 Log.w(TAG, "Could not restore native LyricsView visibility after dialog close", error);
             }
