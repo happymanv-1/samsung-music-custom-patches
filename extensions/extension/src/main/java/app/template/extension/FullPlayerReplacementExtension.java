@@ -1,0 +1,1060 @@
+package app.template.extension;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Outline;
+import android.graphics.drawable.ClipDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewParent;
+import android.view.ViewOutlineProvider;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.TextView;
+
+import java.lang.ref.WeakReference;
+import java.lang.reflect.Constructor;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.WeakHashMap;
+import java.util.regex.Pattern;
+
+/**
+ * Replaces the native Full Player content area while preserving Samsung's real
+ * controller-owned action views, SeekBar, media session and lyrics lifecycle.
+ *
+ * The native toolbar is left in its original hierarchy. The old content branches
+ * are made INVISIBLE only after the actual native action/seek views are moved to
+ * the replacement layout. No proxy buttons or forwarded click events are used.
+ */
+@SuppressWarnings({"unused", "WeakerAccess"})
+public final class FullPlayerReplacementExtension {
+    private static final String TAG = "FullPlayerReplacement";
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final int CONTROLLER_ROOT_ID = 0x7f0b01b7;
+
+    private static final int ALBUM_PAGER_ID = 0x7f0b02b3;
+    private static final int TITLE_ID = 0x7f0b062d;
+    private static final int ARTIST_ID = 0x7f0b00ad;
+    private static final int SEEK_BAR_ID = 0x7f0b04f2;
+    private static final int QUEUE_ID = 0x7f0b032a;
+    private static final int FAVORITE_ID = 0x7f0b0270;
+    private static final int ADD_PLAYLIST_ID = 0x7f0b006a;
+    private static final int SHUFFLE_ID = 0x7f0b055b;
+    private static final int PREVIOUS_ID = 0x7f0b0470;
+    private static final int PLAY_PAUSE_ID = 0x7f0b045e;
+    private static final int NEXT_ID = 0x7f0b0409;
+    private static final int REPEAT_ID = 0x7f0b04b0;
+
+    private static final Pattern TIME_LABEL = Pattern.compile(
+        "^\\s*(?:\\d{1,2}:)?\\d{1,2}:\\d{2}\\s*$"
+    );
+    private static final Map<ViewGroup, PlayerState> STATES = new WeakHashMap<>();
+    private static PlayerState activeState;
+    private static long attachGeneration;
+
+    private FullPlayerReplacementExtension() {
+    }
+
+    private static final class NativeViewRecord {
+        final View view;
+        final ViewGroup parent;
+        final int index;
+        final ViewGroup.LayoutParams layoutParams;
+        final int visibility;
+        final float alpha;
+
+        NativeViewRecord(View view) {
+            this.view = view;
+            ViewParent currentParent = view.getParent();
+            parent = currentParent instanceof ViewGroup ? (ViewGroup) currentParent : null;
+            index = parent == null ? -1 : parent.indexOfChild(view);
+            layoutParams = cloneLayoutParams(view.getLayoutParams());
+            visibility = view.getVisibility();
+            alpha = view.getAlpha();
+        }
+    }
+
+    private static final class BranchRecord {
+        final View view;
+        final int visibility;
+        final int accessibility;
+
+        BranchRecord(View view) {
+            this.view = view;
+            visibility = view.getVisibility();
+            accessibility = view.getImportantForAccessibility();
+        }
+    }
+
+    private static final class PlayerState {
+        final WeakReference<Object> controller;
+        final WeakReference<ViewGroup> sceneHost;
+        final WeakReference<ViewGroup> root;
+        final WeakReference<ViewGroup> contentRoot;
+        final ArrayList<NativeViewRecord> movedViews = new ArrayList<>();
+        final ArrayList<BranchRecord> hiddenBranches = new ArrayList<>();
+        final ArrayList<Runnable> pending = new ArrayList<>();
+        final ArrayList<WeakReference<TextView>> nativeTimeLabels = new ArrayList<>();
+
+        FrameLayout surface;
+        LinearLayout contentColumn;
+        FrameLayout artworkCard;
+        ImageView artworkImage;
+        TextView title;
+        TextView artist;
+        FrameLayout lyricsCard;
+        TextView lyricsText;
+        TextView elapsedText;
+        TextView durationText;
+        SeekBar nativeSeekBar;
+        Drawable originalProgressDrawable;
+        Drawable originalThumb;
+        int originalSeekPaddingLeft;
+        int originalSeekPaddingTop;
+        int originalSeekPaddingRight;
+        int originalSeekPaddingBottom;
+        boolean originalSplitTrack;
+        Drawable lastArtworkDrawable;
+        Bitmap lastArtworkBitmap;
+        int topInsetPx;
+        Runnable ticker;
+        boolean active = true;
+        boolean refreshing;
+        boolean restoring;
+
+        PlayerState(
+            Object controller,
+            ViewGroup sceneHost,
+            ViewGroup root,
+            ViewGroup contentRoot
+        ) {
+            this.controller = new WeakReference<>(controller);
+            this.sceneHost = new WeakReference<>(sceneHost);
+            this.root = new WeakReference<>(root);
+            this.contentRoot = new WeakReference<>(contentRoot);
+        }
+    }
+
+    /** Hooked at the beginning of Samsung's Full Player scene setup. */
+    public static void attachAfter(Object controller, ViewGroup sceneHost) {
+        if (controller == null || sceneHost == null) return;
+        final long generation = ++attachGeneration;
+        Runnable resolve = () -> resolveRoot(controller, sceneHost, generation, 0);
+        if (!sceneHost.post(resolve)) MAIN.post(resolve);
+    }
+
+    private static void resolveRoot(
+        Object controller, ViewGroup sceneHost, long generation, int attempt
+    ) {
+        if (generation != attachGeneration || !sceneHost.isAttachedToWindow()) return;
+
+        View candidate = sceneHost.getId() == CONTROLLER_ROOT_ID
+            ? sceneHost : sceneHost.findViewById(CONTROLLER_ROOT_ID);
+        if (!(candidate instanceof ViewGroup)) {
+            retryResolve(controller, sceneHost, generation, attempt,
+                "controller_root not found in the outer scene host");
+            return;
+        }
+
+        ViewGroup root = (ViewGroup) candidate;
+        int sceneHeight = sceneHost.getHeight();
+        boolean expanded = sceneHeight > 0
+            && root.getHeight() >= sceneHeight * 0.60f
+            && root.getPaddingTop() == 0;
+        if (!expanded || !root.isAttachedToWindow() || !hasRequiredViews(root)) {
+            retryResolve(controller, sceneHost, generation, attempt,
+                "controller_root or native controls are not ready");
+            return;
+        }
+
+        View previous = root.findViewById(PREVIOUS_ID);
+        View playPause = root.findViewById(PLAY_PAUSE_ID);
+        View next = root.findViewById(NEXT_ID);
+        if (previous == null || playPause == null || next == null
+            || previous.getVisibility() != View.VISIBLE
+            || playPause.getVisibility() != View.VISIBLE
+            || next.getVisibility() != View.VISIBLE) {
+            retryResolve(controller, sceneHost, generation, attempt,
+                "native transport controls have not reached VISIBLE yet");
+            return;
+        }
+
+        attach(controller, sceneHost, root);
+    }
+
+    private static void retryResolve(
+        Object controller, ViewGroup sceneHost, long generation,
+        int attempt, String reason
+    ) {
+        if (attempt >= 28) {
+            Log.w(TAG, "Replacement skipped: " + reason);
+            return;
+        }
+        MAIN.postDelayed(
+            () -> resolveRoot(controller, sceneHost, generation, attempt + 1),
+            120L
+        );
+    }
+
+    private static boolean hasRequiredViews(ViewGroup root) {
+        return root.findViewById(ALBUM_PAGER_ID) != null
+            && root.findViewById(TITLE_ID) instanceof TextView
+            && root.findViewById(ARTIST_ID) instanceof TextView
+            && root.findViewById(SEEK_BAR_ID) instanceof SeekBar
+            && root.findViewById(QUEUE_ID) != null
+            && root.findViewById(FAVORITE_ID) != null
+            && root.findViewById(ADD_PLAYLIST_ID) != null
+            && root.findViewById(SHUFFLE_ID) != null
+            && root.findViewById(PREVIOUS_ID) != null
+            && root.findViewById(PLAY_PAUSE_ID) != null
+            && root.findViewById(NEXT_ID) != null
+            && root.findViewById(REPEAT_ID) != null;
+    }
+
+    private static void attach(
+        Object controller, ViewGroup sceneHost, ViewGroup root
+    ) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            MAIN.post(() -> attach(controller, sceneHost, root));
+            return;
+        }
+
+        PlayerState existing = STATES.get(root);
+        if (existing != null && existing.active) {
+            if (existing.controller.get() == controller) return;
+            clearState(existing);
+        }
+        if (activeState != null && activeState.root.get() != root) {
+            clearState(activeState);
+        }
+
+        View albumPager = root.findViewById(ALBUM_PAGER_ID);
+        View titleSource = root.findViewById(TITLE_ID);
+        View artistSource = root.findViewById(ARTIST_ID);
+        SeekBar seek = (SeekBar) root.findViewById(SEEK_BAR_ID);
+
+        ArrayList<View> anchors = new ArrayList<>();
+        Collections.addAll(anchors,
+            albumPager,
+            titleSource,
+            artistSource,
+            seek,
+            root.findViewById(QUEUE_ID),
+            root.findViewById(FAVORITE_ID),
+            root.findViewById(ADD_PLAYLIST_ID),
+            root.findViewById(SHUFFLE_ID),
+            root.findViewById(PREVIOUS_ID),
+            root.findViewById(PLAY_PAUSE_ID),
+            root.findViewById(NEXT_ID),
+            root.findViewById(REPEAT_ID)
+        );
+
+        ViewGroup contentRoot = findLowestCommonContainer(root, anchors);
+        if (contentRoot == null || contentRoot.getWidth() <= 0
+            || contentRoot.getHeight() <= 0) {
+            Log.w(TAG, "Replacement skipped: no measured common content container");
+            return;
+        }
+
+        PlayerState state = new PlayerState(controller, sceneHost, root, contentRoot);
+        state.nativeSeekBar = seek;
+        STATES.put(root, state);
+        activeState = state;
+
+        LinkedHashSet<View> contentBranches = collectContentBranches(contentRoot, anchors);
+        state.topInsetPx = findToolbarBottom(contentRoot, contentBranches);
+
+        findNativeTimeLabels(root, seek, state.nativeTimeLabels);
+
+        if (!buildReplacementSurface(state, root, contentRoot)) {
+            clearState(state);
+            return;
+        }
+
+        for (View branch : contentBranches) {
+            // Moved native controls no longer belong to their original content branch.
+            if (branch.getParent() != contentRoot) continue;
+            state.hiddenBranches.add(new BranchRecord(branch));
+            branch.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            branch.setVisibility(View.INVISIBLE);
+        }
+
+        InlineLyricsExtension.setExternalLyricsTarget(root, state.lyricsText);
+        refresh(state, true);
+        layoutArtwork(state);
+        startTicker(state);
+
+        Log.i(TAG, "Full Player content replaced inside controller_root"
+            + "; contentRoot=" + contentRoot.getClass().getName()
+            + "; nativeActions=retained"
+            + "; nativeSeekBar=retained"
+            + "; toolbar=untouched"
+            + "; topInsetPx=" + state.topInsetPx);
+    }
+
+    private static boolean buildReplacementSurface(
+        PlayerState state, ViewGroup root, ViewGroup contentRoot
+    ) {
+        Context context = root.getContext();
+        FrameLayout surface = new FrameLayout(context);
+        surface.setClipChildren(false);
+        surface.setClipToPadding(false);
+        surface.setBackgroundColor(Color.TRANSPARENT);
+        surface.setClickable(false);
+        surface.setFocusable(false);
+        surface.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        state.surface = surface;
+
+        ViewGroup.MarginLayoutParams surfaceParams =
+            new ViewGroup.MarginLayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            );
+        surfaceParams.topMargin = state.topInsetPx;
+        surfaceParams.bottomMargin = dp(context, 6);
+        contentRoot.addView(surface, surfaceParams);
+
+        ScrollView scroll = new ScrollView(context);
+        scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        surface.addView(scroll, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ));
+
+        LinearLayout column = new LinearLayout(context);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setGravity(Gravity.CENTER_HORIZONTAL);
+        column.setClipChildren(false);
+        column.setPadding(dp(context, 18), dp(context, 8), dp(context, 18), dp(context, 12));
+        scroll.addView(column, new ScrollView.LayoutParams(
+            ScrollView.LayoutParams.MATCH_PARENT,
+            ScrollView.LayoutParams.WRAP_CONTENT
+        ));
+        state.contentColumn = column;
+
+        state.artworkCard = new FrameLayout(context);
+        state.artworkCard.setClipToOutline(true);
+        state.artworkCard.setOutlineProvider(roundOutline(dp(context, 24)));
+        state.artworkCard.setBackground(glassBackground(
+            Color.argb(26, 228, 239, 247), Color.argb(45, 255, 255, 255), dp(context, 24)
+        ));
+        ImageView art = new ImageView(context);
+        art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        art.setClipToOutline(true);
+        art.setOutlineProvider(roundOutline(dp(context, 18)));
+        FrameLayout.LayoutParams artImageParams = new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        );
+        artImageParams.setMargins(dp(context, 7), dp(context, 7), dp(context, 7), dp(context, 7));
+        state.artworkCard.addView(art, artImageParams);
+        state.artworkImage = art;
+        column.addView(state.artworkCard, new LinearLayout.LayoutParams(
+            dp(context, 260), dp(context, 260)
+        ));
+
+        state.title = new TextView(context);
+        state.title.setGravity(Gravity.CENTER);
+        state.title.setTextColor(Color.WHITE);
+        state.title.setTextSize(20.0f);
+        state.title.setTypeface(android.graphics.Typeface.create(
+            "sans-serif-medium", android.graphics.Typeface.NORMAL
+        ));
+        state.title.setMaxLines(1);
+        state.title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 28)
+        );
+        titleParams.topMargin = dp(context, 12);
+        column.addView(state.title, titleParams);
+
+        state.artist = new TextView(context);
+        state.artist.setGravity(Gravity.CENTER);
+        state.artist.setTextColor(Color.argb(220, 226, 234, 241));
+        state.artist.setTextSize(14.0f);
+        state.artist.setMaxLines(1);
+        state.artist.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams artistParams = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 22)
+        );
+        artistParams.topMargin = dp(context, 1);
+        column.addView(state.artist, artistParams);
+
+        state.lyricsCard = new FrameLayout(context);
+        state.lyricsCard.setClipToOutline(true);
+        state.lyricsCard.setOutlineProvider(roundOutline(dp(context, 28)));
+        state.lyricsCard.setBackground(glassBackground(
+            Color.argb(35, 86, 132, 151), Color.argb(52, 220, 237, 247), dp(context, 28)
+        ));
+        state.lyricsText = new TextView(context);
+        state.lyricsText.setGravity(Gravity.CENTER);
+        state.lyricsText.setTextColor(Color.WHITE);
+        state.lyricsText.setTextSize(13.0f);
+        state.lyricsText.setLineSpacing(dp(context, 2), 1.0f);
+        state.lyricsText.setMaxLines(3);
+        state.lyricsText.setPadding(dp(context, 16), dp(context, 7), dp(context, 16), dp(context, 7));
+        state.lyricsText.setClickable(true);
+        state.lyricsText.setOnClickListener(v ->
+            InlineLyricsExtension.openFullLyricsFromCustomPlayer()
+        );
+        state.lyricsCard.addView(state.lyricsText, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ));
+        LinearLayout.LayoutParams lyricsParams = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 76)
+        );
+        lyricsParams.topMargin = dp(context, 11);
+        column.addView(state.lyricsCard, lyricsParams);
+
+        LinearLayout actions = new LinearLayout(context);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 48)
+        );
+        actionParams.topMargin = dp(context, 10);
+        column.addView(actions, actionParams);
+        addNativeButton(state, actions, root.findViewById(QUEUE_ID), 48);
+        addNativeButton(state, actions, root.findViewById(FAVORITE_ID), 48);
+        addNativeButton(state, actions, root.findViewById(ADD_PLAYLIST_ID), 48);
+
+        LinearLayout seekColumn = new LinearLayout(context);
+        seekColumn.setOrientation(LinearLayout.VERTICAL);
+        seekColumn.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams seekColumnParams = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 46)
+        );
+        seekColumnParams.topMargin = dp(context, 8);
+        column.addView(seekColumn, seekColumnParams);
+
+        LinearLayout timeRow = new LinearLayout(context);
+        timeRow.setOrientation(LinearLayout.HORIZONTAL);
+        timeRow.setGravity(Gravity.CENTER_VERTICAL);
+        seekColumn.addView(timeRow, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 16)
+        ));
+        state.elapsedText = makeTimeLabel(context, Gravity.START);
+        state.durationText = makeTimeLabel(context, Gravity.END);
+        timeRow.addView(state.elapsedText, new LinearLayout.LayoutParams(0,
+            LinearLayout.LayoutParams.MATCH_PARENT, 1.0f));
+        timeRow.addView(state.durationText, new LinearLayout.LayoutParams(0,
+            LinearLayout.LayoutParams.MATCH_PARENT, 1.0f));
+
+        captureAndMoveSeekBar(state, seekColumn);
+        if (state.nativeSeekBar == null || state.nativeSeekBar.getParent() != seekColumn) {
+            Log.w(TAG, "Replacement skipped: native SeekBar could not be moved");
+            return false;
+        }
+
+        FrameLayout transportBackground = new FrameLayout(context);
+        transportBackground.setClipToOutline(true);
+        transportBackground.setOutlineProvider(roundOutline(dp(context, 36)));
+        transportBackground.setBackground(glassBackground(
+            Color.argb(31, 220, 232, 241), Color.argb(48, 255, 255, 255), dp(context, 36)
+        ));
+        LinearLayout transport = new LinearLayout(context);
+        transport.setOrientation(LinearLayout.HORIZONTAL);
+        transport.setGravity(Gravity.CENTER);
+        transport.setPadding(dp(context, 5), dp(context, 3), dp(context, 5), dp(context, 3));
+        transportBackground.addView(transport, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ));
+        LinearLayout.LayoutParams transportParams = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 58)
+        );
+        transportParams.topMargin = dp(context, 10);
+        column.addView(transportBackground, transportParams);
+
+        addNativeButton(state, transport, root.findViewById(SHUFFLE_ID), 42);
+        addNativeButton(state, transport, root.findViewById(PREVIOUS_ID), 48);
+        addNativeButton(state, transport, root.findViewById(PLAY_PAUSE_ID), 58);
+        addNativeButton(state, transport, root.findViewById(NEXT_ID), 48);
+        addNativeButton(state, transport, root.findViewById(REPEAT_ID), 42);
+
+        surface.addOnLayoutChangeListener((v, left, top, right, bottom,
+            oldLeft, oldTop, oldRight, oldBottom) -> layoutArtwork(state));
+        state.lyricsCard.setVisibility(View.GONE);
+        return true;
+    }
+
+    private static void addNativeButton(
+        PlayerState state, LinearLayout row, View nativeView, int requestedSizeDp
+    ) {
+        if (nativeView == null || !(nativeView.getParent() instanceof ViewGroup)) {
+            throw new IllegalStateException("Required Samsung native button is unavailable");
+        }
+        NativeViewRecord record = findRecord(state, nativeView);
+        if (record == null) {
+            record = new NativeViewRecord(nativeView);
+            state.movedViews.add(record);
+        }
+
+        ViewGroup parent = (ViewGroup) nativeView.getParent();
+        parent.removeView(nativeView);
+
+        Context context = row.getContext();
+        int measuredWidth = Math.max(nativeView.getMeasuredWidth(), nativeView.getWidth());
+        int measuredHeight = Math.max(nativeView.getMeasuredHeight(), nativeView.getHeight());
+        int size = Math.max(dp(context, requestedSizeDp),
+            Math.max(measuredWidth, measuredHeight));
+        FrameLayout slot = new FrameLayout(context);
+        slot.setClipChildren(false);
+        LinearLayout.LayoutParams slotParams = new LinearLayout.LayoutParams(size, size);
+        slotParams.leftMargin = dp(context, 3);
+        slotParams.rightMargin = dp(context, 3);
+        row.addView(slot, slotParams);
+
+        FrameLayout.LayoutParams nativeParams = new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            Gravity.CENTER
+        );
+        slot.addView(nativeView, nativeParams);
+        nativeView.setVisibility(record.visibility);
+    }
+
+    private static NativeViewRecord findRecord(PlayerState state, View view) {
+        for (NativeViewRecord record : state.movedViews) {
+            if (record.view == view) return record;
+        }
+        return null;
+    }
+
+    private static void captureAndMoveSeekBar(PlayerState state, LinearLayout host) {
+        SeekBar seek = state.nativeSeekBar;
+        if (seek == null || !(seek.getParent() instanceof ViewGroup)) return;
+
+        NativeViewRecord record = findRecord(state, seek);
+        if (record == null) {
+            record = new NativeViewRecord(seek);
+            state.movedViews.add(record);
+        }
+        state.originalProgressDrawable = seek.getProgressDrawable();
+        state.originalThumb = seek.getThumb();
+        state.originalSeekPaddingLeft = seek.getPaddingLeft();
+        state.originalSeekPaddingTop = seek.getPaddingTop();
+        state.originalSeekPaddingRight = seek.getPaddingRight();
+        state.originalSeekPaddingBottom = seek.getPaddingBottom();
+        state.originalSplitTrack = seek.isSplitTrack();
+
+        ((ViewGroup) seek.getParent()).removeView(seek);
+        seek.setProgressDrawable(createRoundedProgress(host.getContext()));
+        seek.setThumb(createThumb(host.getContext()));
+        seek.setSplitTrack(false);
+        seek.setPadding(dp(host.getContext(), 7), 0, dp(host.getContext(), 7), 0);
+        host.addView(seek, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(host.getContext(), 28)
+        ));
+    }
+
+    private static void layoutArtwork(PlayerState state) {
+        if (state == null || !state.active || state.surface == null
+            || state.artworkCard == null) return;
+        int width = state.surface.getWidth();
+        int height = state.surface.getHeight();
+        if (width <= 0 || height <= 0) return;
+
+        Context context = state.surface.getContext();
+        float density = context.getResources().getDisplayMetrics().density;
+        int widthDp = Math.round(width / density);
+        int heightDp = Math.round(height / density);
+        int reservedDp = 350;
+        int availableArtDp = Math.max(168, heightDp - reservedDp);
+        int artDp = Math.max(168, Math.min(284, Math.min(widthDp - 36, availableArtDp)));
+        ViewGroup.LayoutParams params = state.artworkCard.getLayoutParams();
+        if (params != null && (params.width != dp(context, artDp)
+            || params.height != dp(context, artDp))) {
+            params.width = dp(context, artDp);
+            params.height = dp(context, artDp);
+            state.artworkCard.setLayoutParams(params);
+        }
+    }
+
+    private static void refresh(PlayerState state, boolean forceArtwork) {
+        if (state == null || !state.active || state.refreshing) return;
+        state.refreshing = true;
+        try {
+            ViewGroup root = state.root.get();
+            if (root == null) return;
+            TextView titleSource = (TextView) root.findViewById(TITLE_ID);
+            TextView artistSource = (TextView) root.findViewById(ARTIST_ID);
+            if (titleSource != null) state.title.setText(titleSource.getText());
+            if (artistSource != null) state.artist.setText(artistSource.getText());
+
+            ImageView source = findLargestArtwork(root);
+            Drawable drawable = source == null ? null : source.getDrawable();
+            if (source != null && drawable != null
+                && (forceArtwork || drawable != state.lastArtworkDrawable
+                    || state.artworkImage.getDrawable() == null)) {
+                Bitmap bitmap = snapshotArtwork(source);
+                if (bitmap != null) {
+                    Bitmap previous = state.lastArtworkBitmap;
+                    state.lastArtworkBitmap = bitmap;
+                    state.lastArtworkDrawable = drawable;
+                    state.artworkImage.setImageBitmap(bitmap);
+                    if (previous != null && previous != bitmap && !previous.isRecycled()) {
+                        previous.recycle();
+                    }
+                }
+            }
+
+            updateTimeLabels(state);
+            if (state.lyricsText != null && state.lyricsCard != null) {
+                state.lyricsCard.setVisibility(
+                    state.lyricsText.getVisibility() == View.VISIBLE ? View.VISIBLE : View.GONE
+                );
+            }
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Replacement refresh failed", error);
+        } finally {
+            state.refreshing = false;
+        }
+    }
+
+    private static void updateTimeLabels(PlayerState state) {
+        if (state.nativeTimeLabels.size() >= 2) {
+            ArrayList<TextView> ordered = new ArrayList<>();
+            for (WeakReference<TextView> ref : state.nativeTimeLabels) {
+                TextView view = ref.get();
+                if (view != null) ordered.add(view);
+            }
+            Collections.sort(ordered, Comparator.comparingInt(View::getLeft));
+            if (ordered.size() >= 2) {
+                state.elapsedText.setText(ordered.get(0).getText());
+                state.durationText.setText(ordered.get(ordered.size() - 1).getText());
+                return;
+            }
+        }
+        SeekBar seek = state.nativeSeekBar;
+        if (seek != null) {
+            state.elapsedText.setText(formatTime(seek.getProgress()));
+            state.durationText.setText(formatTime(seek.getMax()));
+        }
+    }
+
+    private static void startTicker(PlayerState state) {
+        if (state.ticker != null) MAIN.removeCallbacks(state.ticker);
+        state.ticker = new Runnable() {
+            @Override
+            public void run() {
+                if (!state.active || activeState != state) return;
+                refresh(state, false);
+                MAIN.postDelayed(this, 280L);
+            }
+        };
+        MAIN.post(state.ticker);
+    }
+
+    public static void onTrackChanged(Object controller) {
+        MAIN.post(() -> {
+            PlayerState state = activeState;
+            if (state == null || !state.active || state.controller.get() != controller) return;
+            state.lastArtworkDrawable = null;
+            scheduleRefresh(state, 160L);
+            scheduleRefresh(state, 420L);
+            scheduleRefresh(state, 850L);
+        });
+    }
+
+    public static void onPlaybackStateChanged(Object controller, Object playbackState) {
+        MAIN.post(() -> {
+            PlayerState state = activeState;
+            if (state == null || !state.active || state.controller.get() != controller) return;
+            refresh(state, false);
+        });
+    }
+
+    private static void scheduleRefresh(PlayerState state, long delay) {
+        Runnable pending = new Runnable() {
+            @Override
+            public void run() {
+                state.pending.remove(this);
+                if (state.active && activeState == state) refresh(state, true);
+            }
+        };
+        state.pending.add(pending);
+        MAIN.postDelayed(pending, delay);
+    }
+
+    /** Hooked at Full Player scene detach. The argument may be the outer scene host. */
+    public static void detach(Object controller, ViewGroup sceneHost) {
+        if (controller == null) return;
+        runOnMain(() -> {
+            ArrayList<PlayerState> matches = new ArrayList<>();
+            for (Map.Entry<ViewGroup, PlayerState> entry : STATES.entrySet()) {
+                PlayerState state = entry.getValue();
+                if (state != null && state.controller.get() == controller) {
+                    ViewGroup owner = state.sceneHost.get();
+                    if (sceneHost == null || owner == sceneHost
+                        || state.root.get() == sceneHost) matches.add(state);
+                }
+            }
+            for (PlayerState state : matches) clearState(state);
+        });
+    }
+
+    public static void release(Object controller) {
+        if (controller == null) return;
+        runOnMain(() -> {
+            ArrayList<PlayerState> matches = new ArrayList<>();
+            for (PlayerState state : STATES.values()) {
+                if (state != null && state.controller.get() == controller) matches.add(state);
+            }
+            for (PlayerState state : matches) clearState(state);
+        });
+    }
+
+    private static void clearState(PlayerState state) {
+        if (state == null || !state.active || state.restoring) return;
+        state.restoring = true;
+        state.active = false;
+        for (Runnable pending : new ArrayList<>(state.pending)) MAIN.removeCallbacks(pending);
+        state.pending.clear();
+        if (state.ticker != null) MAIN.removeCallbacks(state.ticker);
+
+        ViewGroup root = state.root.get();
+        if (root != null) InlineLyricsExtension.clearExternalLyricsTarget(root);
+
+        if (state.surface != null && state.surface.getParent() instanceof ViewGroup) {
+            ((ViewGroup) state.surface.getParent()).removeView(state.surface);
+        }
+
+        restoreMovedViews(state);
+        restoreHiddenBranches(state);
+        restoreSeekBarAppearance(state);
+
+        if (state.lastArtworkBitmap != null && !state.lastArtworkBitmap.isRecycled()) {
+            state.lastArtworkBitmap.recycle();
+            state.lastArtworkBitmap = null;
+        }
+        if (root != null) STATES.remove(root);
+        if (activeState == state) activeState = null;
+        Log.i(TAG, "Replacement detached; original native hierarchy and controls restored");
+    }
+
+    private static void restoreMovedViews(PlayerState state) {
+        ArrayList<NativeViewRecord> records = new ArrayList<>(state.movedViews);
+        Collections.sort(records, (a, b) -> {
+            if (a.parent == b.parent) return Integer.compare(a.index, b.index);
+            return Integer.compare(System.identityHashCode(a.parent),
+                System.identityHashCode(b.parent));
+        });
+
+        for (NativeViewRecord record : records) {
+            if (record.parent == null || record.view == null) continue;
+            ViewParent current = record.view.getParent();
+            if (current instanceof ViewGroup) ((ViewGroup) current).removeView(record.view);
+            int index = Math.max(0, Math.min(record.index, record.parent.getChildCount()));
+            ViewGroup.LayoutParams params = cloneLayoutParams(record.layoutParams);
+            if (params == null) {
+                params = record.parent.generateDefaultLayoutParams();
+            }
+            try {
+                record.parent.addView(record.view, index, params);
+                record.view.setVisibility(record.visibility);
+                record.view.setAlpha(record.alpha);
+            } catch (RuntimeException error) {
+                Log.w(TAG, "Could not restore a native player control", error);
+            }
+        }
+        state.movedViews.clear();
+    }
+
+    private static void restoreHiddenBranches(PlayerState state) {
+        for (BranchRecord record : state.hiddenBranches) {
+            if (record.view == null || record.view.getParent() == null) continue;
+            record.view.setImportantForAccessibility(record.accessibility);
+            record.view.setVisibility(record.visibility);
+        }
+        state.hiddenBranches.clear();
+    }
+
+    private static void restoreSeekBarAppearance(PlayerState state) {
+        SeekBar seek = state.nativeSeekBar;
+        if (seek == null) return;
+        if (state.originalProgressDrawable != null) seek.setProgressDrawable(state.originalProgressDrawable);
+        if (state.originalThumb != null) seek.setThumb(state.originalThumb);
+        seek.setSplitTrack(state.originalSplitTrack);
+        seek.setPadding(state.originalSeekPaddingLeft, state.originalSeekPaddingTop,
+            state.originalSeekPaddingRight, state.originalSeekPaddingBottom);
+    }
+
+    private static LinkedHashSet<View> collectContentBranches(
+        ViewGroup contentRoot, ArrayList<View> anchors
+    ) {
+        LinkedHashSet<View> branches = new LinkedHashSet<>();
+        for (View anchor : anchors) {
+            if (anchor == null || anchor == contentRoot) continue;
+            View current = anchor;
+            while (current.getParent() instanceof ViewGroup
+                && current.getParent() != contentRoot) {
+                current = (View) current.getParent();
+            }
+            if (current.getParent() == contentRoot) branches.add(current);
+        }
+        return branches;
+    }
+
+    private static ViewGroup findLowestCommonContainer(
+        ViewGroup root, ArrayList<View> anchors
+    ) {
+        if (anchors.isEmpty()) return root;
+        View first = anchors.get(0);
+        if (first == null) return root;
+        ViewParent parent = first.getParent();
+        while (parent instanceof ViewGroup) {
+            ViewGroup candidate = (ViewGroup) parent;
+            boolean containsAll = true;
+            for (View view : anchors) {
+                if (view == null || !isDescendant(candidate, view)) {
+                    containsAll = false;
+                    break;
+                }
+            }
+            if (containsAll) return candidate;
+            if (candidate == root) break;
+            parent = candidate.getParent();
+        }
+        return root;
+    }
+
+    private static boolean isDescendant(ViewGroup ancestor, View view) {
+        View current = view;
+        while (current != null) {
+            if (current == ancestor) return true;
+            ViewParent parent = current.getParent();
+            current = parent instanceof View ? (View) parent : null;
+        }
+        return false;
+    }
+
+    private static int findToolbarBottom(
+        ViewGroup contentRoot, LinkedHashSet<View> contentBranches
+    ) {
+        int bottom = 0;
+        int toolbarLimit = dp(contentRoot.getContext(), 112);
+        int maxToolbarHeight = dp(contentRoot.getContext(), 104);
+        for (int i = 0; i < contentRoot.getChildCount(); i++) {
+            View child = contentRoot.getChildAt(i);
+            if (contentBranches.contains(child) || child.getVisibility() != View.VISIBLE) continue;
+            if (child.getTop() <= toolbarLimit && child.getHeight() <= maxToolbarHeight
+                && child.getBottom() <= dp(contentRoot.getContext(), 152)) {
+                bottom = Math.max(bottom, child.getBottom());
+            }
+        }
+        if (bottom == 0) {
+            bottom = contentRoot.getId() == CONTROLLER_ROOT_ID
+                ? dp(contentRoot.getContext(), 68)
+                : dp(contentRoot.getContext(), 8);
+        }
+        return bottom + dp(contentRoot.getContext(), 6);
+    }
+
+    private static void findNativeTimeLabels(
+        View root, SeekBar seek, ArrayList<WeakReference<TextView>> output
+    ) {
+        ArrayList<TextView> candidates = new ArrayList<>();
+        int[] seekLocation = new int[2];
+        seek.getLocationInWindow(seekLocation);
+        int seekCenterY = seekLocation[1] + seek.getHeight() / 2;
+        collectTimeLabels(root, seekCenterY, dp(root.getContext(), 100), candidates);
+        Collections.sort(candidates, Comparator.comparingInt(view -> {
+            int[] location = new int[2];
+            view.getLocationInWindow(location);
+            return location[0];
+        }));
+        if (candidates.size() >= 2) {
+            output.add(new WeakReference<>(candidates.get(0)));
+            output.add(new WeakReference<>(candidates.get(candidates.size() - 1)));
+        }
+    }
+
+    private static void collectTimeLabels(
+        View view, int seekCenterY, int maxDistance, ArrayList<TextView> output
+    ) {
+        if (view instanceof TextView && view.getVisibility() == View.VISIBLE) {
+            TextView text = (TextView) view;
+            CharSequence value = text.getText();
+            if (value != null && TIME_LABEL.matcher(value).matches()
+                && text.getWidth() > 0 && text.getHeight() > 0) {
+                int[] location = new int[2];
+                text.getLocationInWindow(location);
+                int centerY = location[1] + text.getHeight() / 2;
+                if (Math.abs(centerY - seekCenterY) <= maxDistance) output.add(text);
+            }
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                collectTimeLabels(group.getChildAt(i), seekCenterY, maxDistance, output);
+            }
+        }
+    }
+
+    private static ImageView findLargestArtwork(View view) {
+        ImageView[] best = new ImageView[] {null};
+        long[] area = new long[] {0L};
+        findLargestArtwork(view, best, area);
+        return best[0];
+    }
+
+    private static void findLargestArtwork(View view, ImageView[] best, long[] area) {
+        if (view == null) return;
+        if (view instanceof ImageView) {
+            ImageView image = (ImageView) view;
+            long candidateArea = (long) image.getWidth() * (long) image.getHeight();
+            if (image.getVisibility() == View.VISIBLE && image.getDrawable() != null
+                && image.getWidth() > 0 && image.getHeight() > 0
+                && candidateArea > area[0]) {
+                best[0] = image;
+                area[0] = candidateArea;
+            }
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                findLargestArtwork(group.getChildAt(i), best, area);
+            }
+        }
+    }
+
+    private static Bitmap snapshotArtwork(ImageView source) {
+        int width = source.getWidth();
+        int height = source.getHeight();
+        if (width <= 0 || height <= 0) return null;
+        float scale = Math.min(1.0f, 640.0f / Math.max(width, height));
+        int targetWidth = Math.max(1, Math.round(width * scale));
+        int targetHeight = Math.max(1, Math.round(height * scale));
+        Bitmap bitmap = null;
+        try {
+            bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(bitmap);
+            canvas.scale(scale, scale);
+            source.draw(canvas);
+            return bitmap;
+        } catch (RuntimeException error) {
+            if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
+            Log.w(TAG, "Album-art snapshot failed", error);
+            return null;
+        }
+    }
+
+    private static TextView makeTimeLabel(Context context, int gravity) {
+        TextView label = new TextView(context);
+        label.setGravity(gravity | Gravity.CENTER_VERTICAL);
+        label.setTextColor(Color.argb(205, 221, 229, 237));
+        label.setTextSize(10.5f);
+        label.setTypeface(android.graphics.Typeface.create(
+            "sans-serif-medium", android.graphics.Typeface.NORMAL
+        ));
+        return label;
+    }
+
+    private static Drawable glassBackground(int fill, int stroke, int radius) {
+        GradientDrawable drawable = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[] {fill, Color.argb(Color.alpha(fill) + 10, Color.red(fill),
+                Color.green(fill), Color.blue(fill))}
+        );
+        drawable.setShape(GradientDrawable.RECTANGLE);
+        drawable.setCornerRadius(radius);
+        drawable.setStroke(Math.max(1, radius / 24), stroke);
+        return drawable;
+    }
+
+    private static Drawable createRoundedProgress(Context context) {
+        int height = Math.max(1, dp(context, 4));
+        GradientDrawable track = new GradientDrawable();
+        track.setColor(Color.argb(66, 255, 255, 255));
+        track.setCornerRadius(height / 2f);
+        GradientDrawable progress = new GradientDrawable();
+        progress.setColor(Color.argb(242, 245, 249, 253));
+        progress.setCornerRadius(height / 2f);
+        LayerDrawable layers = new LayerDrawable(new Drawable[] {
+            track,
+            new ClipDrawable(progress, Gravity.START, ClipDrawable.HORIZONTAL)
+        });
+        layers.setId(0, android.R.id.background);
+        layers.setId(1, android.R.id.progress);
+        for (int i = 0; i < 2; i++) {
+            layers.setLayerWidth(i, -1);
+            layers.setLayerHeight(i, height);
+            layers.setLayerGravity(i, Gravity.CENTER_VERTICAL | Gravity.FILL_HORIZONTAL);
+        }
+        return layers;
+    }
+
+    private static Drawable createThumb(Context context) {
+        GradientDrawable thumb = new GradientDrawable();
+        thumb.setShape(GradientDrawable.OVAL);
+        thumb.setColor(Color.WHITE);
+        thumb.setStroke(dp(context, 1), Color.argb(120, 194, 216, 229));
+        int size = dp(context, 14);
+        thumb.setSize(size, size);
+        return thumb;
+    }
+
+    private static ViewOutlineProvider roundOutline(final float radius) {
+        return new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                if (view.getWidth() <= 0 || view.getHeight() <= 0) {
+                    outline.setEmpty();
+                    return;
+                }
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), radius);
+            }
+        };
+    }
+
+    private static ViewGroup.LayoutParams cloneLayoutParams(ViewGroup.LayoutParams params) {
+        if (params == null) return null;
+        try {
+            Constructor<?> constructor = params.getClass().getConstructor(params.getClass());
+            return (ViewGroup.LayoutParams) constructor.newInstance(params);
+        } catch (Exception ignored) {
+            try {
+                return new ViewGroup.MarginLayoutParams(params);
+            } catch (RuntimeException error) {
+                return new ViewGroup.LayoutParams(params);
+            }
+        }
+    }
+
+    private static int dp(Context context, float value) {
+        return Math.round(value * context.getResources().getDisplayMetrics().density);
+    }
+
+    private static String formatTime(int milliseconds) {
+        int totalSeconds = Math.max(0, milliseconds) / 1000;
+        int minutes = totalSeconds / 60;
+        int seconds = totalSeconds % 60;
+        return minutes + ":" + (seconds < 10 ? "0" : "") + seconds;
+    }
+
+    private static void runOnMain(Runnable runnable) {
+        if (Looper.myLooper() == Looper.getMainLooper()) runnable.run();
+        else MAIN.post(runnable);
+    }
+}
