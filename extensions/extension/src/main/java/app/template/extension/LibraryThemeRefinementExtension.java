@@ -415,10 +415,10 @@ public final class LibraryThemeRefinementExtension {
     }
 
     /**
-     * Search and Settings share one compact capsule. Their native icons,
-     * backgrounds, click listeners, touch targets and ripple feedback are kept.
-     * The pill is drawn behind their lowest common container, never as two
-     * independent oval backgrounds on the individual action buttons.
+     * Search and Settings share one compact horizontal capsule drawn in the
+     * full-width Toolbar. Native action views, icon drawables, click listeners,
+     * accessibility and touch targets are preserved. Oversized idle oval
+     * backgrounds are replaced by transparent press-only ripple feedback.
      */
     private static void styleToolbarButtons(LibraryState state, ViewGroup toolbar) {
         if (toolbar == null) return;
