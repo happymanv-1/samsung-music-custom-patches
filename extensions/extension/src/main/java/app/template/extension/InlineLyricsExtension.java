@@ -587,6 +587,24 @@ public final class InlineLyricsExtension {
             : sceneHost.findViewById(FULL_PLAYER_CONTENT_ROOT_VIEW_ID);
         if (candidate instanceof ViewGroup) {
             ViewGroup playerRoot = (ViewGroup) candidate;
+            int sceneHeight = sceneHost.getHeight();
+            boolean expanded = sceneHeight > 0 && playerRoot.getHeight() >= sceneHeight * 0.60f;
+            if (!expanded) {
+                if (attempt < 24) {
+                    MAIN.postDelayed(
+                        () -> resolveFullPlayerContentRoot(
+                            controller, sceneHost, requestGeneration, attempt + 1
+                        ),
+                        120L
+                    );
+                } else {
+                    Log.w(TAG, "controller_root did not reach expanded Full Player height; "
+                        + "skipping inline lyrics rather than attaching over the Mini Player"
+                        + ", root=" + playerRoot.getWidth() + "x" + playerRoot.getHeight()
+                        + ", sceneHeight=" + sceneHeight);
+                }
+                return;
+            }
             ViewGroup previousRoot = fullPlayerRootRef.get();
             if (previousRoot != null && previousRoot != playerRoot) {
                 removeRootAttachListener(previousRoot);
@@ -603,7 +621,7 @@ public final class InlineLyricsExtension {
             return;
         }
 
-        if (attempt < 8) {
+        if (attempt < 24) {
             MAIN.postDelayed(
                 () -> resolveFullPlayerContentRoot(
                     controller, sceneHost, requestGeneration, attempt + 1
