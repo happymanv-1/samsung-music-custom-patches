@@ -75,10 +75,15 @@ public final class LibraryThemeRefinementExtension {
         final Drawable originalForeground;
         final Drawable appliedBackground;
 
-        ToolbarActionSurface(View view, Drawable appliedBackground) {
+        ToolbarActionSurface(
+            View view,
+            Drawable originalBackground,
+            Drawable originalForeground,
+            Drawable appliedBackground
+        ) {
             this.view = view;
-            this.originalBackground = view.getBackground();
-            this.originalForeground = view.getForeground();
+            this.originalBackground = originalBackground;
+            this.originalForeground = originalForeground;
             this.appliedBackground = appliedBackground;
         }
     }
@@ -429,9 +434,6 @@ public final class LibraryThemeRefinementExtension {
         ViewGroup libraryRoot = state.root.get();
         if (libraryRoot == null) libraryRoot = toolbar;
 
-        // The Playlist page owns its native Create Playlist action. Discover it
-        // by the resource name/accessibility label, never by replacing or cloning
-        // the button. The native click listener and hit target remain untouched.
         View playlistAction = findPlaylistCreateAction(libraryRoot, libraryRoot);
         if (playlistAction == search || playlistAction == settings) playlistAction = null;
         updatePlaylistActionVisibility(state, playlistAction, toolbar, search);
@@ -449,16 +451,8 @@ public final class LibraryThemeRefinementExtension {
             : null;
         if (includePlaylistAction && playlistGlyph == null) playlistGlyph = playlistAction;
 
-        // A hidden/out-of-page Create Playlist control must not enlarge the
-        // Search/overflow capsule's common parent.
-        View[] actions = includePlaylistAction
-            ? new View[] { search, settings, playlistAction }
-            : new View[] { search, settings };
-        // Draw the shared shape in the full-width native Toolbar coordinate
-        // space. The former lowest-common child could be Samsung's compact
-        // ActionMenuView (roughly square), which clipped the pill into a circle.
+        // Draw in the full measured Toolbar, never in the compact child ActionMenuView.
         ViewGroup surface = toolbar;
-
         if (state.toolbarSurfaceParent != surface) {
             restoreToolbarSurface(state);
             state.toolbarSurfaceParent = surface;
@@ -472,14 +466,13 @@ public final class LibraryThemeRefinementExtension {
             state.toolbarSurfaceCaptured = true;
         }
 
+        // Capture OEM backgrounds before replacing them.
         styleToolbarActionSurface(state, search, true);
         styleToolbarActionSurface(state, settings, false);
 
         if (surface.getWidth() <= 0 || surface.getHeight() <= 0
             || searchGlyph.getWidth() <= 0 || settingsGlyph.getWidth() <= 0
-            || searchGlyph.getHeight() <= 0 || settingsGlyph.getHeight() <= 0) {
-            return;
-        }
+            || searchGlyph.getHeight() <= 0 || settingsGlyph.getHeight() <= 0) return;
 
         ArrayList<View> glyphs = new ArrayList<>();
         glyphs.add(searchGlyph);
@@ -489,34 +482,70 @@ public final class LibraryThemeRefinementExtension {
             glyphs.add(playlistGlyph);
         }
 
-        int[] parentPosition = new int[2];
-        surface.getLocationInWindow(parentPosition);
-        int left = Integer.MAX_VALUE;
-        int top = Integer.MAX_VALUE;
-        int right = Integer.MIN_VALUE;
-        int bottom = Integer.MIN_VALUE;
+        int[] targetInsets = calculateToolbarPillInsets(surface, glyphs);
+        int pillTop = targetInsets[1];
+        int pillBottom = surface.getHeight() - targetInsets[3];
+        animateToolbarPill(state, surface, targetInsets, pillTop, pillBottom, 0);
+        surface.setElevation(state.originalToolbarSurfaceElevation);
+    }
+
+    /**
+     * Produces a genuinely horizontal pill with a predictable 76–118dp width
+     * and 42dp height. Only its centre follows the real toolbar icon centres.
+     */
+    private static int[] calculateToolbarPillInsets(
+        ViewGroup surface, ArrayList<View> glyphs
+    ) {
+        int[] surfaceLocation = new int[2];
+        surface.getLocationInWindow(surfaceLocation);
+        float minCenterX = Float.MAX_VALUE;
+        float maxCenterX = -Float.MAX_VALUE;
+        float centerYTotal = 0.0f;
+        int validCount = 0;
+
         for (View glyph : glyphs) {
+            if (glyph == null || glyph.getWidth() <= 0 || glyph.getHeight() <= 0) continue;
             int[] bounds = new int[4];
             getToolbarGlyphBounds(glyph, bounds);
-            left = Math.min(left, bounds[0] - parentPosition[0]);
-            top = Math.min(top, bounds[1] - parentPosition[1]);
-            right = Math.max(right, bounds[0] - parentPosition[0] + bounds[2]);
-            bottom = Math.max(bottom, bounds[1] - parentPosition[1] + bounds[3]);
+            float centerX = bounds[0] - surfaceLocation[0] + bounds[2] * 0.5f;
+            float centerY = bounds[1] - surfaceLocation[1] + bounds[3] * 0.5f;
+            minCenterX = Math.min(minCenterX, centerX);
+            maxCenterX = Math.max(maxCenterX, centerX);
+            centerYTotal += centerY;
+            validCount++;
         }
 
-        // Tight 18dp visual glyph bounds with 3dp margins keep the shared pill
-        // close to the two icons. The OEM click targets themselves are unchanged.
-        int horizontalInset = dp(surface, 3);
-        int verticalInset = dp(surface, 3);
-        int[] targetInsets = new int[] {
-            Math.max(0, left - horizontalInset),
-            Math.max(0, top - verticalInset),
-            Math.max(0, surface.getWidth() - right - horizontalInset),
-            Math.max(0, surface.getHeight() - bottom - verticalInset)
-        };
+        int pillHeight = Math.min(dp(surface, 42), surface.getHeight() - dp(surface, 4));
+        pillHeight = Math.max(dp(surface, 34), pillHeight);
+        if (validCount == 0) {
+            int pillWidth = Math.min(dp(surface, 76), surface.getWidth() - dp(surface, 8));
+            int left = Math.max(0, surface.getWidth() - pillWidth - dp(surface, 8));
+            int top = Math.max(0, (surface.getHeight() - pillHeight) / 2);
+            return new int[] {left, top,
+                Math.max(0, surface.getWidth() - left - pillWidth),
+                Math.max(0, surface.getHeight() - top - pillHeight)};
+        }
 
-        animateToolbarPill(state, surface, targetInsets, top, bottom, verticalInset);
-        surface.setElevation(state.originalToolbarSurfaceElevation);
+        int minWidth = dp(surface, 76);
+        int maxWidth = Math.min(dp(surface, 118), surface.getWidth() - dp(surface, 8));
+        int widthFromIconSpan = Math.round(maxCenterX - minCenterX) + dp(surface, 42);
+        int pillWidth = Math.max(minWidth, Math.min(maxWidth, widthFromIconSpan));
+
+        float centerX = (minCenterX + maxCenterX) * 0.5f;
+        float centerY = centerYTotal / validCount;
+        int left = Math.round(centerX - pillWidth * 0.5f);
+        int top = Math.round(centerY - pillHeight * 0.5f);
+
+        left = Math.max(dp(surface, 4), Math.min(
+            surface.getWidth() - pillWidth - dp(surface, 4), left
+        ));
+        top = Math.max(dp(surface, 2), Math.min(
+            surface.getHeight() - pillHeight - dp(surface, 2), top
+        ));
+
+        return new int[] {left, top,
+            Math.max(0, surface.getWidth() - left - pillWidth),
+            Math.max(0, surface.getHeight() - top - pillHeight)};
     }
 
     private static void styleToolbarActionSurface(
@@ -528,36 +557,22 @@ public final class LibraryThemeRefinementExtension {
         if (existing != null && existing.view == action) return;
         restoreToolbarActionSurface(existing);
 
-        // Replace the large idle OEM oval with a transparent press-only ripple.
-        // The Search / overflow view, click listener, accessibility and hit box
-        // remain the same native instance; only its oversized idle background goes.
+        Drawable originalBackground = action.getBackground();
+        Drawable originalForeground = action.getForeground();
         GradientDrawable mask = new GradientDrawable();
         mask.setShape(GradientDrawable.OVAL);
         mask.setColor(Color.WHITE);
         RippleDrawable ripple = new RippleDrawable(
             ColorStateList.valueOf(Color.argb(54, 255, 255, 255)),
-            null,
+            new ColorDrawable(Color.TRANSPARENT),
             mask
         );
         action.setBackground(ripple);
-        ToolbarActionSurface next = new ToolbarActionSurface(action, ripple);
+        ToolbarActionSurface next = new ToolbarActionSurface(
+            action, originalBackground, originalForeground, ripple
+        );
         if (search) state.searchActionSurface = next;
         else state.settingsActionSurface = next;
-    }
-
-    private static void restoreToolbarActionSurface(ToolbarActionSurface saved) {
-        if (saved == null || saved.view == null) return;
-        if (saved.view.getBackground() == saved.appliedBackground) {
-            saved.view.setBackground(saved.originalBackground);
-        }
-        // Foreground remains native; it is captured only as a regression guard.
-    }
-
-    private static void restoreToolbarActionSurfaces(LibraryState state) {
-        restoreToolbarActionSurface(state.searchActionSurface);
-        restoreToolbarActionSurface(state.settingsActionSurface);
-        state.searchActionSurface = null;
-        state.settingsActionSurface = null;
     }
 
     private static void updatePlaylistActionVisibility(
