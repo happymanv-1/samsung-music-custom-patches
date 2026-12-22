@@ -7,7 +7,7 @@ An independent [Morphe Patches](https://github.com/MorpheApp) project for Samsun
 **Verified baseline:** `16.2.46.0` (`1624600200`)  
 **Minimum SDK:** 28  
 **Target SDK:** 36  
-**Current development line:** `dev` — Dev34 published; Aurora Glass experience is the next integrated visual pass
+**Current development line:** `dev` — Dev35 published; Dev36 is a visual regression correction
 
 ## Project direction
 
@@ -77,12 +77,12 @@ See [DESIGN_DIRECTION.md](docs/DESIGN_DIRECTION.md) and [ROADMAP.md](docs/ROADMA
 
 The Happy Man Settings entry provides one compact glass-appearance panel: a restrained Mini Player preview, backdrop blur, tint opacity, Mini Player corner radius, and Save / Cancel / Reset. No playback or lyrics code is changed by the corner-radius control.
 
-### Aurora Glass experience — current development candidate
+### Dev36 — visual regression correction (in progress)\n\n- Merge Search and Settings into one compact pill behind their shared native container. Do not style either action as an individual oval or change its native click/ripple behaviour.\n- Let the artwork-derived background show through the actual full-page Library fragment surface, not only behind the outer My Music root. Preserve the original page backgrounds for teardown.\n- Render a genuinely blurred, low-resolution crop of the active album cover as the static backdrop. Adjust dimming to the cover brightness so white controls remain readable without flattening every album to one grey tone.\n- Keep the native Full Player album ImageView and its ScaleType unchanged. Do not force `CENTER_CROP` as a side effect of a background effect.\n- Replace the broad OEM control-area rectangle with one measured inset capsule behind the five native transport controls. Do not resize or reparent playback buttons, or add an individual circle behind Play/Pause.\n- Keep the motion switch disabled by default; only the slow background pan/scale runs when explicitly enabled.\n### Aurora Glass experience — current development candidate
 
 - One aggregate **Aurora Glass experience** patch selects the Library, Now Playing, Full Player, synchronized lyrics, and Mini Player refinements together.
-- Library tabs gain a restrained selected pill and a larger safe end-scroll area; the exact Search and Settings toolbar actions become circular floating controls while retaining Samsung's original click handlers.
-- Library surfaces use a low-opacity dark overlay over a static multi-colour Aurora background sampled from the current album artwork.
-- Full Player uses square-cropped album artwork, the same artwork-derived Aurora background, a circular seek thumb, and a single glass capsule around the original transport controls.
+- Library tabs keep Samsung's native selection and scroll behaviour; Search and Settings share one compact translucent capsule, with their original icons and click handlers untouched.
+- Full-page Library surfaces use a translucent dark veil over a static, heavily blurred rendering of the current album cover.
+- Full Player keeps Samsung's original album-art view and scaling, uses a blurred version of the active artwork as its background, and places one inset glass capsule behind the native transport row.
 - The inline lyrics card uses a small `LYRICS` label and expands to show the neighbouring lines. Its time source, current-line selection, full lyrics panel, and Samsung's native row-seek fallback remain separate from the visual treatment.
 - Aurora motion is controlled by one persisted Settings switch and defaults to **off**. Static colour changes still follow the currently playing artwork.
 - Native Library rows keep their existing bounds, LayoutParams, selection handling, backgrounds, touch targets, and click listeners. No direct AndroidX RecyclerView nested type is linked into the extension.

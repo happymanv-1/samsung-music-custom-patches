@@ -96,10 +96,6 @@ public final class NowPlayingRefinementExtension {
         boolean rootBackgroundCaptured;
         View.OnAttachStateChangeListener rootAttachListener;
 
-        WeakReference<ImageView> artworkImage = new WeakReference<>(null);
-        ImageView.ScaleType originalArtworkScaleType;
-        boolean artworkScaleTypeCaptured;
-
         int accent = FALLBACK_ACCENT;
         boolean active = true;
 
@@ -176,8 +172,9 @@ public final class NowPlayingRefinementExtension {
 
         View pager = root.findViewById(ALBUM_PAGER_ID);
         if (pager != null) {
+            // Keep Samsung's native album artwork ImageView and ScaleType untouched.
+            // Only the existing pager viewport receives a reversible soft outline.
             applyRoundedArtworkClip(state, pager);
-            applySquareArtworkCrop(state, pager);
         }
 
         View titleView = root.findViewById(TITLE_ID);
@@ -242,27 +239,6 @@ public final class NowPlayingRefinementExtension {
             }
         };
         root.addOnAttachStateChangeListener(state.rootAttachListener);
-    }
-
-    private static void applySquareArtworkCrop(PlayerState state, View pager) {
-        ImageView image = findLargestArtwork(pager, new long[] {0L});
-        if (image == null) return;
-
-        ImageView previous = state.artworkImage.get();
-        if (previous != image) {
-            if (previous != null && state.artworkScaleTypeCaptured) {
-                previous.setScaleType(state.originalArtworkScaleType);
-            }
-            state.artworkImage = new WeakReference<>(image);
-            state.originalArtworkScaleType = image.getScaleType();
-            state.artworkScaleTypeCaptured = true;
-        }
-
-        // Fill the square album-art viewport; Samsung's original scale type is
-        // restored when the Full Player scene exits.
-        if (image.getScaleType() != ImageView.ScaleType.CENTER_CROP) {
-            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        }
     }
 
     private static void applyRoundedArtworkClip(PlayerState state, View pager) {
@@ -471,11 +447,6 @@ public final class NowPlayingRefinementExtension {
         if (pager != null && state.outlineCaptured) {
             pager.setOutlineProvider(state.originalOutlineProvider);
             pager.setClipToOutline(state.originalClipToOutline);
-        }
-
-        ImageView artwork = state.artworkImage.get();
-        if (artwork != null && state.artworkScaleTypeCaptured) {
-            artwork.setScaleType(state.originalArtworkScaleType);
         }
 
         TextView artist = state.artist.get();

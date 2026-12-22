@@ -4,26 +4,24 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
-import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.graphics.LinearGradient;
 import android.graphics.drawable.Drawable;
 import android.os.SystemClock;
 
 import java.util.ArrayList;
-import java.util.Map;
 import java.util.WeakHashMap;
 
 /**
- * Lightweight artwork-derived Aurora background.
+ * Artwork-derived blurred background shared by the Library and Full Player.
  *
- * The default rendering is completely static. Optional motion is deliberately
- * slow and rate-limited; it never creates a ValueAnimator or a per-frame
- * Choreographer callback. Instances register weakly so the Settings toggle can
- * enable/disable every currently visible Aurora surface.
+ * The artwork is reduced to a tiny centre-cropped bitmap and softly box-blurred
+ * before it is drawn full-screen. This keeps only the album's colour fields,
+ * not readable cover details. Static rendering is the default; optional motion
+ * is a very slow, subtle pan/scale and is stopped when the host detaches.
  */
 @SuppressWarnings({"unused", "WeakerAccess"})
 public final class AuroraMeshDrawable extends Drawable {
@@ -32,25 +30,28 @@ public final class AuroraMeshDrawable extends Drawable {
         new WeakHashMap<>();
 
     private static final int FRAME_INTERVAL_MS = 140;
-    private static final float TWO_PI = (float) (Math.PI * 2.0);
+    private static final float TWO_PI = (float) (Math.PI * 2.0f);
 
     private static final int[] FALLBACK_COLORS = {
-        Color.rgb(37, 91, 112),
-        Color.rgb(37, 61, 91),
-        Color.rgb(95, 74, 103),
-        Color.rgb(35, 105, 105)
+        Color.rgb(38, 104, 126),
+        Color.rgb(51, 74, 113),
+        Color.rgb(113, 73, 111),
+        Color.rgb(40, 111, 103)
     };
 
     private static volatile boolean globalMotionEnabled;
 
     private final Paint basePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint shadePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF boundsRect = new RectF();
+    private final Paint artworkPaint = new Paint(
+        Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG
+    );
+    private final Paint overlayPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF destination = new RectF();
 
-    private int[] palette = FALLBACK_COLORS.clone();
+    private Bitmap blurredArtwork;
     private float phase;
     private int alpha = 255;
+    private int artworkLuminance = 110;
     private ColorFilter colorFilter;
     private boolean motionEnabled;
     private boolean frameScheduled;
@@ -70,30 +71,28 @@ public final class AuroraMeshDrawable extends Drawable {
 
     public AuroraMeshDrawable() {
         basePaint.setStyle(Paint.Style.FILL);
-        glowPaint.setStyle(Paint.Style.FILL);
-        shadePaint.setStyle(Paint.Style.FILL);
+        artworkPaint.setFilterBitmap(true);
+        overlayPaint.setStyle(Paint.Style.FILL);
+        blurredArtwork = createFallbackArtwork();
         synchronized (REGISTRY_LOCK) {
             INSTANCES.put(this, Boolean.TRUE);
             motionEnabled = globalMotionEnabled;
         }
     }
 
-    /** Updates the four muted colour fields from the supplied album artwork. */
+    /** Replaces the blurred colour field with the supplied album artwork. */
     public void setArtwork(Drawable artwork) {
-        int[] next = extractPalette(artwork);
-        boolean changed = false;
-        for (int i = 0; i < next.length; i++) {
-            if (next[i] != palette[i]) {
-                changed = true;
-                break;
-            }
-        }
-        if (!changed) return;
-        palette = next;
+        Bitmap next = artwork == null ? createFallbackArtwork() : createBlurredArtwork(artwork);
+        if (next == null) next = createFallbackArtwork();
+
+        Bitmap old = blurredArtwork;
+        blurredArtwork = next;
+        artworkLuminance = averageLuminance(next);
+        if (old != null && old != next && !old.isRecycled()) old.recycle();
         invalidateSelf();
     }
 
-    /** Recolours every live Aurora surface when the active track artwork changes. */
+    /** Recolours every live Aurora surface when the active artwork changes. */
     public static void updateAllArtwork(Drawable artwork) {
         ArrayList<AuroraMeshDrawable> live = new ArrayList<>();
         synchronized (REGISTRY_LOCK) {
@@ -110,7 +109,7 @@ public final class AuroraMeshDrawable extends Drawable {
         return globalMotionEnabled;
     }
 
-    /** Applies the Settings toggle to all live Aurora surfaces. */
+    /** Applies the Settings toggle to every currently visible Aurora surface. */
     public static void setGlobalMotionEnabled(boolean enabled) {
         globalMotionEnabled = enabled;
         ArrayList<AuroraMeshDrawable> live = new ArrayList<>();
@@ -175,149 +174,185 @@ public final class AuroraMeshDrawable extends Drawable {
         canvas.translate(bounds.left, bounds.top);
         float width = bounds.width();
         float height = bounds.height();
-        boundsRect.set(0.0f, 0.0f, width, height);
+        destination.set(0.0f, 0.0f, width, height);
 
-        basePaint.setColor(Color.rgb(12, 16, 25));
+        basePaint.setColor(Color.rgb(7, 10, 17));
         basePaint.setAlpha(alpha);
         basePaint.setColorFilter(colorFilter);
-        canvas.drawRect(boundsRect, basePaint);
+        canvas.drawRect(destination, basePaint);
 
-        float movementA = motionEnabled ? (float) Math.sin(phase) : 0.0f;
-        float movementB = motionEnabled ? (float) Math.cos(phase * 0.82f) : 0.0f;
-        float movementC = motionEnabled ? (float) Math.sin(phase * 0.61f + 1.2f) : 0.0f;
+        Bitmap source = blurredArtwork;
+        if (source != null && !source.isRecycled()) {
+            float driftX = motionEnabled ? (float) Math.sin(phase) * width * 0.018f : 0.0f;
+            float driftY = motionEnabled ? (float) Math.cos(phase * 0.78f) * height * 0.014f : 0.0f;
+            float scale = motionEnabled ? 1.055f : 1.0f;
+            float drawWidth = width * scale;
+            float drawHeight = height * scale;
+            destination.set(
+                (width - drawWidth) * 0.5f + driftX,
+                (height - drawHeight) * 0.5f + driftY,
+                (width + drawWidth) * 0.5f + driftX,
+                (height + drawHeight) * 0.5f + driftY
+            );
+            artworkPaint.setAlpha(alpha);
+            artworkPaint.setColorFilter(colorFilter);
+            canvas.drawBitmap(source, null, destination, artworkPaint);
+        }
 
-        drawGlow(canvas,
-            width * (0.18f + movementA * 0.055f),
-            height * (0.18f + movementB * 0.045f),
-            Math.max(width, height) * 0.78f,
-            palette[0], 142);
-
-        drawGlow(canvas,
-            width * (0.84f + movementB * 0.055f),
-            height * (0.34f + movementC * 0.055f),
-            Math.max(width, height) * 0.72f,
-            palette[1], 124);
-
-        drawGlow(canvas,
-            width * (0.40f + movementC * 0.06f),
-            height * (0.88f + movementA * 0.035f),
-            Math.max(width, height) * 0.84f,
-            palette[2], 132);
-
-        drawGlow(canvas,
-            width * (0.92f - movementA * 0.045f),
-            height * (0.88f - movementB * 0.055f),
-            Math.max(width, height) * 0.66f,
-            palette[3], 92);
-
-        // A very light dark veil keeps white titles and controls readable over
-        // bright album covers without turning the Aurora into a solid slab.
-        shadePaint.setColorFilter(colorFilter);
-        shadePaint.setAlpha(alpha);
-        shadePaint.setShader(new LinearGradient(
-            0.0f, 0.0f, 0.0f, height,
+        // A charcoal veil keeps the native white labels and controls legible,
+        // while leaving enough of the blurred album colours visible underneath.
+        int veil = Math.max(108, Math.min(174,
+            92 + Math.round(artworkLuminance * 0.32f)));
+        overlayPaint.setColorFilter(colorFilter);
+        overlayPaint.setAlpha(alpha);
+        overlayPaint.setShader(new LinearGradient(
+            0.0f, 0.0f, width * 0.20f, height,
             new int[] {
-                Color.argb(14, 0, 0, 0),
-                Color.argb(24, 0, 0, 0),
-                Color.argb(42, 0, 0, 0)
+                Color.argb(veil, 5, 8, 15),
+                Color.argb(Math.min(188, veil + 14), 5, 8, 15),
+                Color.argb(Math.min(202, veil + 28), 5, 8, 15)
             },
-            new float[] {0.0f, 0.52f, 1.0f},
+            new float[] {0.0f, 0.54f, 1.0f},
             Shader.TileMode.CLAMP
         ));
-        canvas.drawRect(boundsRect, shadePaint);
-        shadePaint.setShader(null);
+        canvas.drawRect(0.0f, 0.0f, width, height, overlayPaint);
+        overlayPaint.setShader(null);
 
         canvas.restoreToCount(save);
     }
 
-    private void drawGlow(
-        Canvas canvas, float centerX, float centerY, float radius, int color, int strength
-    ) {
-        int inner = Color.argb(
-            Math.round(strength * alpha / 255.0f),
-            Color.red(color), Color.green(color), Color.blue(color)
-        );
-        int middle = Color.argb(
-            Math.round(strength * 0.38f * alpha / 255.0f),
-            Color.red(color), Color.green(color), Color.blue(color)
-        );
-        glowPaint.setColorFilter(colorFilter);
-        glowPaint.setShader(new RadialGradient(
-            centerX, centerY, Math.max(1.0f, radius),
-            new int[] {inner, middle, Color.TRANSPARENT},
-            new float[] {0.0f, 0.56f, 1.0f},
-            Shader.TileMode.CLAMP
-        ));
-        canvas.drawRect(boundsRect, glowPaint);
-        glowPaint.setShader(null);
-    }
+    /**
+     * Draws the original artwork into a small portrait canvas with centre-crop,
+     * then downsamples and blurs that thumbnail. The live Drawable's bounds are
+     * never changed, so its owning ImageView cannot be disturbed.
+     */
+    private static Bitmap createBlurredArtwork(Drawable drawable) {
+        if (drawable == null) return createFallbackArtwork();
 
-    private static int[] extractPalette(Drawable drawable) {
-        if (drawable == null) return FALLBACK_COLORS.clone();
-
-        final int sampleSize = 36;
-        Bitmap bitmap = null;
+        final int sampleWidth = 48;
+        final int sampleHeight = 96;
+        Bitmap sample = null;
         Rect originalBounds = new Rect(drawable.getBounds());
-        int[] result = new int[4];
         try {
             if (originalBounds.width() <= 0 || originalBounds.height() <= 0) {
-                return FALLBACK_COLORS.clone();
+                return createFallbackArtwork();
             }
 
-            bitmap = Bitmap.createBitmap(sampleSize, sampleSize, Bitmap.Config.ARGB_8888);
-            Canvas sampleCanvas = new Canvas(bitmap);
-            int canvasSave = sampleCanvas.save();
-            sampleCanvas.scale(
-                sampleSize / (float) originalBounds.width(),
-                sampleSize / (float) originalBounds.height()
+            sample = Bitmap.createBitmap(
+                sampleWidth, sampleHeight, Bitmap.Config.ARGB_8888
             );
-            sampleCanvas.translate(-originalBounds.left, -originalBounds.top);
-            // Draw using a transformed Canvas instead of changing the live ImageView drawable bounds.
-            drawable.draw(sampleCanvas);
-            sampleCanvas.restoreToCount(canvasSave);
+            Canvas sampleCanvas = new Canvas(sample);
 
-            int[] pixels = new int[sampleSize * sampleSize];
-            bitmap.getPixels(pixels, 0, sampleSize, 0, 0, sampleSize, sampleSize);
-            for (int quadrant = 0; quadrant < 4; quadrant++) {
-                int left = (quadrant & 1) == 0 ? 0 : sampleSize / 2;
-                int top = (quadrant & 2) == 0 ? 0 : sampleSize / 2;
-                long red = 0L;
-                long green = 0L;
-                long blue = 0L;
-                long count = 0L;
-                for (int y = top; y < top + sampleSize / 2; y++) {
-                    for (int x = left; x < left + sampleSize / 2; x++) {
-                        int pixel = pixels[y * sampleSize + x];
-                        if (Color.alpha(pixel) < 72) continue;
-                        red += Color.red(pixel);
-                        green += Color.green(pixel);
-                        blue += Color.blue(pixel);
-                        count++;
-                    }
-                }
-                result[quadrant] = count == 0L
-                    ? FALLBACK_COLORS[quadrant]
-                    : mute(Color.rgb(
-                        (int) (red / count),
-                        (int) (green / count),
-                        (int) (blue / count)
-                    ));
-            }
-            return result;
+            float scale = Math.max(
+                sampleWidth / (float) originalBounds.width(),
+                sampleHeight / (float) originalBounds.height()
+            );
+            float scaledWidth = originalBounds.width() * scale;
+            float scaledHeight = originalBounds.height() * scale;
+            float offsetX = (sampleWidth - scaledWidth) * 0.5f;
+            float offsetY = (sampleHeight - scaledHeight) * 0.5f;
+
+            int save = sampleCanvas.save();
+            sampleCanvas.translate(offsetX, offsetY);
+            sampleCanvas.scale(scale, scale);
+            sampleCanvas.translate(-originalBounds.left, -originalBounds.top);
+            drawable.draw(sampleCanvas);
+            sampleCanvas.restoreToCount(save);
+
+            Bitmap tiny = Bitmap.createScaledBitmap(sample, 20, 40, true);
+            if (tiny != sample && !sample.isRecycled()) sample.recycle();
+            sample = null;
+            blurSmallBitmap(tiny, 3);
+            return tiny;
         } catch (RuntimeException error) {
-            android.util.Log.w("AuroraMesh", "Artwork palette sampling failed; using fallback", error);
-            return FALLBACK_COLORS.clone();
+            android.util.Log.w(
+                "AuroraMesh",
+                "Could not create blurred album backdrop; using fallback",
+                error
+            );
+            return createFallbackArtwork();
         } finally {
-            if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
+            if (sample != null && !sample.isRecycled()) sample.recycle();
         }
     }
 
-    private static int mute(int color) {
-        float[] hsv = new float[3];
-        Color.colorToHSV(color, hsv);
-        hsv[1] = Math.max(0.28f, Math.min(0.58f, hsv[1] * 0.72f + 0.08f));
-        hsv[2] = Math.max(0.34f, Math.min(0.66f, hsv[2] * 0.78f));
-        return Color.HSVToColor(hsv);
+    /** Three inexpensive 3x3 box-blur passes over a 20x40 image. */
+    private static void blurSmallBitmap(Bitmap bitmap, int passes) {
+        if (bitmap == null || bitmap.isRecycled()) return;
+        int width = bitmap.getWidth();
+        int height = bitmap.getHeight();
+        int[] source = new int[width * height];
+        int[] target = new int[width * height];
+        bitmap.getPixels(source, 0, width, 0, 0, width, height);
+
+        for (int pass = 0; pass < passes; pass++) {
+            for (int y = 0; y < height; y++) {
+                for (int x = 0; x < width; x++) {
+                    int red = 0;
+                    int green = 0;
+                    int blue = 0;
+                    int count = 0;
+                    for (int dy = -1; dy <= 1; dy++) {
+                        int sampleY = Math.max(0, Math.min(height - 1, y + dy));
+                        for (int dx = -1; dx <= 1; dx++) {
+                            int sampleX = Math.max(0, Math.min(width - 1, x + dx));
+                            int color = source[sampleY * width + sampleX];
+                            red += Color.red(color);
+                            green += Color.green(color);
+                            blue += Color.blue(color);
+                            count++;
+                        }
+                    }
+                    target[y * width + x] = Color.rgb(
+                        red / count, green / count, blue / count
+                    );
+                }
+            }
+            int[] swap = source;
+            source = target;
+            target = swap;
+        }
+        bitmap.setPixels(source, 0, width, 0, 0, width, height);
+    }
+
+    private static int averageLuminance(Bitmap bitmap) {
+        if (bitmap == null || bitmap.isRecycled()) return 110;
+        int width = bitmap.getWidth();
+        int height = bitmap.getHeight();
+        int[] pixels = new int[width * height];
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height);
+        long total = 0L;
+        for (int color : pixels) {
+            total += Math.round(
+                Color.red(color) * 0.2126f
+                    + Color.green(color) * 0.7152f
+                    + Color.blue(color) * 0.0722f
+            );
+        }
+        return pixels.length == 0 ? 110 : (int) (total / pixels.length);
+    }
+
+    private static Bitmap createFallbackArtwork() {
+        final int width = 20;
+        final int height = 40;
+        Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bitmap);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setShader(new LinearGradient(
+            0.0f, 0.0f, width, height,
+            new int[] {
+                FALLBACK_COLORS[0],
+                FALLBACK_COLORS[1],
+                FALLBACK_COLORS[2],
+                FALLBACK_COLORS[3]
+            },
+            new float[] {0.0f, 0.34f, 0.68f, 1.0f},
+            Shader.TileMode.CLAMP
+        ));
+        canvas.drawRect(0.0f, 0.0f, width, height, paint);
+        paint.setShader(null);
+        blurSmallBitmap(bitmap, 4);
+        return bitmap;
     }
 
     @Override

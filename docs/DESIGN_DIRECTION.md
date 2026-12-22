@@ -26,9 +26,9 @@ A refined Samsung Music experience that feels current without being visually lou
 
 ## Aurora Glass surfaces
 
-- Derive a small muted palette from the current album artwork and use it to create a static, softly blended mesh background.
-- Keep the static version as the default. Slow movement is opt-in, off by default, and disabled while its scene is detached.
-- Keep controls on lightly translucent surfaces with clear icons, subtle borders, and native press feedback. Avoid bright glow, heavy blur, and continuous decorative animation.
+- Use a low-resolution, heavily blurred rendering of the current album cover as the background; preserve its real colour variation rather than replacing it with a single average tone.
+- Keep the blurred artwork static by default. Slow drift is opt-in, off by default, and disabled while its scene is detached.
+- Group adjacent toolbar actions in one compact capsule, not one circle per icon. Keep player controls on one restrained measured capsule and preserve each native button's icon and press feedback. Avoid bright glow, heavy blur, and continuous decorative animation.
 - Reuse the same colour language across Library and Full Player, but preserve each screen's native hierarchy and hit targets.
 ## Library surfaces
 
