@@ -109,6 +109,7 @@ public final class LibraryThemeRefinementExtension {
         int[] toolbarPillInsets;
         int[] targetToolbarPillInsets;
         ValueAnimator toolbarPillAnimator;
+        String lastToolbarGeometrySignature;
         ToolbarActionSurface searchActionSurface;
         ToolbarActionSurface settingsActionSurface;
 
@@ -429,7 +430,16 @@ public final class LibraryThemeRefinementExtension {
         if (toolbar == null) return;
         View search = findToolbarAction(toolbar, toolbar, true);
         View settings = findToolbarAction(toolbar, toolbar, false);
-        if (search == null || settings == null || search == settings) return;
+        if (search == null || settings == null || search == settings) {
+            if (!"unresolved".equals(state.lastToolbarGeometrySignature)) {
+                state.lastToolbarGeometrySignature = "unresolved";
+                Log.w(TAG, "Toolbar actions unresolved; toolbar="
+                    + toolbar.getClass().getName()
+                    + ", search=" + (search == null ? "null" : search.getClass().getName())
+                    + ", settings=" + (settings == null ? "null" : settings.getClass().getName()));
+            }
+            return;
+        }
 
         ViewGroup libraryRoot = state.root.get();
         if (libraryRoot == null) libraryRoot = toolbar;
@@ -485,6 +495,17 @@ public final class LibraryThemeRefinementExtension {
         int[] targetInsets = calculateToolbarPillInsets(surface, glyphs);
         int pillTop = targetInsets[1];
         int pillBottom = surface.getHeight() - targetInsets[3];
+        String geometry = search.getClass().getSimpleName() + "/"
+            + settings.getClass().getSimpleName()
+            + " icons=" + glyphs.size()
+            + " pill=" + (surface.getWidth() - targetInsets[0] - targetInsets[2])
+            + "x" + (pillBottom - pillTop)
+            + " insets=" + java.util.Arrays.toString(targetInsets);
+        if (!geometry.equals(state.lastToolbarGeometrySignature)) {
+            state.lastToolbarGeometrySignature = geometry;
+            Log.i(TAG, "Toolbar capsule geometry: " + geometry
+                + ", toolbar=" + surface.getWidth() + "x" + surface.getHeight());
+        }
         animateToolbarPill(state, surface, targetInsets, pillTop, pillBottom, 0);
         surface.setElevation(state.originalToolbarSurfaceElevation);
     }
@@ -984,6 +1005,7 @@ public final class LibraryThemeRefinementExtension {
         state.appliedToolbarSurfaceBackground = null;
         state.toolbarPillInsets = null;
         state.targetToolbarPillInsets = null;
+        state.lastToolbarGeometrySignature = null;
         state.originalToolbarSurfaceElevation = 0.0f;
         state.originalToolbarPaddingStart = 0;
         state.originalToolbarPaddingTop = 0;
