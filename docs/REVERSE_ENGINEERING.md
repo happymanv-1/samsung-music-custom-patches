@@ -228,3 +228,11 @@ The integrated visual candidate continues to use the verified My Music host and 
 - The Aurora drawable samples the displayed album artwork without changing its bounds, then restores the original drawable bounds. Its default draw is static; only the persisted Settings option schedules slow invalidation.
 - The Library background and list-surface overlays are restored when My Music detaches. The extension does not link `androidx.recyclerview.widget.RecyclerView.ItemDecoration` or mutate native Library row LayoutParams.
 - The Full Player seek thumb and album ImageView scale type are captured and restored. Native listeners and the lyrics time / seek model are not modified by the Aurora visual hooks.
+
+
+## Dev36 visual correction notes
+
+- The My Music toolbar Search and Settings actions are now styled as one shared inset capsule on their lowest common container. Their individual backgrounds, foregrounds, touch bounds and click listeners are not changed.
+- Full-page fragment roots hosted by the My Music ViewPager are detected by their measured bounds. Only opaque full-page background surfaces receive a translucent veil; their original backgrounds are restored during My Music teardown.
+- The Aurora backdrop now draws a tiny centre-cropped album-art bitmap after three 3x3 box-blur passes. The original live Drawable bounds are never changed. Dimming is based on the blurred bitmap's average luminance.
+- Full Player no longer overrides the native album-art ImageView ScaleType. Transport styling is applied to the lowest common container of the five native buttons as a measured inset capsule; button sizes, LayoutParams, backgrounds, listeners and accessibility actions remain native.
