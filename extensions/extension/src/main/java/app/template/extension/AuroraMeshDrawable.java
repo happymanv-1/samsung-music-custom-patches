@@ -260,10 +260,21 @@ public final class AuroraMeshDrawable extends Drawable {
         Rect originalBounds = new Rect(drawable.getBounds());
         int[] result = new int[4];
         try {
+            if (originalBounds.width() <= 0 || originalBounds.height() <= 0) {
+                return FALLBACK_COLORS.clone();
+            }
+
             bitmap = Bitmap.createBitmap(sampleSize, sampleSize, Bitmap.Config.ARGB_8888);
             Canvas sampleCanvas = new Canvas(bitmap);
-            drawable.setBounds(0, 0, sampleSize, sampleSize);
+            int canvasSave = sampleCanvas.save();
+            sampleCanvas.scale(
+                sampleSize / (float) originalBounds.width(),
+                sampleSize / (float) originalBounds.height()
+            );
+            sampleCanvas.translate(-originalBounds.left, -originalBounds.top);
+            // Draw using a transformed Canvas instead of changing the live ImageView drawable bounds.
             drawable.draw(sampleCanvas);
+            sampleCanvas.restoreToCount(canvasSave);
 
             int[] pixels = new int[sampleSize * sampleSize];
             bitmap.getPixels(pixels, 0, sampleSize, 0, 0, sampleSize, sampleSize);
@@ -297,7 +308,6 @@ public final class AuroraMeshDrawable extends Drawable {
             android.util.Log.w("AuroraMesh", "Artwork palette sampling failed; using fallback", error);
             return FALLBACK_COLORS.clone();
         } finally {
-            drawable.setBounds(originalBounds);
             if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
         }
     }
