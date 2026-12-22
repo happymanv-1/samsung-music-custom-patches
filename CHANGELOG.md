@@ -1,3 +1,9 @@
+## [1.0.0-dev.39](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.38...v1.0.0-dev.39) (2026-12-22)
+
+### ✨ New Features
+
+* **player:** compact toolbar and expanded lyrics header lift ([58fbb4b](https://github.com/happymanv-1/samsung-music-custom-patches/commit/58fbb4bf553362004187e97853dde7b2b060f891))
+
 ## [1.0.0-dev.38](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.37...v1.0.0-dev.38) (2026-12-22)
 
 ### 🐛 Bug Fixes
