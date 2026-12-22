@@ -1375,8 +1375,7 @@ public final class InlineLyricsExtension {
 
         try {
             ImageView miniArtwork = currentMiniPlayerArtwork();
-            if (miniArtwork != null && miniArtwork.isShown()
-                && miniArtwork.getDrawable() != null) {
+            if (miniArtwork != null && miniArtwork.getDrawable() != null) {
                 return miniArtwork.getDrawable();
             }
         } catch (Exception error) {
