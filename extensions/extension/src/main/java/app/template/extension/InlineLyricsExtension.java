@@ -2067,6 +2067,11 @@ public final class InlineLyricsExtension {
         }
     }
 
+    /** Public entry point used by the replacement Full Player lyrics capsule. */
+    public static void openFullLyricsFromCustomPlayer() {
+        MAIN.post(InlineLyricsExtension::openNativeLyrics);
+    }
+
     /** Opens the independent lyrics screen; Samsung's original LyricsView is never reparented. */
     private static void openNativeLyrics() {
         Dialog existing = lyricsDialog;
