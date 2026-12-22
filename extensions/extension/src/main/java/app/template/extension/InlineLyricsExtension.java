@@ -71,6 +71,8 @@ public final class InlineLyricsExtension {
     private static final int FAVORITE_BUTTON_VIEW_ID = 0x7f0b0270;
     private static final int ADD_TO_PLAYLIST_BUTTON_VIEW_ID = 0x7f0b006a;
     private static final int ARTIST_VIEW_ID = 0x7f0b00ad;
+    // Used only to measure the marquee title bounds; the title view is never translated.
+    private static final int PLAYER_TITLE_VIEW_ID = 0x7f0b062d;
     private static final int[] ACTION_ROW_ANCHOR_IDS = {
         LIST_BUTTON_VIEW_ID,
         FAVORITE_BUTTON_VIEW_ID,
