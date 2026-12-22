@@ -340,7 +340,7 @@ public final class NowPlayingRefinementExtension {
                 circularThumb.setShape(GradientDrawable.OVAL);
                 circularThumb.setColor(Color.argb(244, 246, 248, 255));
                 circularThumb.setStroke(
-                    dp(seekBar, 1),
+                    Math.round(dp(seekBar, 1.0f)),
                     Color.argb(112,
                         Color.red(state.accent),
                         Color.green(state.accent),
