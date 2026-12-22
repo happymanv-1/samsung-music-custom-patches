@@ -1393,7 +1393,7 @@ public final class InlineLyricsExtension {
             }
         }
 
-        if (body.isEmpty()) body = currentLyric == null ? "" : currentLyric;
+        if (body.length() == 0) body = currentLyric == null ? "" : currentLyric;
         int bodyStart = result.length();
         result.append(body);
         if (result.length() > bodyStart && !(body instanceof Spanned)) {
