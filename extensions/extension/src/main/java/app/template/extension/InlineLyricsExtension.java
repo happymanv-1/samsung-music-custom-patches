@@ -489,7 +489,7 @@ public final class InlineLyricsExtension {
                 // The previous fallback chose minimumCardTop, even when that
                 // put the card below the maximum safe top and directly on top
                 // of the playlist/favourite/plus controls.
-                desiredCardTop = Math.max(safeTop, maximumCardTop);
+                desiredCardTop = Math.max(0, maximumCardTop);
             }
 
             // Use an absolute top anchor relative to the actual overlay child.
