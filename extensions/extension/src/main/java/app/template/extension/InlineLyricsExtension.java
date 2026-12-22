@@ -83,8 +83,11 @@ public final class InlineLyricsExtension {
     private static final int ALBUM_PAGER_VIEW_ID = 0x7f0b02b3;
     private static final int ALBUM_TRANSITION_VIEW_ID = 0x7f0b007e;
     private static final int PLAYER_TITLE_VIEW_ID = 0x7f0b062d;
-    private static final int PLAYER_HEADER_LIFT_DP = 18;
-    private static final long PLAYER_HEADER_ANIMATION_MS = 220L;
+    // The album stays near the top controls; metadata moves farther to expose
+    // both the song title and artist above the expanded three-line lyric card.
+    private static final int ALBUM_HEADER_LIFT_DP = 8;
+    private static final int METADATA_HEADER_LIFT_DP = 36;
+    private static final long PLAYER_HEADER_ANIMATION_MS = 240L;
     private static final int[] ACTION_ROW_ANCHOR_IDS = {
         LIST_BUTTON_VIEW_ID,
         FAVORITE_BUTTON_VIEW_ID,
@@ -235,10 +238,12 @@ public final class InlineLyricsExtension {
     private static final class ShiftedPlayerView {
         final WeakReference<View> view;
         final float originalTranslationY;
+        final float liftPx;
 
-        ShiftedPlayerView(View view) {
+        ShiftedPlayerView(View view, float liftPx) {
             this.view = new WeakReference<>(view);
             this.originalTranslationY = view.getTranslationY();
+            this.liftPx = liftPx;
         }
     }
 
@@ -290,7 +295,8 @@ public final class InlineLyricsExtension {
     }
 
     private static final class CardPositionObserver {
-        private final WeakReference<ViewGroup> rootRef;
+        private final WeakReference<ViewGroup> playerRootRef;
+        private final WeakReference<ViewGroup> overlayHostRef;
         private final WeakReference<TextView> cardRef;
         private final WeakReference<View> fullLyricsButtonRef;
         private final ArrayList<WeakReference<View>> actionAnchors = new ArrayList<>();
@@ -298,6 +304,10 @@ public final class InlineLyricsExtension {
         private final View.OnLayoutChangeListener rootLayoutListener =
             (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
                 updateAnchorAndPosition();
+
+        private final View.OnLayoutChangeListener hostLayoutListener =
+            (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
+                updatePosition();
 
         private final View.OnLayoutChangeListener anchorLayoutListener =
             (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
@@ -307,13 +317,26 @@ public final class InlineLyricsExtension {
             (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
                 updatePosition();
 
-        CardPositionObserver(ViewGroup root, TextView card, View fullLyricsButton) {
-            rootRef = new WeakReference<>(root);
+        CardPositionObserver(
+            ViewGroup playerRoot,
+            ViewGroup overlayHost,
+            TextView card,
+            View fullLyricsButton
+        ) {
+            playerRootRef = new WeakReference<>(playerRoot);
+            overlayHostRef = new WeakReference<>(overlayHost);
             cardRef = new WeakReference<>(card);
             fullLyricsButtonRef = new WeakReference<>(fullLyricsButton);
-            root.addOnLayoutChangeListener(rootLayoutListener);
+            playerRoot.addOnLayoutChangeListener(rootLayoutListener);
+            overlayHost.addOnLayoutChangeListener(hostLayoutListener);
             card.addOnLayoutChangeListener(cardLayoutListener);
             updateAnchorAndPosition();
+        }
+
+        boolean belongsTo(ViewGroup playerRoot, ViewGroup overlayHost, TextView card) {
+            return playerRootRef.get() == playerRoot
+                && overlayHostRef.get() == overlayHost
+                && cardRef.get() == card;
         }
 
         void refreshPosition() {
@@ -328,12 +351,12 @@ public final class InlineLyricsExtension {
         }
 
         private void updateAnchorAndPosition() {
-            ViewGroup root = rootRef.get();
-            if (root == null) return;
+            ViewGroup playerRoot = playerRootRef.get();
+            if (playerRoot == null) return;
 
             ArrayList<View> nextAnchors = new ArrayList<>();
             for (int id : ACTION_ROW_ANCHOR_IDS) {
-                View candidate = root.findViewById(id);
+                View candidate = playerRoot.findViewById(id);
                 if (candidate != null && !containsAnchor(nextAnchors, candidate)) {
                     nextAnchors.add(candidate);
                 }
@@ -355,9 +378,7 @@ public final class InlineLyricsExtension {
                         break;
                     }
                 }
-                if (!alreadyObserved) {
-                    candidate.addOnLayoutChangeListener(anchorLayoutListener);
-                }
+                if (!alreadyObserved) candidate.addOnLayoutChangeListener(anchorLayoutListener);
                 refreshed.add(new WeakReference<>(candidate));
             }
 
@@ -366,32 +387,47 @@ public final class InlineLyricsExtension {
             updatePosition();
         }
 
+        private int bottomInRoot(ViewGroup playerRoot, View anchor, int[] rootPosition) {
+            if (anchor == null || anchor.getVisibility() != View.VISIBLE
+                || !anchor.isLaidOut() || anchor.getHeight() <= 0) {
+                return Integer.MIN_VALUE;
+            }
+            int[] anchorPosition = new int[2];
+            anchor.getLocationInWindow(anchorPosition);
+            return anchorPosition[1] - rootPosition[1] + anchor.getHeight();
+        }
+
         private void updatePosition() {
-            ViewGroup root = rootRef.get();
+            ViewGroup playerRoot = playerRootRef.get();
+            ViewGroup overlayHost = overlayHostRef.get();
             TextView card = cardRef.get();
-            if (root == null || card == null || !root.isAttachedToWindow()
-                || root.getWidth() <= 0 || root.getHeight() <= 0) return;
+            if (playerRoot == null || overlayHost == null || card == null
+                || !playerRoot.isAttachedToWindow() || !overlayHost.isAttachedToWindow()
+                || playerRoot.getWidth() <= 0 || playerRoot.getHeight() <= 0
+                || overlayHost.getHeight() <= 0) return;
 
             ViewGroup.LayoutParams rawParams = card.getLayoutParams();
             // The card is inside our FrameLayout. Never cast Samsung's ConstraintLayout params.
             if (!(rawParams instanceof FrameLayout.LayoutParams)) return;
 
             FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) rawParams;
-            int height = root.getHeight();
+            int height = playerRoot.getHeight();
+            int[] rootPosition = new int[2];
+            int[] hostPosition = new int[2];
+            playerRoot.getLocationInWindow(rootPosition);
+            overlayHost.getLocationInWindow(hostPosition);
+            int hostTopInRoot = hostPosition[1] - rootPosition[1];
+            int hostBottomInRoot = hostTopInRoot + overlayHost.getHeight();
+
             int actionRowTop = Integer.MAX_VALUE;
             int measuredAnchors = 0;
-
-            // The lyric card must sit above the complete native action row:
-            // queue/list, favourite, and add-to-playlist. It must never cover them.
+            // Keep the lyric card above all native action controls.
             for (WeakReference<View> reference : actionAnchors) {
                 View anchor = reference.get();
                 if (anchor == null || anchor.getVisibility() != View.VISIBLE
-                    || anchor.getHeight() <= 0 || !anchor.isLaidOut()) {
-                    continue;
-                }
-                int[] rootPosition = new int[2];
+                    || anchor.getHeight() <= 0 || !anchor.isLaidOut()) continue;
+
                 int[] anchorPosition = new int[2];
-                root.getLocationInWindow(rootPosition);
                 anchor.getLocationInWindow(anchorPosition);
                 int anchorTopInRoot = anchorPosition[1] - rootPosition[1];
                 if (anchorTopInRoot < 0 || anchorTopInRoot > height) continue;
@@ -402,54 +438,49 @@ public final class InlineLyricsExtension {
             int cardHeight = card.getHeight() > 0
                 ? card.getHeight()
                 : card.getMeasuredHeight();
-            if (cardHeight <= 0) cardHeight = dp(root.getContext(), 54);
+            if (cardHeight <= 0) cardHeight = dp(playerRoot.getContext(), 84);
 
-            int gap = dp(root.getContext(), 20);
-            int safeTop = Math.round(height * 0.24f);
-            int safeBottom = Math.round(height * 0.82f);
-            int fallbackTop = Math.round(height * 0.56f - cardHeight * 0.5f);
-            int desiredCardTop = fallbackTop;
+            // The metadata must be measured from the real Full Player root, not
+            // the smaller FrameLayout used only as the overlay drawing host.
+            int metadataBottom = Integer.MIN_VALUE;
+            metadataBottom = Math.max(metadataBottom, bottomInRoot(
+                playerRoot, playerRoot.findViewById(PLAYER_TITLE_VIEW_ID), rootPosition
+            ));
+            metadataBottom = Math.max(metadataBottom, bottomInRoot(
+                playerRoot, playerRoot.findViewById(ARTIST_VIEW_ID), rootPosition
+            ));
 
-            if (measuredAnchors > 0
-                && actionRowTop > safeTop + cardHeight + gap
-                && actionRowTop < height - dp(root.getContext(), 12)) {
-                int availableTop = safeTop;
-                View artist = root.findViewById(ARTIST_VIEW_ID);
-                if (artist != null && artist.getVisibility() == View.VISIBLE
-                    && artist.isLaidOut() && artist.getHeight() > 0) {
-                    int[] rootPosition = new int[2];
-                    int[] artistPosition = new int[2];
-                    root.getLocationInWindow(rootPosition);
-                    artist.getLocationInWindow(artistPosition);
-                    int candidateArtistBottom = artistPosition[1] - rootPosition[1]
-                        + artist.getHeight();
-                    if (candidateArtistBottom > safeTop
-                        && candidateArtistBottom + gap < actionRowTop - gap) {
-                        availableTop = candidateArtistBottom + gap;
-                    }
-                }
-
-                int availableBottom = actionRowTop - gap;
-                if (availableBottom - availableTop >= cardHeight) {
-                    desiredCardTop = availableTop
-                        + (availableBottom - availableTop - cardHeight) / 2;
-                } else if (availableBottom - safeTop >= cardHeight) {
-                    desiredCardTop = availableBottom - cardHeight;
-                }
+            int gap = dp(playerRoot.getContext(), 14);
+            int safeTop = Math.round(height * 0.18f);
+            int safeBottom = Math.round(height * 0.84f);
+            int minimumCardTop = safeTop;
+            if (metadataBottom != Integer.MIN_VALUE) {
+                minimumCardTop = Math.max(minimumCardTop, metadataBottom + gap);
             }
 
-            // During scene transitions Samsung briefly reports action anchors near
-            // the top edge. Clamp the card to a stable central band instead of
-            // converting that transient coordinate into a near-screen-height margin.
-            int minCardTop = safeTop;
-            int maxCardTop = Math.max(minCardTop, safeBottom - cardHeight);
-            desiredCardTop = Math.max(minCardTop, Math.min(maxCardTop, desiredCardTop));
+            int maximumCardTop = safeBottom - cardHeight;
+            if (measuredAnchors > 0 && actionRowTop < height - dp(playerRoot.getContext(), 12)) {
+                maximumCardTop = Math.min(maximumCardTop, actionRowTop - gap - cardHeight);
+            }
 
+            int desiredCardTop;
+            if (maximumCardTop >= minimumCardTop) {
+                desiredCardTop = minimumCardTop + (maximumCardTop - minimumCardTop) / 2;
+            } else {
+                // When the gap is briefly smaller than the card, keep the card
+                // immediately below the metadata. Never push it back over the
+                // title/artist merely to satisfy the safe-bottom heuristic.
+                desiredCardTop = minimumCardTop;
+            }
+
+            // Convert the desired position in Full Player coordinates into the
+            // bottom margin expected by the smaller FrameLayout overlay host.
             int desiredBottomMargin = Math.max(
-                dp(root.getContext(), 8),
-                height - desiredCardTop - cardHeight
+                dp(playerRoot.getContext(), 8),
+                hostBottomInRoot - desiredCardTop - cardHeight
             );
-            if (Math.abs(params.bottomMargin - desiredBottomMargin) > dp(root.getContext(), 2)) {
+            if (Math.abs(params.bottomMargin - desiredBottomMargin)
+                > dp(playerRoot.getContext(), 2)) {
                 params.bottomMargin = desiredBottomMargin;
                 card.setLayoutParams(params);
             }
@@ -460,11 +491,11 @@ public final class InlineLyricsExtension {
                 FrameLayout.LayoutParams buttonParams =
                     (FrameLayout.LayoutParams) fullLyricsButton.getLayoutParams();
                 int buttonBottomMargin = Math.max(
-                    dp(root.getContext(), 8),
-                    desiredBottomMargin - dp(root.getContext(), 3)
+                    dp(playerRoot.getContext(), 8),
+                    desiredBottomMargin - dp(playerRoot.getContext(), 3)
                 );
                 if (Math.abs(buttonParams.bottomMargin - buttonBottomMargin)
-                    > dp(root.getContext(), 2)) {
+                    > dp(playerRoot.getContext(), 2)) {
                     buttonParams.bottomMargin = buttonBottomMargin;
                     fullLyricsButton.setLayoutParams(buttonParams);
                 }
@@ -472,16 +503,23 @@ public final class InlineLyricsExtension {
         }
 
         void release() {
-            ViewGroup root = rootRef.get();
+            ViewGroup playerRoot = playerRootRef.get();
+            ViewGroup overlayHost = overlayHostRef.get();
             TextView card = cardRef.get();
-            if (root != null) root.removeOnLayoutChangeListener(rootLayoutListener);
+            if (playerRoot != null) {
+                playerRoot.removeOnLayoutChangeListener(rootLayoutListener);
+            }
+            if (overlayHost != null) {
+                overlayHost.removeOnLayoutChangeListener(hostLayoutListener);
+            }
             if (card != null) card.removeOnLayoutChangeListener(cardLayoutListener);
             for (WeakReference<View> reference : actionAnchors) {
                 View anchor = reference.get();
                 if (anchor != null) anchor.removeOnLayoutChangeListener(anchorLayoutListener);
             }
             actionAnchors.clear();
-            rootRef.clear();
+            playerRootRef.clear();
+            overlayHostRef.clear();
             cardRef.clear();
         }
     }
@@ -614,7 +652,7 @@ public final class InlineLyricsExtension {
         if (fullLyricsButton != null) {
             fullLyricsButton.setVisibility(lyricsCardExpanded ? View.VISIBLE : View.GONE);
         }
-        ensureCardPositionObserver(overlayHost, nextText, fullLyricsButton);
+        ensureCardPositionObserver(root, overlayHost, nextText, fullLyricsButton);
         if (lyricsCardExpanded) setPlayerHeaderLift(root, true);
         loadGlassSettings(root.getContext());
 
@@ -683,15 +721,23 @@ public final class InlineLyricsExtension {
     }
 
     private static void ensureCardPositionObserver(
-        ViewGroup root, TextView card, View fullLyricsButton
+        ViewGroup playerRoot,
+        ViewGroup overlayHost,
+        TextView card,
+        View fullLyricsButton
     ) {
-        CardPositionObserver existing = POSITION_OBSERVERS.get(root);
-        if (existing != null) {
+        CardPositionObserver existing = POSITION_OBSERVERS.get(overlayHost);
+        if (existing != null && existing.belongsTo(playerRoot, overlayHost, card)) {
             existing.refreshPosition();
             return;
         }
+        if (existing != null) {
+            existing.release();
+            POSITION_OBSERVERS.remove(overlayHost);
+        }
         POSITION_OBSERVERS.put(
-            root, new CardPositionObserver(root, card, fullLyricsButton)
+            overlayHost,
+            new CardPositionObserver(playerRoot, overlayHost, card, fullLyricsButton)
         );
     }
 
@@ -1164,8 +1210,9 @@ public final class InlineLyricsExtension {
             int tint = artwork == null
                 ? FALLBACK_GLASS_COLOR
                 : sampleViewColor(artwork);
-            if (artwork != null && artwork.getDrawable() != null) {
-                AuroraMeshDrawable.updateAllArtwork(artwork.getDrawable());
+            Drawable activeTrackArtwork = getCurrentArtworkDrawable();
+            if (activeTrackArtwork != null) {
+                LibraryThemeRefinementExtension.updateActiveArtwork(activeTrackArtwork);
             }
             float cornerRadius = dp(miniPlayerView.getContext(), miniPlayerCornerRadiusDp);
             state.cornerRadiusPx = cornerRadius;
@@ -1340,8 +1387,6 @@ public final class InlineLyricsExtension {
         ImageView artwork = findLargestArtworkView(root, new long[] { 0L });
         int sampledColor = artwork == null ? FALLBACK_GLASS_COLOR : sampleViewColor(artwork);
         activeGlassColor = sampledColor;
-        AuroraMeshDrawable.updateAllArtwork(artwork == null ? null : artwork.getDrawable());
-
         TextView textView = activeText;
         if (textView != null) {
             GlassBackdropDrawable backdrop = GLASS_BACKDROPS.get(textView);
@@ -1679,20 +1724,28 @@ public final class InlineLyricsExtension {
             if (album == null || album.getVisibility() != View.VISIBLE) {
                 album = root.findViewById(ALBUM_TRANSITION_VIEW_ID);
             }
-            addShiftedPlayerView(shifted, album);
-            addShiftedPlayerView(shifted, root.findViewById(PLAYER_TITLE_VIEW_ID));
-            addShiftedPlayerView(shifted, root.findViewById(ARTIST_VIEW_ID));
+            addShiftedPlayerView(
+                shifted, album, dp(root.getContext(), ALBUM_HEADER_LIFT_DP)
+            );
+            addShiftedPlayerView(
+                shifted, root.findViewById(PLAYER_TITLE_VIEW_ID),
+                dp(root.getContext(), METADATA_HEADER_LIFT_DP)
+            );
+            addShiftedPlayerView(
+                shifted, root.findViewById(ARTIST_VIEW_ID),
+                dp(root.getContext(), METADATA_HEADER_LIFT_DP)
+            );
             if (shifted.isEmpty()) return;
             PLAYER_HEADER_SHIFTS.put(root, shifted);
         }
 
-        float lift = lifted ? dp(root.getContext(), PLAYER_HEADER_LIFT_DP) : 0.0f;
         for (ShiftedPlayerView item : shifted) {
             View view = item.view.get();
             if (view == null) continue;
             view.animate().cancel();
             view.animate()
-                .translationY(item.originalTranslationY - lift)
+                .translationY(item.originalTranslationY
+                    - (lifted ? item.liftPx : 0.0f))
                 .setDuration(PLAYER_HEADER_ANIMATION_MS)
                 .setInterpolator(new DecelerateInterpolator())
                 .start();
@@ -1700,14 +1753,14 @@ public final class InlineLyricsExtension {
     }
 
     private static void addShiftedPlayerView(
-        ArrayList<ShiftedPlayerView> output, View view
+        ArrayList<ShiftedPlayerView> output, View view, float liftPx
     ) {
         if (view == null || view.getVisibility() != View.VISIBLE
             || view.getWidth() <= 0 || view.getHeight() <= 0) return;
         for (ShiftedPlayerView existing : output) {
             if (existing.view.get() == view) return;
         }
-        output.add(new ShiftedPlayerView(view));
+        output.add(new ShiftedPlayerView(view, liftPx));
     }
 
     private static void restorePlayerHeaderLift(ViewGroup root) {

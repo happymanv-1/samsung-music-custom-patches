@@ -112,6 +112,7 @@ public final class LibraryThemeRefinementExtension {
 
         Drawable originalRootBackground;
         AuroraMeshDrawable auroraBackground;
+        Drawable lastAuroraArtwork;
         boolean rootBackgroundCaptured;
 
         Drawable originalTabLayoutBackground;
@@ -317,13 +318,40 @@ public final class LibraryThemeRefinementExtension {
         }
     }
 
+    /**
+     * Called when the Full Player / Mini Player confirms a new active artwork.
+     * Only attached Library Aurora instances are updated; unrelated player
+     * surfaces keep their own per-scene artwork source.
+     */
+    public static void updateActiveArtwork(Drawable artwork) {
+        if (artwork == null) return;
+        Runnable update = () -> {
+            for (LibraryState state : new ArrayList<>(STATES.values())) {
+                if (state == null || !state.active || state.auroraBackground == null) continue;
+                ViewGroup root = state.root.get();
+                if (root == null || !root.isAttachedToWindow()
+                    || state.lastAuroraArtwork == artwork) continue;
+                state.lastAuroraArtwork = artwork;
+                state.auroraBackground.setArtwork(artwork);
+            }
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            update.run();
+        } else {
+            MAIN.post(update);
+        }
+    }
+
     private static void updateAuroraArtwork(LibraryState state, ViewGroup root) {
         if (state.auroraBackground == null) return;
+
+        // Prefer Samsung's active Full Player / Mini Player artwork source.
+        // Never guess from the largest arbitrary ImageView in the Library tree:
+        // page thumbnails and banners can otherwise repaint Aurora with unrelated art.
         Drawable artwork = InlineLyricsExtension.getCurrentArtworkDrawable();
-        if (artwork == null) {
-            ImageView image = findLargestArtwork(root.getRootView(), new long[] {0L});
-            if (image != null) artwork = image.getDrawable();
-        }
+        if (artwork == null || artwork == state.lastAuroraArtwork) return;
+
+        state.lastAuroraArtwork = artwork;
         state.auroraBackground.setArtwork(artwork);
     }
 
@@ -403,11 +431,11 @@ public final class LibraryThemeRefinementExtension {
             : null;
         if (includePlaylistAction && playlistGlyph == null) playlistGlyph = playlistAction;
 
+        // A hidden/out-of-page Create Playlist control must not enlarge the
+        // Search/overflow capsule's common parent.
         View[] actions = includePlaylistAction
             ? new View[] { search, settings, playlistAction }
-            : (playlistAction != null
-                ? new View[] { search, settings, playlistAction }
-                : new View[] { search, settings });
+            : new View[] { search, settings };
         ViewGroup surface = findLowestCommonContainer(actions, libraryRoot);
         if (surface == null) surface = toolbar;
 
@@ -453,11 +481,10 @@ public final class LibraryThemeRefinementExtension {
             bottom = Math.max(bottom, bounds[1] - parentPosition[1] + bounds[3]);
         }
 
-        // A tight 22dp glyph box + 5dp margins produces a genuinely compact pill.
-        // The earlier larger outer shape came from preserving the native parent
-        // background underneath our new capsule; that parent surface is now replaced.
-        int horizontalInset = dp(surface, 5);
-        int verticalInset = dp(surface, 4);
+        // Tight 18dp visual glyph bounds with 3dp margins keep the shared pill
+        // close to the two icons. The OEM click targets themselves are unchanged.
+        int horizontalInset = dp(surface, 3);
+        int verticalInset = dp(surface, 3);
         int[] targetInsets = new int[] {
             Math.max(0, left - horizontalInset),
             Math.max(0, top - verticalInset),
@@ -737,8 +764,8 @@ public final class LibraryThemeRefinementExtension {
                 width - image.getPaddingLeft() - image.getPaddingRight());
             int contentHeight = Math.max(0,
                 height - image.getPaddingTop() - image.getPaddingBottom());
-            int visualWidth = Math.min(contentWidth, dp(glyph, 22));
-            int visualHeight = Math.min(contentHeight, dp(glyph, 22));
+            int visualWidth = Math.min(contentWidth, dp(glyph, 18));
+            int visualHeight = Math.min(contentHeight, dp(glyph, 18));
             output[0] = location[0] + image.getPaddingLeft()
                 + Math.max(0, (contentWidth - visualWidth) / 2);
             output[1] = location[1] + image.getPaddingTop()

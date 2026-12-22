@@ -116,3 +116,13 @@ The generated patch bundle is placed under `patches/build/libs/`.
 ## License
 
 GPL-3.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+
+### Dev41 — screenshot-driven corrections (in review)
+
+- Measure the expanded lyrics card against the actual Full Player root, including both native song-title and artist views. The overlay's smaller FrameLayout host is used only for drawing-coordinate conversion.
+- Lift the album artwork slightly and the title/artist metadata farther when the three-line card opens. Restore exact native translations when it closes or the scene exits.
+- Keep each Aurora surface bound to its own authoritative active-track artwork. Do not broadcast artwork from the Mini Player, lyrics tint sampler, or another screen to every live Aurora instance.
+- Add two steady album-derived radial glow fields. Their positions move only when the persisted slow-motion option is enabled; their hues do not cycle randomly.
+- Tighten the shared Search / overflow capsule to 18dp visual glyph bounds with 3dp margins. Include the native Create Playlist action only while it is visible in the toolbar band.
+- No lyric timing, active-line lookup, highlighting, row-seek, native LyricsView, playback callbacks, or player transport listeners are changed.
