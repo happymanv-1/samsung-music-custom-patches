@@ -98,6 +98,7 @@ public final class NowPlayingRefinementExtension {
         View.OnAttachStateChangeListener rootAttachListener;
         View.OnLayoutChangeListener rootLayoutListener;
         ViewTreeObserver.OnGlobalLayoutListener globalLayoutListener;
+        ViewTreeObserver registeredTreeObserver;
         Drawable lastArtworkDrawable;
         boolean artworkSampled;
         boolean missingPlayerViewsLogged;
@@ -155,11 +156,8 @@ public final class NowPlayingRefinementExtension {
         if (state.globalLayoutListener == null) {
             PlayerState attachedState = state;
             state.globalLayoutListener = () -> applyNativeViewStyling(attachedState);
-            ViewTreeObserver observer = root.getViewTreeObserver();
-            if (observer.isAlive()) {
-                observer.addOnGlobalLayoutListener(state.globalLayoutListener);
-            }
         }
+        ensureGlobalLayoutObserver(state, root);
 
         // Samsung may attach the actual player scene after createUi returns.
         // Never paint a possibly empty scene host; wait until native player anchors exist.
@@ -292,6 +290,7 @@ public final class NowPlayingRefinementExtension {
                         AuroraMeshDrawable.isGlobalMotionEnabled()
                     );
                 }
+                ensureGlobalLayoutObserver(state, root);
                 applyNativeViewStyling(state);
             }
 
@@ -300,9 +299,32 @@ public final class NowPlayingRefinementExtension {
                 if (state.auroraBackground != null) {
                     state.auroraBackground.setMotionEnabled(false);
                 }
+                if (state.registeredTreeObserver != null
+                    && state.registeredTreeObserver.isAlive()
+                    && state.globalLayoutListener != null) {
+                    state.registeredTreeObserver.removeOnGlobalLayoutListener(
+                        state.globalLayoutListener
+                    );
+                }
+                state.registeredTreeObserver = null;
             }
         };
         root.addOnAttachStateChangeListener(state.rootAttachListener);
+    }
+
+    private static void ensureGlobalLayoutObserver(PlayerState state, ViewGroup root) {
+        if (state.globalLayoutListener == null) return;
+        ViewTreeObserver observer = root.getViewTreeObserver();
+        if (!observer.isAlive() || state.registeredTreeObserver == observer) return;
+
+        if (state.registeredTreeObserver != null
+            && state.registeredTreeObserver.isAlive()) {
+            state.registeredTreeObserver.removeOnGlobalLayoutListener(
+                state.globalLayoutListener
+            );
+        }
+        observer.addOnGlobalLayoutListener(state.globalLayoutListener);
+        state.registeredTreeObserver = observer;
     }
 
     private static boolean isUsableAnchor(View view) {
@@ -566,12 +588,14 @@ public final class NowPlayingRefinementExtension {
             if (state.rootLayoutListener != null) {
                 root.removeOnLayoutChangeListener(state.rootLayoutListener);
             }
-            if (state.globalLayoutListener != null) {
-                ViewTreeObserver observer = root.getViewTreeObserver();
-                if (observer.isAlive()) {
-                    observer.removeOnGlobalLayoutListener(state.globalLayoutListener);
-                }
+            if (state.globalLayoutListener != null
+                && state.registeredTreeObserver != null
+                && state.registeredTreeObserver.isAlive()) {
+                state.registeredTreeObserver.removeOnGlobalLayoutListener(
+                    state.globalLayoutListener
+                );
             }
+            state.registeredTreeObserver = null;
             if (state.rootBackgroundCaptured
                 && root.getBackground() == state.auroraBackground) {
                 root.setBackground(state.originalRootBackground);
