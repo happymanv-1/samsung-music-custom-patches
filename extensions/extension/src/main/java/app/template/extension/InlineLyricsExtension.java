@@ -344,7 +344,15 @@ public final class InlineLyricsExtension {
             }
             int[] anchorPosition = new int[2];
             anchor.getLocationInWindow(anchorPosition);
-            return anchorPosition[1] - rootPosition[1] + anchor.getHeight();
+            int topInRoot = anchorPosition[1] - rootPosition[1];
+            int bottomInRoot = topInRoot + anchor.getHeight();
+            // During the collapsed-to-expanded transition, Full Player metadata can
+            // temporarily remain outside controller_root's 363px collapsed bounds.
+            // Ignore those transitional coordinates until the native root has expanded.
+            if (topInRoot < 0 || bottomInRoot > playerRoot.getHeight()) {
+                return Integer.MIN_VALUE;
+            }
+            return bottomInRoot;
         }
 
         private void updatePosition() {
