@@ -69,12 +69,19 @@ public final class LibraryThemeRefinementExtension {
         final WeakReference<ViewGroup> root;
         final Map<ViewGroup, RecyclerState> lists = new HashMap<>();
         final WeakHashMap<TextView, Typeface> originalTabTypefaces = new WeakHashMap<>();
+        final WeakHashMap<TextView, Float> originalTabTextSizes = new WeakHashMap<>();
         final WeakHashMap<TextView, Boolean> lastTabSelectedStates = new WeakHashMap<>();
         final WeakHashMap<View, Drawable> originalPageBackgrounds = new WeakHashMap<>();
 
         ViewGroup toolbarSurfaceParent;
         Drawable originalToolbarSurfaceBackground;
+        Drawable appliedToolbarSurfaceBackground;
         float originalToolbarSurfaceElevation;
+        int originalToolbarPaddingStart;
+        int originalToolbarPaddingTop;
+        int originalToolbarPaddingEnd;
+        int originalToolbarPaddingBottom;
+        boolean toolbarSurfacePaddingCaptured;
         boolean toolbarSurfaceCaptured;
 
         ViewGroup toolbar;
@@ -366,6 +373,11 @@ public final class LibraryThemeRefinementExtension {
             state.toolbarSurfaceParent = surface;
             state.originalToolbarSurfaceBackground = surface.getBackground();
             state.originalToolbarSurfaceElevation = surface.getElevation();
+            state.originalToolbarPaddingStart = surface.getPaddingStart();
+            state.originalToolbarPaddingTop = surface.getPaddingTop();
+            state.originalToolbarPaddingEnd = surface.getPaddingEnd();
+            state.originalToolbarPaddingBottom = surface.getPaddingBottom();
+            state.toolbarSurfacePaddingCaptured = true;
             state.toolbarSurfaceCaptured = true;
         }
 
@@ -403,7 +415,8 @@ public final class LibraryThemeRefinementExtension {
         GradientDrawable capsule = new GradientDrawable();
         capsule.setShape(GradientDrawable.RECTANGLE);
         capsule.setColor(Color.argb(32, 255, 255, 255));
-        capsule.setCornerRadius(dp(surface, 22));
+        float pillRadius = Math.min(surface.getHeight() * 0.5f, dp(surface, 36));
+        capsule.setCornerRadius(pillRadius);
         capsule.setStroke(dp(surface, 1), Color.argb(46, 255, 255, 255));
 
         Drawable pill = new InsetDrawable(
@@ -412,9 +425,21 @@ public final class LibraryThemeRefinementExtension {
 
         Drawable original = state.originalToolbarSurfaceBackground;
         if (original != null) {
-            surface.setBackground(new LayerDrawable(new Drawable[] { original, pill }));
+            state.appliedToolbarSurfaceBackground =
+                new LayerDrawable(new Drawable[] { original, pill });
         } else {
-            surface.setBackground(pill);
+            state.appliedToolbarSurfaceBackground = pill;
+        }
+        surface.setBackground(state.appliedToolbarSurfaceBackground);
+        // InsetDrawable contributes its bounds as drawable padding. Keep the
+        // actual toolbar geometry fixed while changing only the visible surface.
+        if (state.toolbarSurfacePaddingCaptured) {
+            surface.setPaddingRelative(
+                state.originalToolbarPaddingStart,
+                state.originalToolbarPaddingTop,
+                state.originalToolbarPaddingEnd,
+                state.originalToolbarPaddingBottom
+            );
         }
         // Do not elevate the individual buttons; the common capsule is the only
         // new surface and sits at the toolbar's existing elevation.
@@ -494,12 +519,29 @@ public final class LibraryThemeRefinementExtension {
 
     private static void restoreToolbarSurface(LibraryState state) {
         if (state.toolbarSurfaceParent != null && state.toolbarSurfaceCaptured) {
-            state.toolbarSurfaceParent.setBackground(state.originalToolbarSurfaceBackground);
+            if (state.toolbarSurfaceParent.getBackground()
+                == state.appliedToolbarSurfaceBackground) {
+                state.toolbarSurfaceParent.setBackground(state.originalToolbarSurfaceBackground);
+            }
+            if (state.toolbarSurfacePaddingCaptured) {
+                state.toolbarSurfaceParent.setPaddingRelative(
+                    state.originalToolbarPaddingStart,
+                    state.originalToolbarPaddingTop,
+                    state.originalToolbarPaddingEnd,
+                    state.originalToolbarPaddingBottom
+                );
+            }
             state.toolbarSurfaceParent.setElevation(state.originalToolbarSurfaceElevation);
         }
         state.toolbarSurfaceParent = null;
         state.originalToolbarSurfaceBackground = null;
+        state.appliedToolbarSurfaceBackground = null;
         state.originalToolbarSurfaceElevation = 0.0f;
+        state.originalToolbarPaddingStart = 0;
+        state.originalToolbarPaddingTop = 0;
+        state.originalToolbarPaddingEnd = 0;
+        state.originalToolbarPaddingBottom = 0;
+        state.toolbarSurfacePaddingCaptured = false;
         state.toolbarSurfaceCaptured = false;
     }
 
@@ -749,6 +791,23 @@ public final class LibraryThemeRefinementExtension {
             if (!state.originalTabTypefaces.containsKey(label)) {
                 original = label.getTypeface();
                 state.originalTabTypefaces.put(label, original);
+            }
+
+            if (!state.originalTabTextSizes.containsKey(label)) {
+                float originalSp = label.getTextSize()
+                    / label.getResources().getDisplayMetrics().scaledDensity;
+                state.originalTabTextSizes.put(label, originalSp);
+            }
+            Float originalSp = state.originalTabTextSizes.get(label);
+            if (originalSp != null) {
+                // A one-sp reduction gives the longer native names enough room
+                // without changing the selected weight or tab hit targets.
+                float targetSp = Math.max(10.0f, originalSp - 1.0f);
+                float currentSp = label.getTextSize()
+                    / label.getResources().getDisplayMetrics().scaledDensity;
+                if (Math.abs(currentSp - targetSp) > 0.1f) {
+                    label.setTextSize(TypedValue.COMPLEX_UNIT_SP, targetSp);
+                }
             }
 
             boolean selected = isInsideSelectedTab(label, tabs);
@@ -1001,7 +1060,15 @@ public final class LibraryThemeRefinementExtension {
             TextView label = entry.getKey();
             if (label != null) label.setTypeface(entry.getValue());
         }
+        for (Map.Entry<TextView, Float> entry
+            : new ArrayList<>(state.originalTabTextSizes.entrySet())) {
+            TextView label = entry.getKey();
+            if (label != null) {
+                label.setTextSize(TypedValue.COMPLEX_UNIT_SP, entry.getValue());
+            }
+        }
         state.originalTabTypefaces.clear();
+        state.originalTabTextSizes.clear();
         state.lastTabSelectedStates.clear();
 
         if (state.auroraBackground != null) {
