@@ -102,6 +102,7 @@ public final class NowPlayingRefinementExtension {
         Drawable lastArtworkDrawable;
         boolean artworkSampled;
         boolean missingPlayerViewsLogged;
+        boolean missingArtworkLogged;
 
         int accent = FALLBACK_ACCENT;
         boolean active = true;
@@ -176,6 +177,7 @@ public final class NowPlayingRefinementExtension {
             if (state == null || !state.active || state.controller.get() != controller) return;
             state.lastArtworkDrawable = null;
             state.artworkSampled = false;
+            state.missingArtworkLogged = false;
             if (state.auroraBackground != null) {
                 state.auroraBackground.setArtwork(null);
                 AuroraMeshDrawable.updateAllArtwork(null);
@@ -220,7 +222,9 @@ public final class NowPlayingRefinementExtension {
         if (!hasNativePlayerTree) {
             if (!state.missingPlayerViewsLogged) {
                 Log.i(TAG, "Waiting for native Full Player anchors before applying Aurora; "
-                    + "artwork=" + (artworkAnchor != null)
+                    + "root=" + root.getClass().getName()
+                    + ", children=" + root.getChildCount()
+                    + ", artwork=" + (artworkAnchor != null)
                     + ", title=" + (titleAnchor != null)
                     + ", seek=" + (seekAnchor != null)
                     + ", play=" + (playbackAnchor != null));
@@ -228,6 +232,19 @@ public final class NowPlayingRefinementExtension {
             }
             return;
         }
+
+        ImageView artworkCandidate = pager == null
+            ? findLargestArtwork(root, new long[] {0L})
+            : findLargestArtwork(pager, new long[] {0L});
+        if (artworkCandidate == null || artworkCandidate.getDrawable() == null) {
+            if (!state.missingArtworkLogged) {
+                Log.i(TAG, "Waiting for the loaded album artwork before applying Aurora; root="
+                    + root.getClass().getName());
+                state.missingArtworkLogged = true;
+            }
+            return;
+        }
+        state.missingArtworkLogged = false;
 
         ensureAuroraBackground(state, root);
         ensureRootAttachObserver(state, root);
