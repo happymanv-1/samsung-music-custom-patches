@@ -69,8 +69,7 @@ public final class LibraryThemeRefinementExtension {
         final WeakReference<ViewGroup> root;
         final Map<ViewGroup, RecyclerState> lists = new HashMap<>();
         final WeakHashMap<TextView, Typeface> originalTabTypefaces = new WeakHashMap<>();
-        final WeakHashMap<TextView, Float> originalTabTextSizes = new WeakHashMap<>();
-        final WeakHashMap<View, Drawable> originalTabBackgrounds = new WeakHashMap<>();
+        final WeakHashMap<TextView, Boolean> lastTabSelectedStates = new WeakHashMap<>();
         final WeakHashMap<View, Drawable> originalPageBackgrounds = new WeakHashMap<>();
 
         ViewGroup toolbarSurfaceParent;
@@ -94,13 +93,16 @@ public final class LibraryThemeRefinementExtension {
         AuroraMeshDrawable auroraBackground;
         boolean rootBackgroundCaptured;
 
-        int originalTabPaddingStart;
-        int originalTabPaddingTop;
-        int originalTabPaddingEnd;
-        int originalTabPaddingBottom;
-        boolean originalTabClipToPadding;
-        boolean originalTabFadingEdge;
-        boolean tabViewportCaptured;
+        Drawable originalTabLayoutBackground;
+        Drawable appliedTabLayoutBackground;
+        boolean tabLayoutBackgroundCaptured;
+
+        ViewGroup tabContent;
+        int originalTabContentPaddingStart;
+        int originalTabContentPaddingTop;
+        int originalTabContentPaddingEnd;
+        int originalTabContentPaddingBottom;
+        boolean tabContentPaddingCaptured;
 
         boolean active = true;
 
@@ -639,39 +641,100 @@ public final class LibraryThemeRefinementExtension {
     }
 
     private static void bindTabLayout(LibraryState state, ViewGroup tabLayout) {
-        if (state.tabLayout == tabLayout) return;
+        if (state.tabLayout == tabLayout) {
+            applyTabContentInsets(state);
+            styleTabTypography(state);
+            return;
+        }
         if (state.tabLayout != null && state.tabLayoutListener != null) {
             state.tabLayout.removeOnLayoutChangeListener(state.tabLayoutListener);
         }
+        restoreTabContentInsets(state);
+        restoreTabLayoutSurface(state);
 
         state.tabLayout = tabLayout;
-        if (!state.tabViewportCaptured) {
-            state.originalTabPaddingStart = tabLayout.getPaddingStart();
-            state.originalTabPaddingTop = tabLayout.getPaddingTop();
-            state.originalTabPaddingEnd = tabLayout.getPaddingEnd();
-            state.originalTabPaddingBottom = tabLayout.getPaddingBottom();
-            state.originalTabClipToPadding = tabLayout.getClipToPadding();
-            state.originalTabFadingEdge = tabLayout.isHorizontalFadingEdgeEnabled();
-            state.tabViewportCaptured = true;
+        state.originalTabLayoutBackground = tabLayout.getBackground();
+        state.tabLayoutBackgroundCaptured = true;
+
+        GradientDrawable glassBar = new GradientDrawable();
+        glassBar.setShape(GradientDrawable.RECTANGLE);
+        glassBar.setColor(Color.argb(28, 255, 255, 255));
+        glassBar.setCornerRadius(dp(tabLayout, 26));
+        glassBar.setStroke(dp(tabLayout, 1), Color.argb(38, 255, 255, 255));
+        state.appliedTabLayoutBackground = state.originalTabLayoutBackground == null
+            ? glassBar
+            : new LayerDrawable(new Drawable[] {
+                state.originalTabLayoutBackground, glassBar
+            });
+        tabLayout.setBackground(state.appliedTabLayoutBackground);
+
+        // Add scroll room to the actual content child, not the HorizontalScrollView
+        // viewport. This preserves Samsung's native touch/drag/selection behaviour.
+        state.tabLayoutListener = (view, left, top, right, bottom,
+            oldLeft, oldTop, oldRight, oldBottom) -> {
+                applyTabContentInsets(state);
+                styleTabTypography(state);
+            };
+        tabLayout.addOnLayoutChangeListener(state.tabLayoutListener);
+        applyTabContentInsets(state);
+        styleTabTypography(state);
+    }
+
+    private static void applyTabContentInsets(LibraryState state) {
+        ViewGroup tabs = state.tabLayout;
+        if (tabs == null || tabs.getChildCount() == 0) return;
+        View child = tabs.getChildAt(0);
+        if (!(child instanceof ViewGroup)) return;
+
+        ViewGroup content = (ViewGroup) child;
+        if (state.tabContent != content) {
+            restoreTabContentInsets(state);
+            state.tabContent = content;
+            state.originalTabContentPaddingStart = content.getPaddingStart();
+            state.originalTabContentPaddingTop = content.getPaddingTop();
+            state.originalTabContentPaddingEnd = content.getPaddingEnd();
+            state.originalTabContentPaddingBottom = content.getPaddingBottom();
+            state.tabContentPaddingCaptured = true;
         }
 
-        // A little extra scroll range at both ends prevents the edge tab label
-        // from being clipped by the native HorizontalScrollView viewport.
-        int edgeStart = dp(tabLayout, 16);
-        int edgeEnd = dp(tabLayout, 32);
-        tabLayout.setPaddingRelative(
-            state.originalTabPaddingStart + edgeStart,
-            state.originalTabPaddingTop,
-            state.originalTabPaddingEnd + edgeEnd,
-            state.originalTabPaddingBottom
-        );
-        tabLayout.setClipToPadding(false);
-        tabLayout.setHorizontalFadingEdgeEnabled(false);
+        int start = state.originalTabContentPaddingStart + dp(content, 10);
+        int end = state.originalTabContentPaddingEnd + dp(content, 28);
+        if (content.getPaddingStart() != start || content.getPaddingEnd() != end) {
+            content.setPaddingRelative(
+                start,
+                state.originalTabContentPaddingTop,
+                end,
+                state.originalTabContentPaddingBottom
+            );
+        }
+    }
 
-        state.tabLayoutListener = (view, left, top, right, bottom,
-            oldLeft, oldTop, oldRight, oldBottom) -> styleTabTypography(state);
-        tabLayout.addOnLayoutChangeListener(state.tabLayoutListener);
-        styleTabTypography(state);
+    private static void restoreTabContentInsets(LibraryState state) {
+        if (state.tabContent != null && state.tabContentPaddingCaptured) {
+            state.tabContent.setPaddingRelative(
+                state.originalTabContentPaddingStart,
+                state.originalTabContentPaddingTop,
+                state.originalTabContentPaddingEnd,
+                state.originalTabContentPaddingBottom
+            );
+        }
+        state.tabContent = null;
+        state.originalTabContentPaddingStart = 0;
+        state.originalTabContentPaddingTop = 0;
+        state.originalTabContentPaddingEnd = 0;
+        state.originalTabContentPaddingBottom = 0;
+        state.tabContentPaddingCaptured = false;
+    }
+
+    private static void restoreTabLayoutSurface(LibraryState state) {
+        ViewGroup tabs = state.tabLayout;
+        if (tabs != null && state.tabLayoutBackgroundCaptured
+            && tabs.getBackground() == state.appliedTabLayoutBackground) {
+            tabs.setBackground(state.originalTabLayoutBackground);
+        }
+        state.originalTabLayoutBackground = null;
+        state.appliedTabLayoutBackground = null;
+        state.tabLayoutBackgroundCaptured = false;
     }
 
     private static void styleTabTypography(LibraryState state) {
@@ -680,105 +743,26 @@ public final class LibraryThemeRefinementExtension {
 
         ArrayList<TextView> labels = new ArrayList<>();
         collectTabLabels(tabs, labels);
-        TextView selectedLabel = null;
 
         for (TextView label : labels) {
             Typeface original = state.originalTabTypefaces.get(label);
-            if (original == null) {
+            if (!state.originalTabTypefaces.containsKey(label)) {
                 original = label.getTypeface();
                 state.originalTabTypefaces.put(label, original);
-                state.originalTabTextSizes.put(
-                    label,
-                    label.getTextSize() / label.getResources().getDisplayMetrics().scaledDensity
-                );
             }
 
             boolean selected = isInsideSelectedTab(label, tabs);
-            if (selected) {
-                selectedLabel = label;
-                label.setTypeface(original != null
+            Boolean previous = state.lastTabSelectedStates.get(label);
+            if (previous != null && previous == selected) continue;
+
+            Typeface target = selected
+                ? (original != null
                     ? Typeface.create(original, Typeface.BOLD)
-                    : Typeface.create("sans-serif-medium", Typeface.NORMAL));
-                Float originalSp = state.originalTabTextSizes.get(label);
-                if (originalSp != null) {
-                    // Preserve native width so the rightmost tab does not become harder to reveal.
-                    label.setTextSize(TypedValue.COMPLEX_UNIT_SP, originalSp);
-                }
-                styleSelectedTabSurface(state, label, true);
-            } else {
-                label.setTypeface(original);
-                Float originalSp = state.originalTabTextSizes.get(label);
-                if (originalSp != null) {
-                    label.setTextSize(TypedValue.COMPLEX_UNIT_SP, originalSp);
-                }
-                styleSelectedTabSurface(state, label, false);
-            }
+                    : Typeface.create("sans-serif-medium", Typeface.NORMAL))
+                : original;
+            label.setTypeface(target);
+            state.lastTabSelectedStates.put(label, selected);
         }
-
-        if (selectedLabel != null) ensureSelectedTabVisible(tabs, selectedLabel);
-    }
-
-    private static void styleSelectedTabSurface(
-        LibraryState state, TextView label, boolean selected
-    ) {
-        View tabItem = label;
-        while (tabItem.getParent() instanceof View
-            && tabItem.getParent() != state.tabLayout) {
-            tabItem = (View) tabItem.getParent();
-        }
-
-        if (!state.originalTabBackgrounds.containsKey(tabItem)) {
-            state.originalTabBackgrounds.put(tabItem, tabItem.getBackground());
-        }
-
-        if (!selected) {
-            tabItem.setBackground(state.originalTabBackgrounds.get(tabItem));
-            return;
-        }
-
-        GradientDrawable pill = new GradientDrawable();
-        pill.setShape(GradientDrawable.RECTANGLE);
-        pill.setColor(Color.argb(42, 255, 255, 255));
-        pill.setCornerRadius(dp(tabItem, 24));
-        pill.setStroke(dp(tabItem, 1), Color.argb(34, 255, 255, 255));
-        tabItem.setBackground(pill);
-    }
-
-    private static void ensureSelectedTabVisible(ViewGroup tabs, TextView label) {
-        View tabItem = label;
-        while (tabItem.getParent() instanceof View
-            && tabItem.getParent() != tabs) {
-            tabItem = (View) tabItem.getParent();
-        }
-        final View target = tabItem;
-        tabs.post(() -> {
-            if (target.getParent() == null || tabs.getWidth() <= 0) return;
-            Rect rect = new Rect(0, 0, target.getWidth(), target.getHeight());
-            try {
-                tabs.offsetDescendantRectToMyCoords(target, rect);
-                int scrollX = tabs.getScrollX();
-                int startEdge = scrollX + tabs.getPaddingLeft() + dp(tabs, 8);
-                int endEdge = scrollX + tabs.getWidth() - tabs.getPaddingRight() - dp(tabs, 8);
-                int nextScroll = scrollX;
-                if (rect.left < startEdge) {
-                    nextScroll = rect.left - tabs.getPaddingLeft() - dp(tabs, 8);
-                } else if (rect.right > endEdge) {
-                    nextScroll = rect.right - tabs.getWidth() + tabs.getPaddingRight() + dp(tabs, 8);
-                }
-                if (nextScroll != scrollX) {
-                    try {
-                        Method smoothScroll = tabs.getClass().getMethod(
-                            "smoothScrollTo", int.class, int.class
-                        );
-                        smoothScroll.invoke(tabs, Math.max(0, nextScroll), 0);
-                    } catch (Exception ignored) {
-                        tabs.scrollTo(Math.max(0, nextScroll), 0);
-                    }
-                }
-            } catch (RuntimeException error) {
-                Log.w(TAG, "Could not reveal the selected My Music tab fully", error);
-            }
-        });
     }
 
     private static void collectTabLabels(View view, ArrayList<TextView> output) {
@@ -1010,33 +994,15 @@ public final class LibraryThemeRefinementExtension {
         if (state.tabLayout != null && state.tabLayoutListener != null) {
             state.tabLayout.removeOnLayoutChangeListener(state.tabLayoutListener);
         }
-        if (state.tabViewportCaptured && state.tabLayout != null) {
-            state.tabLayout.setPaddingRelative(
-                state.originalTabPaddingStart,
-                state.originalTabPaddingTop,
-                state.originalTabPaddingEnd,
-                state.originalTabPaddingBottom
-            );
-            state.tabLayout.setClipToPadding(state.originalTabClipToPadding);
-            state.tabLayout.setHorizontalFadingEdgeEnabled(state.originalTabFadingEdge);
-        }
+        restoreTabContentInsets(state);
+        restoreTabLayoutSurface(state);
         for (Map.Entry<TextView, Typeface> entry
             : new ArrayList<>(state.originalTabTypefaces.entrySet())) {
             TextView label = entry.getKey();
-            if (label == null) continue;
-            label.setTypeface(entry.getValue());
-            Float originalSize = state.originalTabTextSizes.get(label);
-            if (originalSize != null) {
-                label.setTextSize(TypedValue.COMPLEX_UNIT_SP, originalSize);
-            }
+            if (label != null) label.setTypeface(entry.getValue());
         }
         state.originalTabTypefaces.clear();
-        state.originalTabTextSizes.clear();
-        for (Map.Entry<View, Drawable> entry
-            : new ArrayList<>(state.originalTabBackgrounds.entrySet())) {
-            if (entry.getKey() != null) entry.getKey().setBackground(entry.getValue());
-        }
-        state.originalTabBackgrounds.clear();
+        state.lastTabSelectedStates.clear();
 
         if (state.auroraBackground != null) {
             state.auroraBackground.setMotionEnabled(false);
