@@ -1,3 +1,9 @@
+## [1.0.0-dev.40](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.39...v1.0.0-dev.40) (2026-12-22)
+
+### 🐛 Bug Fixes
+
+* **library:** compact toolbar morph and restore Aurora motion ([25fd8a3](https://github.com/happymanv-1/samsung-music-custom-patches/commit/25fd8a38a23e635bbee6ab8b34e09e971598ba15))
+
 ## [1.0.0-dev.39](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.38...v1.0.0-dev.39) (2026-12-22)
 
 ### ✨ New Features
