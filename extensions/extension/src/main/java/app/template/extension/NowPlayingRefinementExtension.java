@@ -14,6 +14,7 @@ import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
+import android.view.ViewTreeObserver;
 import android.widget.ImageView;
 import android.widget.SeekBar;
 import android.widget.TextView;
@@ -148,8 +149,12 @@ public final class NowPlayingRefinementExtension {
             root.addOnLayoutChangeListener(state.rootLayoutListener);
         }
         if (state.globalLayoutListener == null) {
-            state.globalLayoutListener = () -> applyNativeViewStyling(state);
-            root.getViewTreeObserver().addOnGlobalLayoutListener(state.globalLayoutListener);
+            PlayerState attachedState = state;
+            state.globalLayoutListener = () -> applyNativeViewStyling(attachedState);
+            ViewTreeObserver observer = root.getViewTreeObserver();
+            if (observer.isAlive()) {
+                observer.addOnGlobalLayoutListener(state.globalLayoutListener);
+            }
         }
 
         // Samsung may attach the actual player scene after createUi returns.
@@ -169,6 +174,10 @@ public final class NowPlayingRefinementExtension {
             if (state == null || !state.active || state.controller.get() != controller) return;
             state.lastArtworkDrawable = null;
             state.artworkSampled = false;
+            if (state.auroraBackground != null) {
+                state.auroraBackground.setArtwork(null);
+                AuroraMeshDrawable.updateAllArtwork(null);
+            }
             scheduleRefresh(state, 260L);
             scheduleRefresh(state, 700L);
             scheduleRefresh(state, 1250L);
@@ -336,14 +345,24 @@ public final class NowPlayingRefinementExtension {
         }
 
         Drawable currentArtwork = artwork == null ? null : artwork.getDrawable();
+        if (currentArtwork == null) {
+            // Keep checking on later native layout / metadata events. Artwork
+            // loaders may finish after the Full Player's first layout pass.
+            if (state.lastArtworkDrawable != null) {
+                state.lastArtworkDrawable = null;
+                state.artworkSampled = false;
+                if (state.auroraBackground != null) {
+                    state.auroraBackground.setArtwork(null);
+                }
+                AuroraMeshDrawable.updateAllArtwork(null);
+            }
+            return;
+        }
         if (state.artworkSampled && state.lastArtworkDrawable == currentArtwork) return;
         state.lastArtworkDrawable = currentArtwork;
         state.artworkSampled = true;
 
-        int nextAccent = currentArtwork == null
-            ? FALLBACK_ACCENT
-            : sampleArtworkColor(currentArtwork);
-
+        int nextAccent = sampleArtworkColor(currentArtwork);
         state.accent = muteAccent(nextAccent);
         if (state.auroraBackground != null) {
             state.auroraBackground.setArtwork(currentArtwork);
