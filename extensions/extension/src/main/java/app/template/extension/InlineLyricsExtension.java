@@ -416,8 +416,11 @@ public final class InlineLyricsExtension {
             int[] hostPosition = new int[2];
             playerRoot.getLocationInWindow(rootPosition);
             overlayHost.getLocationInWindow(hostPosition);
-            int hostTopInRoot = hostPosition[1] - rootPosition[1];
-            int hostBottomInRoot = hostTopInRoot + overlayHost.getHeight();
+            // The MATCH_PARENT overlay is laid out inside the host's padded
+            // content rectangle, so account for top padding when converting
+            // Player-root coordinates into its child topMargin.
+            int hostContentTopInRoot = hostPosition[1] - rootPosition[1]
+                + overlayHost.getPaddingTop();
 
             int actionRowTop = Integer.MAX_VALUE;
             int measuredAnchors = 0;
@@ -473,15 +476,23 @@ public final class InlineLyricsExtension {
                 desiredCardTop = minimumCardTop;
             }
 
-            // Convert the desired position in Full Player coordinates into the
-            // bottom margin expected by the smaller FrameLayout overlay host.
-            int desiredBottomMargin = Math.max(
+            // Use an absolute top anchor relative to the overlay host. The old
+            // bottom-margin calculation could compound when Samsung reopened the
+            // same scene at a different height, pushing the card farther down on
+            // every open/close cycle until it covered the transport controls.
+            int desiredTopMargin = Math.max(
                 dp(playerRoot.getContext(), 8),
-                hostBottomInRoot - desiredCardTop - cardHeight
+                desiredCardTop - hostContentTopInRoot
             );
-            if (Math.abs(params.bottomMargin - desiredBottomMargin)
-                > dp(playerRoot.getContext(), 2)) {
-                params.bottomMargin = desiredBottomMargin;
+            boolean cardParamsChanged = params.gravity
+                    != (Gravity.TOP | Gravity.CENTER_HORIZONTAL)
+                || Math.abs(params.topMargin - desiredTopMargin)
+                    > dp(playerRoot.getContext(), 2)
+                || params.bottomMargin != 0;
+            if (cardParamsChanged) {
+                params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+                params.topMargin = desiredTopMargin;
+                params.bottomMargin = 0;
                 card.setLayoutParams(params);
             }
 
@@ -490,13 +501,16 @@ public final class InlineLyricsExtension {
                 && fullLyricsButton.getLayoutParams() instanceof FrameLayout.LayoutParams) {
                 FrameLayout.LayoutParams buttonParams =
                     (FrameLayout.LayoutParams) fullLyricsButton.getLayoutParams();
-                int buttonBottomMargin = Math.max(
-                    dp(playerRoot.getContext(), 8),
-                    desiredBottomMargin - dp(playerRoot.getContext(), 3)
-                );
-                if (Math.abs(buttonParams.bottomMargin - buttonBottomMargin)
-                    > dp(playerRoot.getContext(), 2)) {
-                    buttonParams.bottomMargin = buttonBottomMargin;
+                int buttonTopMargin = desiredTopMargin + cardHeight
+                    - dp(playerRoot.getContext(), 17);
+                boolean buttonParamsChanged = buttonParams.gravity != (Gravity.TOP | Gravity.END)
+                    || Math.abs(buttonParams.topMargin - buttonTopMargin)
+                        > dp(playerRoot.getContext(), 2)
+                    || buttonParams.bottomMargin != 0;
+                if (buttonParamsChanged) {
+                    buttonParams.gravity = Gravity.TOP | Gravity.END;
+                    buttonParams.topMargin = buttonTopMargin;
+                    buttonParams.bottomMargin = 0;
                     fullLyricsButton.setLayoutParams(buttonParams);
                 }
             }
@@ -568,11 +582,20 @@ public final class InlineLyricsExtension {
         if (controller == null || root == null) return;
 
         ViewGroup previousRoot = fullPlayerRootRef.get();
-        if (previousRoot != null && previousRoot != root) {
-            fullPlayerSceneActive = false;
+        Object previousController = activeFullPlayerController.get();
+        boolean startingNewScene = !fullPlayerSceneActive
+            || previousRoot != root
+            || previousController != controller;
+        if (startingNewScene) {
+            // Treat every new Full Player presentation as a clean layout session.
+            // This also covers Samsung reusing the same root after swipe-dismiss.
+            lyricsCardExpanded = false;
             dismissLyricsPanel();
-            removeRootAttachListener(previousRoot);
-            detach(previousRoot);
+            ViewGroup staleRoot = previousRoot != null ? previousRoot : root;
+            removeRootAttachListener(staleRoot);
+            detach(staleRoot);
+            if (staleRoot != root) restorePlayerHeaderLift(root);
+            else restorePlayerHeaderLift(staleRoot);
         }
 
         final long requestGeneration = ++fullPlayerAttachGeneration;
@@ -1053,12 +1076,13 @@ public final class InlineLyricsExtension {
         FrameLayout.LayoutParams textParams = new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL
+            Gravity.TOP | Gravity.CENTER_HORIZONTAL
         );
         textParams.leftMargin = dp(context, 36);
         textParams.rightMargin = dp(context, 36);
-        // CardPositionObserver floats the capsule between metadata and the native action row.
-        textParams.bottomMargin = dp(context, 8);
+        // CardPositionObserver assigns an absolute top margin from the measured
+        // metadata/action-row gap on every attach and layout pass.
+        textParams.topMargin = dp(context, 8);
         overlay.addView(textView, textParams);
         ensureFullLyricsButton(root, overlay);
 
@@ -1092,12 +1116,11 @@ public final class InlineLyricsExtension {
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
             dp(context, 34),
             dp(context, 34),
-            Gravity.BOTTOM | Gravity.END
+            Gravity.TOP | Gravity.END
         );
-        // It sits half outside the lower-right corner of the glass pill: visible,
-        // separate from the lyric text, and easy to hit without covering a line.
+        // CardPositionObserver aligns this shortcut to the card's lower-right edge.
         params.rightMargin = dp(context, 18);
-        params.bottomMargin = dp(context, 8);
+        params.topMargin = dp(context, 8);
         overlay.addView(button, params);
         FULL_LYRICS_BUTTONS.put(root, button);
     }
@@ -1210,9 +1233,11 @@ public final class InlineLyricsExtension {
             int tint = artwork == null
                 ? FALLBACK_GLASS_COLOR
                 : sampleViewColor(artwork);
-            Drawable activeTrackArtwork = getCurrentArtworkDrawable();
-            if (activeTrackArtwork != null) {
-                LibraryThemeRefinementExtension.updateActiveArtwork(activeTrackArtwork);
+            // This method is running after Samsung's Mini Player album switcher
+            // has supplied its current image. Use that exact drawable rather than
+            // a possibly still-attached but hidden Full Player from the previous scene.
+            if (artwork != null && artwork.getDrawable() != null) {
+                LibraryThemeRefinementExtension.updateActiveArtwork(artwork.getDrawable());
             }
             float cornerRadius = dp(miniPlayerView.getContext(), miniPlayerCornerRadiusDp);
             state.cornerRadiusPx = cornerRadius;
@@ -1350,7 +1375,12 @@ public final class InlineLyricsExtension {
         // The visible Full Player is authoritative when open; otherwise use the
         // Mini Player's exact album-switcher image before searching its root.
         ViewGroup fullRoot = fullPlayerRootRef.get();
-        if (fullRoot != null && fullRoot.isAttachedToWindow()) {
+        // An attached Full Player root can remain in memory after collapse.
+        // Only trust it while it is actually shown; otherwise its old album art
+        // would permanently override the current Mini Player cover in the Library.
+        if (fullPlayerSceneActive && fullRoot != null && fullRoot.isAttachedToWindow()
+            && fullRoot.isShown() && fullRoot.getWindowVisibility() == View.VISIBLE
+            && fullRoot.getAlpha() > 0.05f) {
             ImageView image = findLargestArtworkView(fullRoot, new long[] {0L});
             if (image != null && image.getDrawable() != null) return image.getDrawable();
         }

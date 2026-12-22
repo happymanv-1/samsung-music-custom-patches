@@ -309,8 +309,8 @@ public final class AuroraMeshDrawable extends Drawable {
         glowPaint.setShader(new RadialGradient(
             firstX, firstY, radius,
             new int[] {
-                Color.argb(92, Color.red(glowColorA), Color.green(glowColorA), Color.blue(glowColorA)),
-                Color.argb(46, Color.red(glowColorA), Color.green(glowColorA), Color.blue(glowColorA)),
+                Color.argb(142, Color.red(glowColorA), Color.green(glowColorA), Color.blue(glowColorA)),
+                Color.argb(72, Color.red(glowColorA), Color.green(glowColorA), Color.blue(glowColorA)),
                 Color.TRANSPARENT
             },
             new float[] {0.0f, 0.48f, 1.0f},
@@ -324,8 +324,8 @@ public final class AuroraMeshDrawable extends Drawable {
         glowPaint.setShader(new RadialGradient(
             secondX, secondY, secondRadius,
             new int[] {
-                Color.argb(76, Color.red(glowColorB), Color.green(glowColorB), Color.blue(glowColorB)),
-                Color.argb(36, Color.red(glowColorB), Color.green(glowColorB), Color.blue(glowColorB)),
+                Color.argb(116, Color.red(glowColorB), Color.green(glowColorB), Color.blue(glowColorB)),
+                Color.argb(58, Color.red(glowColorB), Color.green(glowColorB), Color.blue(glowColorB)),
                 Color.TRANSPARENT
             },
             new float[] {0.0f, 0.52f, 1.0f},

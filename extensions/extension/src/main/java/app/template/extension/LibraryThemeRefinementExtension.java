@@ -1,6 +1,7 @@
 package app.template.extension;
 
 import android.animation.ValueAnimator;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.Rect;
@@ -10,6 +11,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -67,6 +69,20 @@ public final class LibraryThemeRefinementExtension {
     private LibraryThemeRefinementExtension() {
     }
 
+    private static final class ToolbarActionSurface {
+        final View view;
+        final Drawable originalBackground;
+        final Drawable originalForeground;
+        final Drawable appliedBackground;
+
+        ToolbarActionSurface(View view, Drawable appliedBackground) {
+            this.view = view;
+            this.originalBackground = view.getBackground();
+            this.originalForeground = view.getForeground();
+            this.appliedBackground = appliedBackground;
+        }
+    }
+
     private static final class LibraryState {
         final WeakReference<ViewGroup> root;
         final Map<ViewGroup, RecyclerState> lists = new HashMap<>();
@@ -88,6 +104,8 @@ public final class LibraryThemeRefinementExtension {
         int[] toolbarPillInsets;
         int[] targetToolbarPillInsets;
         ValueAnimator toolbarPillAnimator;
+        ToolbarActionSurface searchActionSurface;
+        ToolbarActionSurface settingsActionSurface;
 
         View playlistCreateAction;
         float playlistCreateOriginalAlpha = 1.0f;
@@ -397,10 +415,10 @@ public final class LibraryThemeRefinementExtension {
     }
 
     /**
-     * Search and Settings share one compact capsule. Their native icons,
-     * backgrounds, click listeners, touch targets and ripple feedback are kept.
-     * The pill is drawn behind their lowest common container, never as two
-     * independent oval backgrounds on the individual action buttons.
+     * Search and Settings share one compact horizontal capsule drawn in the
+     * full-width Toolbar. Native action views, icon drawables, click listeners,
+     * accessibility and touch targets are preserved. Oversized idle oval
+     * backgrounds are replaced by transparent press-only ripple feedback.
      */
     private static void styleToolbarButtons(LibraryState state, ViewGroup toolbar) {
         if (toolbar == null) return;
@@ -436,8 +454,10 @@ public final class LibraryThemeRefinementExtension {
         View[] actions = includePlaylistAction
             ? new View[] { search, settings, playlistAction }
             : new View[] { search, settings };
-        ViewGroup surface = findLowestCommonContainer(actions, libraryRoot);
-        if (surface == null) surface = toolbar;
+        // Draw the shared shape in the full-width native Toolbar coordinate
+        // space. The former lowest-common child could be Samsung's compact
+        // ActionMenuView (roughly square), which clipped the pill into a circle.
+        ViewGroup surface = toolbar;
 
         if (state.toolbarSurfaceParent != surface) {
             restoreToolbarSurface(state);
@@ -451,6 +471,9 @@ public final class LibraryThemeRefinementExtension {
             state.toolbarSurfacePaddingCaptured = true;
             state.toolbarSurfaceCaptured = true;
         }
+
+        styleToolbarActionSurface(state, search, true);
+        styleToolbarActionSurface(state, settings, false);
 
         if (surface.getWidth() <= 0 || surface.getHeight() <= 0
             || searchGlyph.getWidth() <= 0 || settingsGlyph.getWidth() <= 0
@@ -494,6 +517,47 @@ public final class LibraryThemeRefinementExtension {
 
         animateToolbarPill(state, surface, targetInsets, top, bottom, verticalInset);
         surface.setElevation(state.originalToolbarSurfaceElevation);
+    }
+
+    private static void styleToolbarActionSurface(
+        LibraryState state, View action, boolean search
+    ) {
+        ToolbarActionSurface existing = search
+            ? state.searchActionSurface
+            : state.settingsActionSurface;
+        if (existing != null && existing.view == action) return;
+        restoreToolbarActionSurface(existing);
+
+        // Replace the large idle OEM oval with a transparent press-only ripple.
+        // The Search / overflow view, click listener, accessibility and hit box
+        // remain the same native instance; only its oversized idle background goes.
+        GradientDrawable mask = new GradientDrawable();
+        mask.setShape(GradientDrawable.OVAL);
+        mask.setColor(Color.WHITE);
+        RippleDrawable ripple = new RippleDrawable(
+            ColorStateList.valueOf(Color.argb(54, 255, 255, 255)),
+            null,
+            mask
+        );
+        action.setBackground(ripple);
+        ToolbarActionSurface next = new ToolbarActionSurface(action, ripple);
+        if (search) state.searchActionSurface = next;
+        else state.settingsActionSurface = next;
+    }
+
+    private static void restoreToolbarActionSurface(ToolbarActionSurface saved) {
+        if (saved == null || saved.view == null) return;
+        if (saved.view.getBackground() == saved.appliedBackground) {
+            saved.view.setBackground(saved.originalBackground);
+        }
+        // Foreground remains native; it is captured only as a regression guard.
+    }
+
+    private static void restoreToolbarActionSurfaces(LibraryState state) {
+        restoreToolbarActionSurface(state.searchActionSurface);
+        restoreToolbarActionSurface(state.settingsActionSurface);
+        state.searchActionSurface = null;
+        state.settingsActionSurface = null;
     }
 
     private static void updatePlaylistActionVisibility(
@@ -707,12 +771,13 @@ public final class LibraryThemeRefinementExtension {
         Drawable pill = new InsetDrawable(
             capsule, insets[0], insets[1], insets[2], insets[3]
         );
-        // Preserve the actual Aurora drawable beneath the capsule if the
-        // common parent is the full Library root. Never layer the old toolbar
-        // background under our new pill; it is the large shape we are removing.
-        if (surface == state.root.get() && state.auroraBackground != null) {
+        // Keep the Toolbar's original base (normally transparent) and draw
+        // the one horizontal capsule over it. Individual Search/overflow idle
+        // ovals have already been replaced with transparent press-only ripples.
+        Drawable base = state.originalToolbarSurfaceBackground;
+        if (base != null) {
             state.appliedToolbarSurfaceBackground =
-                new LayerDrawable(new Drawable[] { state.auroraBackground, pill });
+                new LayerDrawable(new Drawable[] { base, pill });
         } else {
             state.appliedToolbarSurfaceBackground = pill;
         }
@@ -879,6 +944,7 @@ public final class LibraryThemeRefinementExtension {
     }
 
     private static void restoreToolbarSurface(LibraryState state) {
+        restoreToolbarActionSurfaces(state);
         if (state.toolbarPillAnimator != null) {
             state.toolbarPillAnimator.cancel();
             state.toolbarPillAnimator = null;
