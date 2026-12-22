@@ -86,7 +86,7 @@ public final class InlineLyricsExtension {
     // The album stays near the top controls; metadata moves farther to expose
     // both the song title and artist above the expanded three-line lyric card.
     private static final int ALBUM_HEADER_LIFT_DP = 8;
-    private static final int METADATA_HEADER_LIFT_DP = 36;
+    private static final int METADATA_HEADER_LIFT_DP = 56;
     private static final long PLAYER_HEADER_ANIMATION_MS = 240L;
     private static final int[] ACTION_ROW_ANCHOR_IDS = {
         LIST_BUTTON_VIEW_ID,
@@ -469,8 +469,8 @@ public final class InlineLyricsExtension {
             ));
 
             int gap = dp(playerRoot.getContext(), 14);
-            int safeTop = Math.round(height * 0.18f);
-            int safeBottom = Math.round(height * 0.84f);
+            int safeTop = Math.round(height * 0.12f);
+            int safeBottom = Math.round(height * 0.88f);
             int minimumCardTop = safeTop;
             if (metadataBottom != Integer.MIN_VALUE) {
                 minimumCardTop = Math.max(minimumCardTop, metadataBottom + gap);
@@ -485,10 +485,11 @@ public final class InlineLyricsExtension {
             if (maximumCardTop >= minimumCardTop) {
                 desiredCardTop = minimumCardTop + (maximumCardTop - minimumCardTop) / 2;
             } else {
-                // When the gap is briefly smaller than the card, keep the card
-                // immediately below the metadata. Never push it back over the
-                // title/artist merely to satisfy the safe-bottom heuristic.
-                desiredCardTop = minimumCardTop;
+                // Never place the expanded card over the native action row.
+                // The previous fallback chose minimumCardTop, even when that
+                // put the card below the maximum safe top and directly on top
+                // of the playlist/favourite/plus controls.
+                desiredCardTop = Math.max(safeTop, maximumCardTop);
             }
 
             // Use an absolute top anchor relative to the actual overlay child.
