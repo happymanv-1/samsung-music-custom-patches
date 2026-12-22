@@ -129,6 +129,8 @@ public final class InlineLyricsExtension {
 
     private static String latestCardLyric = "";
     private static int latestCardLineIndex = Integer.MIN_VALUE;
+    private static WeakReference<ViewGroup> externalLyricsRoot = new WeakReference<>(null);
+    private static WeakReference<TextView> externalLyricsTarget = new WeakReference<>(null);
 
     private static long fullPlayerAttachGeneration;
     private static boolean fullPlayerSceneActive;
@@ -1746,6 +1748,7 @@ public final class InlineLyricsExtension {
         if (fullPlayerRootRef.get() == root) {
             dismissLyricsPanel();
         }
+        clearExternalLyricsTarget(root);
         restoreSynchronizedBadgeLabels(root);
 
         // The native Samsung LyricsView is never reparented or modified by this extension.
@@ -1918,6 +1921,20 @@ public final class InlineLyricsExtension {
         if (!android.text.TextUtils.equals(formatted, textView.getText())) {
             textView.setText(formatted);
         }
+
+        TextView external = externalLyricsTargetForActiveRoot();
+        if (external != null && external != textView) {
+            if (!android.text.TextUtils.equals(formatted, external.getText())) {
+                external.setText(formatted);
+            }
+            if (external.getVisibility() != View.VISIBLE) {
+                external.setVisibility(View.VISIBLE);
+            }
+            if (textView.getVisibility() != View.GONE) {
+                textView.setVisibility(View.GONE);
+            }
+        }
+
         if (lineIndex != lastRenderedLineIndex) {
             Log.i(TAG, "Rendered Aurora lyric capsule; index=" + lineIndex
                 + ", chars=" + latestCardLyric.length()
@@ -3041,6 +3058,66 @@ public final class InlineLyricsExtension {
         if (textView != null && textView.getVisibility() != View.GONE) {
             textView.setVisibility(View.GONE);
         }
+        TextView external = externalLyricsTargetForActiveRoot();
+        if (external != null && external.getVisibility() != View.GONE) {
+            external.setVisibility(View.GONE);
+        }
+    }
+
+    private static TextView externalLyricsTargetForActiveRoot() {
+        ViewGroup targetRoot = externalLyricsRoot.get();
+        TextView target = externalLyricsTarget.get();
+        if (target == null || targetRoot == null || targetRoot != activeRoot) return null;
+        return target;
+    }
+
+    /** Redirects the current synced three-line card into a replacement Full Player surface. */
+    public static void setExternalLyricsTarget(ViewGroup root, TextView target) {
+        if (root == null || target == null) return;
+        MAIN.post(() -> {
+            if (activeRoot != null && activeRoot != root) return;
+            externalLyricsRoot = new WeakReference<>(root);
+            externalLyricsTarget = new WeakReference<>(target);
+            TextView current = activeText;
+            if (current != null && current.getVisibility() == View.VISIBLE) {
+                CharSequence formatted = current.getText();
+                if (!android.text.TextUtils.equals(formatted, target.getText())) {
+                    target.setText(formatted);
+                }
+                target.setVisibility(View.VISIBLE);
+                current.setVisibility(View.GONE);
+            } else if (!latestCardLyric.isEmpty()) {
+                CharSequence formatted = buildLyricsCardText(
+                    latestCardLyric, latestCardLineIndex
+                );
+                target.setText(formatted);
+                target.setVisibility(View.VISIBLE);
+            } else {
+                target.setVisibility(View.GONE);
+            }
+        });
+    }
+
+    /** Releases a replacement surface and returns lyric rendering to the native inline card. */
+    public static void clearExternalLyricsTarget(ViewGroup root) {
+        if (root == null) return;
+        MAIN.post(() -> {
+            if (externalLyricsRoot.get() != root) return;
+            TextView target = externalLyricsTarget.get();
+            if (target != null) target.setVisibility(View.GONE);
+            externalLyricsRoot = new WeakReference<>(null);
+            externalLyricsTarget = new WeakReference<>(null);
+
+            TextView current = activeText;
+            if (activeRoot == root && current != null
+                && !latestCardLyric.isEmpty() && !lyricsPanelOpen) {
+                CharSequence formatted = buildLyricsCardText(
+                    latestCardLyric, latestCardLineIndex
+                );
+                current.setText(formatted);
+                current.setVisibility(View.VISIBLE);
+            }
+        });
     }
 
     /**
