@@ -17,7 +17,7 @@ private const val FULL_PLAYER_DIAG_CLASS = "Lapp/template/extension/FullPlayerDi
 @Suppress("unused")
 val fullPlayerDiagnosticsPatch = patch(
     name = "Full Player diagnostics (read-only)",
-    description = "Logs the Full Player lifecycle, bounded native View hierarchy, WindowInsets and native control state without changing the player UI or playback behaviour.",
+    description = "Read-only diagnostics for Samsung Music 16.2.46.0. Records entry/exit of the native Full Player create, metadata, detach and release methods; correlates them with the existing album/title/artist/lyrics motion probe using a shared session ID, controller/root identity and uptime clock. Captures a bounded native View-tree dump (maximum depth 6 and 300 nodes) only when its class/ID/visibility/child-count structure changes, plus root/parent bounds, screen position, padding, clipping flags, root WindowInsets and the presence/clickable/enabled/hasClickListeners state of queue, favorite, playlist, shuffle, previous, play/pause, next, repeat and seek controls. Installs no inset listener, replaces no native listener, creates or hides no views, and does not alter playback, seeking, queue, lyrics, favorites or playlists. Use only to collect Logcat evidence before choosing the true Full Player content container.",
     default = false
 ) {
     compatibleWith(SAMSUNG_MUSIC)
