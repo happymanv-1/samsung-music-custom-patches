@@ -46,6 +46,9 @@ public final class LibraryThemeRefinementExtension {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private static final int TOOLBAR_ID = 0x7f0b0648;
+    // Exact IDs resolved from resources.arsc for Samsung Music 16.2.46.0.
+    private static final int MENU_LAUNCH_SEARCH_ID = 0x7f0b039b;
+    private static final int MENU_LAUNCH_SETTING_ID = 0x7f0b039c;
     private static final int VIEW_PAGER_ID = 0x7f0b067a;
     private static final int TAB_LAYOUT_ID = 0x7f0b05dc;
     private static final int TAB_TEXT_ID = 0x7f0b05dd;
@@ -375,25 +378,21 @@ public final class LibraryThemeRefinementExtension {
     }
 
     private static boolean isFloatingToolbarAction(View view) {
-        StringBuilder metadata = new StringBuilder();
-        try {
-            if (view.getId() != View.NO_ID) {
-                metadata.append(view.getResources().getResourceEntryName(view.getId())).append(' ');
-            }
-        } catch (RuntimeException ignored) {
+        if (view.getId() == MENU_LAUNCH_SEARCH_ID
+            || view.getId() == MENU_LAUNCH_SETTING_ID) {
+            return true;
         }
+
+        // Samsung may wrap an action in a generated icon view, so retain only
+        // narrow semantic fallbacks for the visible overflow/search controls.
         CharSequence description = view.getContentDescription();
-        if (description != null) metadata.append(description).append(' ');
         CharSequence tooltip = view.getTooltipText();
-        if (tooltip != null) metadata.append(tooltip).append(' ');
-        String value = metadata.toString().toLowerCase(java.util.Locale.ROOT);
-        return value.contains("menu_launch_search")
-            || value.contains("search")
-            || value.contains("menu_launch_setting")
+        String value = ((description == null ? "" : description.toString()) + " "
+            + (tooltip == null ? "" : tooltip.toString()))
+            .toLowerCase(java.util.Locale.ROOT);
+        return value.contains("search")
             || value.contains("more options")
-            || value.contains("more_options")
-            || value.contains("overflow")
-            || value.contains("action_menu_overflow");
+            || value.contains("overflow");
     }
 
     private static void styleFloatingToolbarButton(LibraryState state, View target) {
