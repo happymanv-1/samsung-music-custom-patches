@@ -175,13 +175,12 @@ public final class NowPlayingRefinementExtension {
         MAIN.post(() -> {
             PlayerState state = activeState;
             if (state == null || !state.active || state.controller.get() != controller) return;
+            // Keep the previous album's colour field during the metadata/artwork
+            // hand-off. It is replaced only when the new real Drawable is ready,
+            // avoiding a blue fallback flash between tracks.
             state.lastArtworkDrawable = null;
             state.artworkSampled = false;
             state.missingArtworkLogged = false;
-            if (state.auroraBackground != null) {
-                state.auroraBackground.setArtwork(null);
-                AuroraMeshDrawable.updateAllArtwork(null);
-            }
             scheduleRefresh(state, 260L);
             scheduleRefresh(state, 700L);
             scheduleRefresh(state, 1250L);
@@ -406,16 +405,8 @@ public final class NowPlayingRefinementExtension {
 
         Drawable currentArtwork = artwork == null ? null : artwork.getDrawable();
         if (currentArtwork == null) {
-            // Keep checking on later native layout / metadata events. Artwork
-            // loaders may finish after the Full Player's first layout pass.
-            if (state.lastArtworkDrawable != null) {
-                state.lastArtworkDrawable = null;
-                state.artworkSampled = false;
-                if (state.auroraBackground != null) {
-                    state.auroraBackground.setArtwork(null);
-                }
-                AuroraMeshDrawable.updateAllArtwork(null);
-            }
+            // Retain the last real artwork while Samsung's loader switches tracks.
+            // Never replace a live backdrop with a generic fallback during this gap.
             return;
         }
         if (state.artworkSampled && state.lastArtworkDrawable == currentArtwork) return;
