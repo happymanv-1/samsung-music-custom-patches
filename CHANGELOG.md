@@ -1,3 +1,16 @@
+## [1.0.0-dev.42](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.41...v1.0.0-dev.42) (2026-12-22)
+
+### 🐛 Bug Fixes
+
+* **aurora:** accept current Mini Player cover while its container is hidden ([9691e6b](https://github.com/happymanv-1/samsung-music-custom-patches/commit/9691e6b18ab113d0acfd8df4449871c31b8e96ca))
+* **aurora:** prefer visible current-track artwork over hidden player art ([aa8a41e](https://github.com/happymanv-1/samsung-music-custom-patches/commit/aa8a41e04a2f40104ef88c49308bb8c55114e387))
+* **aurora:** trust Full Player artwork only during active Full Player scene ([2da0009](https://github.com/happymanv-1/samsung-music-custom-patches/commit/2da00093f17d9913f5489babeabafcbfbfeb6c1d))
+* **library:** apply compact action backgrounds after toolbar restore ([9e2c03d](https://github.com/happymanv-1/samsung-music-custom-patches/commit/9e2c03d133dfc3de0a1cc9c4829b1c5fb947fa33))
+* **library:** draw one compact horizontal pill on full-width toolbar ([74e0774](https://github.com/happymanv-1/samsung-music-custom-patches/commit/74e0774bbe1b0fd12aa6ec4824f3a78cdeb9cdbc))
+* **lyrics:** account for overlay host padding in absolute card position ([5689277](https://github.com/happymanv-1/samsung-music-custom-patches/commit/5689277508f09e08393927a5d21bd41e8a178f26))
+* **lyrics:** replace accumulating bottom margins with absolute top anchors ([954f23a](https://github.com/happymanv-1/samsung-music-custom-patches/commit/954f23ad88b862ef1a2a2b023d784ae3b20f94e0))
+* **lyrics:** reset overlay layout on every new Full Player scene ([1adb775](https://github.com/happymanv-1/samsung-music-custom-patches/commit/1adb77587e4818a8745546059665e984811887cf))
+
 ## [1.0.0-dev.41](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.40...v1.0.0-dev.41) (2026-12-22)
 
 ### ✨ New Features
