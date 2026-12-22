@@ -602,6 +602,21 @@ public final class LibraryThemeRefinementExtension {
         else state.settingsActionSurface = next;
     }
 
+    private static void restoreToolbarActionSurface(ToolbarActionSurface saved) {
+        if (saved == null || saved.view == null) return;
+        if (saved.view.getBackground() == saved.appliedBackground) {
+            saved.view.setBackground(saved.originalBackground);
+        }
+        // The native foreground is not changed, so it remains in place.
+    }
+
+    private static void restoreToolbarActionSurfaces(LibraryState state) {
+        restoreToolbarActionSurface(state.searchActionSurface);
+        restoreToolbarActionSurface(state.settingsActionSurface);
+        state.searchActionSurface = null;
+        state.settingsActionSurface = null;
+    }
+
     private static void updatePlaylistActionVisibility(
         LibraryState state, View action, ViewGroup toolbar, View search
     ) {
