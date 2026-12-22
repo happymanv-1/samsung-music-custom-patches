@@ -234,8 +234,11 @@ public final class NowPlayingRefinementExtension {
         }
 
         ImageView artworkCandidate = pager == null
-            ? findLargestArtwork(root, new long[] {0L})
+            ? null
             : findLargestArtwork(pager, new long[] {0L});
+        if (artworkCandidate == null || artworkCandidate.getDrawable() == null) {
+            artworkCandidate = findLargestArtwork(root, new long[] {0L});
+        }
         if (artworkCandidate == null || artworkCandidate.getDrawable() == null) {
             if (!state.missingArtworkLogged) {
                 Log.i(TAG, "Waiting for the loaded album artwork before applying Aurora; root="
