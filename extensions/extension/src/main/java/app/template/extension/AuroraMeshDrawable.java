@@ -51,6 +51,7 @@ public final class AuroraMeshDrawable extends Drawable {
     private Bitmap blurredArtwork;
     private float phase;
     private int alpha = 255;
+    private int artworkLuminance = 110;
     private ColorFilter colorFilter;
     private boolean motionEnabled;
     private boolean frameScheduled;
@@ -86,6 +87,7 @@ public final class AuroraMeshDrawable extends Drawable {
 
         Bitmap old = blurredArtwork;
         blurredArtwork = next;
+        artworkLuminance = averageLuminance(next);
         if (old != null && old != next && !old.isRecycled()) old.recycle();
         invalidateSelf();
     }
@@ -199,14 +201,16 @@ public final class AuroraMeshDrawable extends Drawable {
 
         // A charcoal veil keeps the native white labels and controls legible,
         // while leaving enough of the blurred album colours visible underneath.
+        int veil = Math.max(108, Math.min(174,
+            92 + Math.round(artworkLuminance * 0.32f)));
         overlayPaint.setColorFilter(colorFilter);
         overlayPaint.setAlpha(alpha);
         overlayPaint.setShader(new LinearGradient(
             0.0f, 0.0f, width * 0.20f, height,
             new int[] {
-                Color.argb(46, 5, 8, 15),
-                Color.argb(68, 5, 8, 15),
-                Color.argb(92, 5, 8, 15)
+                Color.argb(veil, 5, 8, 15),
+                Color.argb(Math.min(188, veil + 14), 5, 8, 15),
+                Color.argb(Math.min(202, veil + 28), 5, 8, 15)
             },
             new float[] {0.0f, 0.54f, 1.0f},
             Shader.TileMode.CLAMP
@@ -309,6 +313,23 @@ public final class AuroraMeshDrawable extends Drawable {
             target = swap;
         }
         bitmap.setPixels(source, 0, width, 0, 0, width, height);
+    }
+
+    private static int averageLuminance(Bitmap bitmap) {
+        if (bitmap == null || bitmap.isRecycled()) return 110;
+        int width = bitmap.getWidth();
+        int height = bitmap.getHeight();
+        int[] pixels = new int[width * height];
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height);
+        long total = 0L;
+        for (int color : pixels) {
+            total += Math.round(
+                Color.red(color) * 0.2126f
+                    + Color.green(color) * 0.7152f
+                    + Color.blue(color) * 0.0722f
+            );
+        }
+        return pixels.length == 0 ? 110 : (int) (total / pixels.length);
     }
 
     private static Bitmap createFallbackArtwork() {
