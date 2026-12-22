@@ -278,6 +278,11 @@ public final class FullPlayerReplacementExtension {
         STATES.put(root, state);
         activeState = state;
 
+        // Record every native action/seek parent and original index BEFORE moving
+        // any child. Capturing them one-by-one during reparenting would observe
+        // shifted indices when multiple controls share the same native parent.
+        captureNativeViewPositions(state, root);
+
         LinkedHashSet<View> contentBranches = collectContentBranches(contentRoot, anchors);
         state.topInsetPx = findToolbarBottom(contentRoot, contentBranches);
 
@@ -506,6 +511,27 @@ public final class FullPlayerReplacementExtension {
             oldLeft, oldTop, oldRight, oldBottom) -> layoutArtwork(state));
         state.lyricsCard.setVisibility(View.GONE);
         return true;
+    }
+
+    private static void captureNativeViewPositions(PlayerState state, ViewGroup root) {
+        int[] ids = {
+            QUEUE_ID,
+            FAVORITE_ID,
+            ADD_PLAYLIST_ID,
+            SHUFFLE_ID,
+            PREVIOUS_ID,
+            PLAY_PAUSE_ID,
+            NEXT_ID,
+            REPEAT_ID,
+            SEEK_BAR_ID
+        };
+        for (int id : ids) {
+            View view = root.findViewById(id);
+            if (view != null && findRecord(state, view) == null
+                && view.getParent() instanceof ViewGroup) {
+                state.movedViews.add(new NativeViewRecord(view));
+            }
+        }
     }
 
     private static void addNativeButton(
