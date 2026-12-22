@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-22T10:56:05",
-  "description": "## [1.0.0-dev.44](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.43...v1.0.0-dev.44) (2026-12-22)\n\n### ✨ New Features\n\n* **lyrics:** fixed three-line card and album Aurora Full Lyrics ([2ffe791](https://github.com/happymanv-1/samsung-music-custom-patches/commit/2ffe79166f54e94b546833bc34b2abbf6731e6c6))",
-  "download_url": "https://github.com/happymanv-1/samsung-music-custom-patches/releases/download/v1.0.0-dev.44/patches-1.0.0-dev.44.mpp",
+  "created_at": "2026-12-22T12:14:34",
+  "description": "## [1.0.0-dev.45](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.44...v1.0.0-dev.45) (2026-12-22)\n\n### 🐛 Bug Fixes\n\n* **lyrics:** follow player metadata motion and fail open without lyrics ([c3dc05a](https://github.com/happymanv-1/samsung-music-custom-patches/commit/c3dc05a35214844e7f35f63079a99efdac64aefc))",
+  "download_url": "https://github.com/happymanv-1/samsung-music-custom-patches/releases/download/v1.0.0-dev.45/patches-1.0.0-dev.45.mpp",
   "signature_download_url": "",
-  "version": "1.0.0-dev.44"
+  "version": "1.0.0-dev.45"
 }
