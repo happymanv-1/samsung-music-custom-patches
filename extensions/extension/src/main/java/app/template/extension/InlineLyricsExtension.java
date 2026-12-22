@@ -1214,7 +1214,7 @@ public final class InlineLyricsExtension {
             if (activeTrackArtwork != null) {
                 LibraryThemeRefinementExtension.updateActiveArtwork(activeTrackArtwork);
             }
-                        float cornerRadius = dp(miniPlayerView.getContext(), miniPlayerCornerRadiusDp);
+            float cornerRadius = dp(miniPlayerView.getContext(), miniPlayerCornerRadiusDp);
             state.cornerRadiusPx = cornerRadius;
 
             ViewGroup parent = miniPlayerView.getParent() instanceof ViewGroup
