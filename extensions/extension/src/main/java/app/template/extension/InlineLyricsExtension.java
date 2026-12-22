@@ -1210,9 +1210,6 @@ public final class InlineLyricsExtension {
             int tint = artwork == null
                 ? FALLBACK_GLASS_COLOR
                 : sampleViewColor(artwork);
-            if (artwork != null && artwork.getDrawable() != null) {
-                AuroraMeshDrawable.updateAllArtwork(artwork.getDrawable());
-            }
             float cornerRadius = dp(miniPlayerView.getContext(), miniPlayerCornerRadiusDp);
             state.cornerRadiusPx = cornerRadius;
 
