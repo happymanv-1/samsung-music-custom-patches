@@ -536,7 +536,7 @@ public final class LibraryThemeRefinementExtension {
                 View child = group.getChildAt(i);
                 if (child.getWidth() >= pageWidth * 0.90f
                     && child.getHeight() >= pageHeight * 0.82f) {
-                    foundFullPageChild = true;
+                    if (child.getBackground() != null) foundFullPageChild = true;
                     collectFullPageSurface(state, child, pageWidth, pageHeight, depth + 1);
                 }
             }
