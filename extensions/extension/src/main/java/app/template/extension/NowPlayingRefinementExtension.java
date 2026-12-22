@@ -141,6 +141,10 @@ public final class NowPlayingRefinementExtension {
         }
         activeState = state;
 
+        // Observe attachment before checking for native anchors. Samsung can
+        // inflate this scene host while detached and attach its controls later.
+        ensureRootAttachObserver(state, root);
+
         if (state.rootLayoutListener == null) {
             PlayerState attachedState = state;
             state.rootLayoutListener = (view, left, top, right, bottom,
@@ -207,9 +211,14 @@ public final class NowPlayingRefinementExtension {
         View seekAnchor = root.findViewById(SEEK_BAR_ID);
         View playbackAnchor = root.findViewById(PLAY_PAUSE_ID);
         View artworkAnchor = pager != null ? pager : root.findViewById(ALBUM_TRANSITION_ID);
-        boolean hasNativePlayerTree = artworkAnchor != null
-            && (titleAnchor != null || seekAnchor != null)
-            && playbackAnchor != null;
+        boolean rootReady = root.isAttachedToWindow()
+            && root.getWidth() > 0 && root.getHeight() > 0;
+        boolean artworkReady = isUsableAnchor(artworkAnchor);
+        boolean titleOrSeekReady = isUsableAnchor(titleAnchor)
+            || isUsableAnchor(seekAnchor);
+        boolean playbackReady = isUsableAnchor(playbackAnchor);
+        boolean hasNativePlayerTree = rootReady
+            && artworkReady && titleOrSeekReady && playbackReady;
         if (!hasNativePlayerTree) {
             if (!state.missingPlayerViewsLogged) {
                 Log.i(TAG, "Waiting for native Full Player anchors before applying Aurora; "
@@ -277,11 +286,13 @@ public final class NowPlayingRefinementExtension {
         state.rootAttachListener = new View.OnAttachStateChangeListener() {
             @Override
             public void onViewAttachedToWindow(View view) {
-                if (state.active && state.auroraBackground != null) {
+                if (!state.active) return;
+                if (state.auroraBackground != null) {
                     state.auroraBackground.setMotionEnabled(
                         AuroraMeshDrawable.isGlobalMotionEnabled()
                     );
                 }
+                applyNativeViewStyling(state);
             }
 
             @Override
@@ -292,6 +303,13 @@ public final class NowPlayingRefinementExtension {
             }
         };
         root.addOnAttachStateChangeListener(state.rootAttachListener);
+    }
+
+    private static boolean isUsableAnchor(View view) {
+        return view != null
+            && view.getVisibility() == View.VISIBLE
+            && view.getWidth() > 0
+            && view.getHeight() > 0;
     }
 
     private static void applyRoundedArtworkClip(PlayerState state, View pager) {
