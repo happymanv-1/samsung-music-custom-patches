@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-22T08:08:14",
-  "description": "## [1.0.0-dev.39](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.38...v1.0.0-dev.39) (2026-12-22)\n\n### ✨ New Features\n\n* **player:** compact toolbar and expanded lyrics header lift ([58fbb4b](https://github.com/happymanv-1/samsung-music-custom-patches/commit/58fbb4bf553362004187e97853dde7b2b060f891))",
-  "download_url": "https://github.com/happymanv-1/samsung-music-custom-patches/releases/download/v1.0.0-dev.39/patches-1.0.0-dev.39.mpp",
+  "created_at": "2026-12-22T08:30:56",
+  "description": "## [1.0.0-dev.40](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.39...v1.0.0-dev.40) (2026-12-22)\n\n### 🐛 Bug Fixes\n\n* **library:** compact toolbar morph and restore Aurora motion ([25fd8a3](https://github.com/happymanv-1/samsung-music-custom-patches/commit/25fd8a38a23e635bbee6ab8b34e09e971598ba15))",
+  "download_url": "https://github.com/happymanv-1/samsung-music-custom-patches/releases/download/v1.0.0-dev.40/patches-1.0.0-dev.40.mpp",
   "signature_download_url": "",
-  "version": "1.0.0-dev.39"
+  "version": "1.0.0-dev.40"
 }
