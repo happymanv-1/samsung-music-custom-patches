@@ -898,7 +898,7 @@ public final class InlineLyricsExtension {
             if (model != null && lyricsModel == model && fullPlayerSceneActive) {
                 ViewGroup currentRoot = fullPlayerRootRef.get();
                 if (currentRoot != null) attach(currentRoot);
-            } else if (model == null && !lyricsPanelOpen) {
+            } else if (model == null && lyricsModel == null && !lyricsPanelOpen) {
                 ViewGroup currentRoot = fullPlayerRootRef.get();
                 if (currentRoot != null) detach(currentRoot);
             }
@@ -918,7 +918,7 @@ public final class InlineLyricsExtension {
         TextView textView = activeText;
         if (textView != null) {
             textView.post(() -> {
-                if (textView == activeText) {
+                if (textView == activeText && lyricsModel == null) {
                     textView.setText("");
                     textView.setVisibility(View.GONE);
                     textView.setTranslationY(0.0f);
@@ -928,7 +928,7 @@ public final class InlineLyricsExtension {
         MAIN.post(() -> {
             if (lyricsPanelOpen) {
                 rebuildLyricsPanelRows();
-            } else {
+            } else if (lyricsModel == null) {
                 ViewGroup root = fullPlayerRootRef.get();
                 if (root == null) root = activeRoot;
                 if (root != null) detach(root);
