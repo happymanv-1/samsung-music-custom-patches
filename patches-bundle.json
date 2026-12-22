@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-22T07:46:20",
-  "description": "## [1.0.0-dev.38](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.37...v1.0.0-dev.38) (2026-12-22)\n\n### 🐛 Bug Fixes\n\n* **full-player:** preserve root padding around inset transport surface ([37d56ee](https://github.com/happymanv-1/samsung-music-custom-patches/commit/37d56ee82c0fa2812cfd5ee9356546d528333868))\n* **library:** round search capsule and prevent tab label clipping ([3439ed6](https://github.com/happymanv-1/samsung-music-custom-patches/commit/3439ed6deae28739e7f228eea9c117bb1c77e16d))\n* **lyrics:** attach only to a safe frame host and clamp transition positioning ([52cd43e](https://github.com/happymanv-1/samsung-music-custom-patches/commit/52cd43e65fca24983289d5dab02b4cae9cc9a348))\n* **lyrics:** cancel stale scene cleanup and release old host observers ([e6b5ed6](https://github.com/happymanv-1/samsung-music-custom-patches/commit/e6b5ed6378eaefe67b7aa354643f403aff4d7ae4))",
-  "download_url": "https://github.com/happymanv-1/samsung-music-custom-patches/releases/download/v1.0.0-dev.38/patches-1.0.0-dev.38.mpp",
+  "created_at": "2026-12-22T08:08:14",
+  "description": "## [1.0.0-dev.39](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.38...v1.0.0-dev.39) (2026-12-22)\n\n### ✨ New Features\n\n* **player:** compact toolbar and expanded lyrics header lift ([58fbb4b](https://github.com/happymanv-1/samsung-music-custom-patches/commit/58fbb4bf553362004187e97853dde7b2b060f891))",
+  "download_url": "https://github.com/happymanv-1/samsung-music-custom-patches/releases/download/v1.0.0-dev.39/patches-1.0.0-dev.39.mpp",
   "signature_download_url": "",
-  "version": "1.0.0-dev.38"
+  "version": "1.0.0-dev.39"
 }
