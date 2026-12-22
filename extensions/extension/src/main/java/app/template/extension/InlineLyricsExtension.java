@@ -995,6 +995,14 @@ public final class InlineLyricsExtension {
      * surfaces. The drawable is read-only here; callers sample it immediately.
      */
     public static Drawable getCurrentArtworkDrawable() {
+        // The visible Full Player is authoritative when open; otherwise use the
+        // Mini Player's exact album-switcher image before searching its root.
+        ViewGroup fullRoot = fullPlayerRootRef.get();
+        if (fullRoot != null && fullRoot.isAttachedToWindow()) {
+            ImageView image = findLargestArtworkView(fullRoot, new long[] {0L});
+            if (image != null && image.getDrawable() != null) return image.getDrawable();
+        }
+
         try {
             ImageView miniArtwork = currentMiniPlayerArtwork();
             if (miniArtwork != null && miniArtwork.getDrawable() != null) {
@@ -1002,12 +1010,6 @@ public final class InlineLyricsExtension {
             }
         } catch (Exception error) {
             Log.w(TAG, "Could not read exact Mini Player album artwork", error);
-        }
-
-        ViewGroup fullRoot = fullPlayerRootRef.get();
-        if (fullRoot != null) {
-            ImageView image = findLargestArtworkView(fullRoot, new long[] {0L});
-            if (image != null && image.getDrawable() != null) return image.getDrawable();
         }
 
         View miniRoot = activeMiniPlayerView.get();
