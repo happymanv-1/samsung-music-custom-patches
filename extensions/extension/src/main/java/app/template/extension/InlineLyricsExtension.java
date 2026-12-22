@@ -647,7 +647,7 @@ public final class InlineLyricsExtension {
             return;
         }
 
-        scrubSynchronizedBadgeLabels(root);
+        scrubSynchronizedBadgeLabels(root, root);
         scheduleSynchronizedBadgeScrub(root);
 
         ViewGroup overlayHost = findLyricsOverlayHost(root);
@@ -795,7 +795,7 @@ public final class InlineLyricsExtension {
                     || !fullPlayerSceneActive
                     || fullPlayerRootRef.get() != root
                     || !root.isAttachedToWindow()) return;
-                scrubSynchronizedBadgeLabels(root);
+                scrubSynchronizedBadgeLabels(root, root);
             }, delay);
         }
     }
