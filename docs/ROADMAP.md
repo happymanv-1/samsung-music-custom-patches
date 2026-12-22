@@ -125,3 +125,15 @@ A feature is not complete just because Gradle builds:
 3. The affected UI is tested on the exact target app version.
 4. Playback, seeking, navigation, touch, and lifecycle regressions are checked.
 5. Only then is the feature marked stable.
+
+
+## Dev41 — Full Player metadata, Aurora glow and Library toolbar
+
+**Screenshot-driven correction pass; CI and target-device acceptance required.**
+
+- Position the expanded lyrics card from the actual Full Player root, not the descendant FrameLayout used to host the overlay. Keep it below both the song title and artist and above the native action row.
+- Lift metadata more than the album artwork while the three-line card is open; restore original translations on collapse and scene exit.
+- Remove cross-screen global artwork replacement. Each Library / Full Player surface uses the authoritative current-track artwork for its own scene.
+- Add subtle radial glow fields derived from the active cover. The palette stays fixed for that track; optional slow motion moves the glow fields without hue cycling.
+- Tighten the Search / overflow pill and only include the native Create Playlist action when visible on the Playlists toolbar.
+- Do not modify lyric timing, selected-line highlighting, row-seek, native LyricsView, playback listeners, or the Mini Player.
