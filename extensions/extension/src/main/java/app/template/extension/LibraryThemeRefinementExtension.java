@@ -285,7 +285,11 @@ public final class LibraryThemeRefinementExtension {
             state.rootBackgroundCaptured = true;
             state.auroraBackground = new AuroraMeshDrawable();
             root.setBackground(state.auroraBackground);
-            state.auroraBackground.setMotionEnabled(AuroraMeshDrawable.isGlobalMotionEnabled());
+            boolean motionEnabled = root.getContext().getSharedPreferences(
+                "happyman_patches", android.content.Context.MODE_PRIVATE
+            ).getBoolean("aurora_motion_enabled", false);
+            AuroraMeshDrawable.setGlobalMotionEnabled(motionEnabled);
+            state.auroraBackground.setMotionEnabled(motionEnabled);
             Log.i(TAG, "Static artwork-derived Aurora background attached to My Music");
         }
     }
