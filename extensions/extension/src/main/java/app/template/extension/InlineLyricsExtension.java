@@ -960,6 +960,25 @@ public final class InlineLyricsExtension {
         return currentView instanceof ImageView ? (ImageView) currentView : null;
     }
 
+    /**
+     * Exposes the current Full Player / Mini Player artwork to other visual
+     * surfaces. The drawable is read-only here; callers sample it immediately.
+     */
+    public static Drawable getCurrentArtworkDrawable() {
+        ViewGroup fullRoot = fullPlayerRootRef.get();
+        if (fullRoot != null) {
+            ImageView image = findLargestArtworkView(fullRoot, new long[] {0L});
+            if (image != null && image.getDrawable() != null) return image.getDrawable();
+        }
+
+        View miniRoot = activeMiniPlayerView.get();
+        if (miniRoot != null) {
+            ImageView image = findLargestArtworkView(miniRoot, new long[] {0L});
+            if (image != null && image.getDrawable() != null) return image.getDrawable();
+        }
+        return null;
+    }
+
     private static void scheduleGlassTintUpdate(ViewGroup root, long delayMs) {
         if (root == null) {
             return;
@@ -975,6 +994,7 @@ public final class InlineLyricsExtension {
         ImageView artwork = findLargestArtworkView(root, new long[] { 0L });
         int sampledColor = artwork == null ? FALLBACK_GLASS_COLOR : sampleViewColor(artwork);
         activeGlassColor = sampledColor;
+        AuroraMeshDrawable.updateAllArtwork(artwork == null ? null : artwork.getDrawable());
 
         TextView textView = activeText;
         if (textView != null) {
@@ -1806,6 +1826,9 @@ public final class InlineLyricsExtension {
             prefs.getInt("glass_opacity", 32)));
         miniPlayerCornerRadiusDp = Math.max(0, Math.min(28,
             prefs.getInt("glass_corner_radius", 18)));
+        AuroraMeshDrawable.setGlobalMotionEnabled(
+            prefs.getBoolean("aurora_motion_enabled", false)
+        );
     }
 
     private static final String SETTINGS_CATEGORY_KEY = "happy_man_category";
@@ -1898,6 +1921,7 @@ public final class InlineLyricsExtension {
         int savedOpacity = stored.getInt("glass_opacity", 32);
         int savedCornerRadius = Math.max(0, Math.min(28,
             stored.getInt("glass_corner_radius", 18)));
+        boolean savedAuroraMotion = stored.getBoolean("aurora_motion_enabled", false);
 
         LinearLayout content = new LinearLayout(context);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -1981,6 +2005,41 @@ public final class InlineLyricsExtension {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ));
 
+        LinearLayout motionRow = new LinearLayout(context);
+        motionRow.setOrientation(LinearLayout.HORIZONTAL);
+        motionRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams motionRowParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        motionRowParams.topMargin = dp(context, 14);
+        motionRow.setPadding(0, dp(context, 4), 0, dp(context, 4));
+
+        TextView motionLabel = new TextView(context);
+        motionLabel.setText("Slow Aurora movement");
+        motionLabel.setTextSize(14);
+        motionLabel.setGravity(Gravity.CENTER_VERTICAL);
+        motionRow.addView(motionLabel, new LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
+        ));
+
+        Switch motionToggle = new Switch(context);
+        motionToggle.setChecked(savedAuroraMotion);
+        motionToggle.setContentDescription("Enable slow Aurora background movement");
+        motionRow.addView(motionToggle, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+        content.addView(motionRow, motionRowParams);
+
+        TextView motionDescription = new TextView(context);
+        motionDescription.setText("Off by default. The artwork colours remain static until enabled.");
+        motionDescription.setTextSize(11);
+        motionDescription.setAlpha(0.68f);
+        LinearLayout.LayoutParams motionDescriptionParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        motionDescriptionParams.topMargin = dp(context, 1);
+        content.addView(motionDescription, motionDescriptionParams);
+
         Runnable refreshPreview = () -> {
             blurLabel.setText("Backdrop blur  •  " + blur.getProgress() + " dp");
             opacityLabel.setText("Glass tint  •  " + opacity.getProgress() + "%");
@@ -2006,18 +2065,20 @@ public final class InlineLyricsExtension {
         AlertDialog dialog = new AlertDialog.Builder(context)
             .setView(content)
             .setNegativeButton("Cancel", (d, which) ->
-                updateGlassSettings(savedBlur, savedOpacity, savedCornerRadius))
+                updateGlassSettings(savedBlur, savedOpacity, savedCornerRadius, savedAuroraMotion))
             .setNeutralButton("Reset", null)
             .setPositiveButton("Save", (d, which) -> {
                 int newBlur = blur.getProgress();
                 int newOpacity = opacity.getProgress();
                 int newCornerRadius = cornerRadius.getProgress();
+                boolean newAuroraMotion = motionToggle.isChecked();
                 stored.edit()
                     .putInt("glass_blur_radius", newBlur)
                     .putInt("glass_opacity", newOpacity)
                     .putInt("glass_corner_radius", newCornerRadius)
+                    .putBoolean("aurora_motion_enabled", newAuroraMotion)
                     .apply();
-                updateGlassSettings(newBlur, newOpacity, newCornerRadius);
+                updateGlassSettings(newBlur, newOpacity, newCornerRadius, newAuroraMotion);
             })
             .create();
         dialog.setOnShowListener(ignored -> {
@@ -2027,6 +2088,7 @@ public final class InlineLyricsExtension {
                     blur.setProgress(18);
                     opacity.setProgress(32);
                     cornerRadius.setProgress(18);
+                    motionToggle.setChecked(false);
                 });
             }
         });
@@ -2042,9 +2104,20 @@ public final class InlineLyricsExtension {
     public static void updateGlassSettings(
         int blurRadiusDp, int opacityPercent, int cornerRadiusDp
     ) {
+        updateGlassSettings(
+            blurRadiusDp, opacityPercent, cornerRadiusDp,
+            AuroraMeshDrawable.isGlobalMotionEnabled()
+        );
+    }
+
+    /** Settings entry point for the optional, disabled-by-default Aurora movement. */
+    public static void updateGlassSettings(
+        int blurRadiusDp, int opacityPercent, int cornerRadiusDp, boolean auroraMotionEnabled
+    ) {
         glassBlurRadiusDp = Math.max(0, Math.min(40, blurRadiusDp));
         glassOpacityPercent = Math.max(0, Math.min(90, opacityPercent));
         miniPlayerCornerRadiusDp = Math.max(0, Math.min(28, cornerRadiusDp));
+        AuroraMeshDrawable.setGlobalMotionEnabled(auroraMotionEnabled);
 
         synchronized (GLASS_BACKDROPS) {
             for (View target : new ArrayList<>(GLASS_BACKDROPS.keySet())) {
