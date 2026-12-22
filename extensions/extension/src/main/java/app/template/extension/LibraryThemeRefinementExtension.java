@@ -1,5 +1,6 @@
 package app.template.extension;
 
+import android.animation.ValueAnimator;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.Rect;
@@ -17,6 +18,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.ViewTreeObserver;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.ImageView;
 import android.widget.TextView;
 
@@ -83,6 +85,18 @@ public final class LibraryThemeRefinementExtension {
         int originalToolbarPaddingBottom;
         boolean toolbarSurfacePaddingCaptured;
         boolean toolbarSurfaceCaptured;
+        int[] toolbarPillInsets;
+        int[] targetToolbarPillInsets;
+        ValueAnimator toolbarPillAnimator;
+
+        View playlistCreateAction;
+        float playlistCreateOriginalAlpha = 1.0f;
+        float playlistCreateOriginalTranslationX;
+        boolean playlistCreateOriginalClickable;
+        boolean playlistCreateActionCaptured;
+        boolean playlistActionWasVisible;
+        boolean playlistActionAnimatingOut;
+        int playlistActionExitVisibility = -1;
 
         ViewGroup toolbar;
         ViewGroup pager;
@@ -345,6 +359,7 @@ public final class LibraryThemeRefinementExtension {
         if (state.toolbar != null && state.toolbarLayoutListener != null) {
             state.toolbar.removeOnLayoutChangeListener(state.toolbarLayoutListener);
         }
+        restorePlaylistAction(state);
         restoreToolbarSurface(state);
         state.toolbar = toolbar;
         state.toolbarLayoutListener = (view, left, top, right, bottom,
@@ -365,14 +380,35 @@ public final class LibraryThemeRefinementExtension {
         View settings = findToolbarAction(toolbar, toolbar, false);
         if (search == null || settings == null || search == settings) return;
 
-        // Keep the OEM clickable targets untouched, but size the visible capsule
-        // around the actual glyphs instead of the oversized hit-target containers.
+        ViewGroup libraryRoot = state.root.get();
+        if (libraryRoot == null) libraryRoot = toolbar;
+
+        // The Playlist page owns its native Create Playlist action. Discover it
+        // by the resource name/accessibility label, never by replacing or cloning
+        // the button. The native click listener and hit target remain untouched.
+        View playlistAction = findPlaylistCreateAction(libraryRoot, libraryRoot);
+        if (playlistAction == search || playlistAction == settings) playlistAction = null;
+        updatePlaylistActionVisibility(state, playlistAction, toolbar, search);
+
         View searchGlyph = findToolbarGlyph(search);
         View settingsGlyph = findToolbarGlyph(settings);
         if (searchGlyph == null) searchGlyph = search;
         if (settingsGlyph == null) settingsGlyph = settings;
 
-        ViewGroup surface = findLowestCommonContainer(search, settings, toolbar);
+        boolean includePlaylistAction = isVisibleInToolbarBand(
+            playlistAction, toolbar, search
+        );
+        View playlistGlyph = includePlaylistAction
+            ? findToolbarGlyph(playlistAction)
+            : null;
+        if (includePlaylistAction && playlistGlyph == null) playlistGlyph = playlistAction;
+
+        View[] actions = includePlaylistAction
+            ? new View[] { search, settings, playlistAction }
+            : (playlistAction != null
+                ? new View[] { search, settings, playlistAction }
+                : new View[] { search, settings });
+        ViewGroup surface = findLowestCommonContainer(actions, libraryRoot);
         if (surface == null) surface = toolbar;
 
         if (state.toolbarSurfaceParent != surface) {
@@ -394,53 +430,266 @@ public final class LibraryThemeRefinementExtension {
             return;
         }
 
+        ArrayList<View> glyphs = new ArrayList<>();
+        glyphs.add(searchGlyph);
+        glyphs.add(settingsGlyph);
+        if (includePlaylistAction && playlistGlyph != null
+            && playlistGlyph.getWidth() > 0 && playlistGlyph.getHeight() > 0) {
+            glyphs.add(playlistGlyph);
+        }
+
         int[] parentPosition = new int[2];
-        int[] searchBounds = new int[4];
-        int[] settingsBounds = new int[4];
         surface.getLocationInWindow(parentPosition);
-        getToolbarGlyphBounds(searchGlyph, searchBounds);
-        getToolbarGlyphBounds(settingsGlyph, settingsBounds);
+        int left = Integer.MAX_VALUE;
+        int top = Integer.MAX_VALUE;
+        int right = Integer.MIN_VALUE;
+        int bottom = Integer.MIN_VALUE;
+        for (View glyph : glyphs) {
+            int[] bounds = new int[4];
+            getToolbarGlyphBounds(glyph, bounds);
+            left = Math.min(left, bounds[0] - parentPosition[0]);
+            top = Math.min(top, bounds[1] - parentPosition[1]);
+            right = Math.max(right, bounds[0] - parentPosition[0] + bounds[2]);
+            bottom = Math.max(bottom, bounds[1] - parentPosition[1] + bounds[3]);
+        }
 
-        int left = Math.min(searchBounds[0], settingsBounds[0]) - parentPosition[0];
-        int right = Math.max(
-            searchBounds[0] + searchBounds[2],
-            settingsBounds[0] + settingsBounds[2]
-        ) - parentPosition[0];
-        int top = Math.min(searchBounds[1], settingsBounds[1]) - parentPosition[1];
-        int bottom = Math.max(
-            searchBounds[1] + searchBounds[3],
-            settingsBounds[1] + settingsBounds[3]
-        ) - parentPosition[1];
+        // A tight 22dp glyph box + 5dp margins produces a genuinely compact pill.
+        // The earlier larger outer shape came from preserving the native parent
+        // background underneath our new capsule; that parent surface is now replaced.
+        int horizontalInset = dp(surface, 5);
+        int verticalInset = dp(surface, 4);
+        int[] targetInsets = new int[] {
+            Math.max(0, left - horizontalInset),
+            Math.max(0, top - verticalInset),
+            Math.max(0, surface.getWidth() - right - horizontalInset),
+            Math.max(0, surface.getHeight() - bottom - verticalInset)
+        };
 
-        // Compact but breathable margins around the two glyphs.
-        int horizontalInset = dp(surface, 9);
-        int verticalInset = dp(surface, 8);
-        int insetLeft = Math.max(0, left - horizontalInset);
-        int insetTop = Math.max(0, top - verticalInset);
-        int insetRight = Math.max(0, surface.getWidth() - right - horizontalInset);
-        int insetBottom = Math.max(0, surface.getHeight() - bottom - verticalInset);
+        animateToolbarPill(state, surface, targetInsets, top, bottom, verticalInset);
+        surface.setElevation(state.originalToolbarSurfaceElevation);
+    }
 
+    private static void updatePlaylistActionVisibility(
+        LibraryState state, View action, ViewGroup toolbar, View search
+    ) {
+        if (action != null && state.playlistCreateAction != action) {
+            restorePlaylistAction(state);
+            state.playlistCreateAction = action;
+            state.playlistCreateOriginalAlpha = action.getAlpha();
+            state.playlistCreateOriginalTranslationX = action.getTranslationX();
+            state.playlistCreateOriginalClickable = action.isClickable();
+            state.playlistCreateActionCaptured = true;
+            state.playlistActionWasVisible = false;
+        }
+
+        boolean visible = !state.playlistActionAnimatingOut
+            && isVisibleInToolbarBand(action, toolbar, search);
+        if (visible && !state.playlistActionWasVisible && action != null) {
+            animatePlaylistActionIn(state, action);
+        } else if (!visible && state.playlistActionWasVisible) {
+            animatePlaylistActionOut(state);
+        }
+        state.playlistActionWasVisible = visible;
+    }
+
+    private static boolean isVisibleInToolbarBand(View action, ViewGroup toolbar, View reference) {
+        if (action == null || action.getVisibility() != View.VISIBLE
+            || action.getWidth() <= 0 || action.getHeight() <= 0) return false;
+        Rect visible = new Rect();
+        if (!action.getGlobalVisibleRect(visible) || visible.isEmpty()) return false;
+
+        int[] actionLocation = new int[2];
+        int[] referenceLocation = new int[2];
+        action.getLocationInWindow(actionLocation);
+        reference.getLocationInWindow(referenceLocation);
+        int actionCenter = actionLocation[1] + action.getHeight() / 2;
+        int referenceCenter = referenceLocation[1] + reference.getHeight() / 2;
+        return Math.abs(actionCenter - referenceCenter) <= dp(toolbar, 52);
+    }
+
+    private static void animatePlaylistActionIn(LibraryState state, View action) {
+        if (!state.playlistCreateActionCaptured || action.getParent() == null) return;
+        state.playlistActionAnimatingOut = false;
+        action.animate().cancel();
+        action.setClickable(state.playlistCreateOriginalClickable);
+        action.setAlpha(0.0f);
+        action.setTranslationX(
+            state.playlistCreateOriginalTranslationX - dp(action, 8)
+        );
+        action.animate()
+            .alpha(state.playlistCreateOriginalAlpha)
+            .translationX(state.playlistCreateOriginalTranslationX)
+            .setDuration(180L)
+            .setInterpolator(new DecelerateInterpolator())
+            .start();
+    }
+
+    private static void animatePlaylistActionOut(LibraryState state) {
+        View action = state.playlistCreateAction;
+        if (action == null || !state.playlistCreateActionCaptured
+            || action.getParent() == null) return;
+
+        final int nativeVisibility = action.getVisibility();
+        final boolean nativeClickable = action.isClickable();
+        state.playlistActionExitVisibility = nativeVisibility;
+        state.playlistActionAnimatingOut = true;
+        action.animate().cancel();
+        if (nativeVisibility != View.VISIBLE) action.setVisibility(View.VISIBLE);
+        action.setClickable(false);
+        action.setAlpha(state.playlistCreateOriginalAlpha);
+        action.setTranslationX(state.playlistCreateOriginalTranslationX);
+        action.animate()
+            .alpha(0.0f)
+            .translationX(state.playlistCreateOriginalTranslationX - dp(action, 8))
+            .setDuration(160L)
+            .setInterpolator(new DecelerateInterpolator())
+            .withEndAction(() -> {
+                action.animate().cancel();
+                action.setAlpha(state.playlistCreateOriginalAlpha);
+                action.setTranslationX(state.playlistCreateOriginalTranslationX);
+                action.setClickable(nativeClickable);
+                if (action.getVisibility() == View.VISIBLE
+                    && nativeVisibility != View.VISIBLE) {
+                    action.setVisibility(nativeVisibility);
+                }
+                state.playlistActionAnimatingOut = false;
+                state.playlistActionExitVisibility = -1;
+            })
+            .start();
+    }
+
+    private static void restorePlaylistAction(LibraryState state) {
+        View action = state.playlistCreateAction;
+        if (action != null && state.playlistCreateActionCaptured) {
+            action.animate().cancel();
+            action.setAlpha(state.playlistCreateOriginalAlpha);
+            action.setTranslationX(state.playlistCreateOriginalTranslationX);
+            action.setClickable(state.playlistCreateOriginalClickable);
+            if (state.playlistActionAnimatingOut
+                && state.playlistActionExitVisibility >= 0) {
+                action.setVisibility(state.playlistActionExitVisibility);
+            }
+        }
+        state.playlistCreateAction = null;
+        state.playlistCreateOriginalAlpha = 1.0f;
+        state.playlistCreateOriginalTranslationX = 0.0f;
+        state.playlistCreateOriginalClickable = false;
+        state.playlistCreateActionCaptured = false;
+        state.playlistActionWasVisible = false;
+        state.playlistActionAnimatingOut = false;
+        state.playlistActionExitVisibility = -1;
+    }
+
+    private static View findPlaylistCreateAction(View view, ViewGroup root) {
+        if (view == null) return null;
+        if (view != root && isPlaylistCreateAction(view)) {
+            View clickable = resolveClickableAction(view, root);
+            if (clickable != null && clickable != root) return clickable;
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View found = findPlaylistCreateAction(group.getChildAt(i), root);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isPlaylistCreateAction(View view) {
+        String resourceName = "";
+        if (view.getId() != View.NO_ID) {
+            try {
+                resourceName = view.getResources().getResourceEntryName(view.getId())
+                    .toLowerCase(java.util.Locale.ROOT);
+            } catch (RuntimeException ignored) {
+                // Dynamically generated IDs have no resource entry name.
+            }
+        }
+        CharSequence description = view.getContentDescription();
+        CharSequence tooltip = view.getTooltipText();
+        String label = ((description == null ? "" : description.toString()) + " "
+            + (tooltip == null ? "" : tooltip.toString()))
+            .toLowerCase(java.util.Locale.ROOT);
+        String identity = resourceName + " " + label;
+        boolean playlist = identity.contains("playlist");
+        boolean create = identity.contains("create")
+            || identity.contains("add")
+            || identity.contains("new");
+        return playlist && create;
+    }
+
+    private static void animateToolbarPill(
+        LibraryState state,
+        ViewGroup surface,
+        int[] targetInsets,
+        int glyphTop,
+        int glyphBottom,
+        int verticalInset
+    ) {
+        if (state.toolbarPillInsets == null) {
+            state.toolbarPillInsets = targetInsets.clone();
+            state.targetToolbarPillInsets = targetInsets.clone();
+            applyToolbarPillBackground(state, surface, targetInsets, glyphTop, glyphBottom, verticalInset);
+            return;
+        }
+        if (state.targetToolbarPillInsets != null
+            && java.util.Arrays.equals(state.targetToolbarPillInsets, targetInsets)) {
+            return;
+        }
+
+        if (state.toolbarPillAnimator != null) state.toolbarPillAnimator.cancel();
+        int[] start = state.toolbarPillInsets.clone();
+        int[] end = targetInsets.clone();
+        state.targetToolbarPillInsets = end.clone();
+
+        ValueAnimator animator = ValueAnimator.ofFloat(0.0f, 1.0f);
+        state.toolbarPillAnimator = animator;
+        animator.setDuration(190L);
+        animator.setInterpolator(new DecelerateInterpolator());
+        animator.addUpdateListener(valueAnimator -> {
+            float fraction = ((Float) valueAnimator.getAnimatedValue()).floatValue();
+            int[] current = new int[4];
+            for (int i = 0; i < 4; i++) {
+                current[i] = Math.round(start[i] + (end[i] - start[i]) * fraction);
+            }
+            state.toolbarPillInsets = current;
+            applyToolbarPillBackground(
+                state, surface, current, glyphTop, glyphBottom, verticalInset
+            );
+        });
+        animator.start();
+    }
+
+    private static void applyToolbarPillBackground(
+        LibraryState state,
+        ViewGroup surface,
+        int[] insets,
+        int glyphTop,
+        int glyphBottom,
+        int verticalInset
+    ) {
         GradientDrawable capsule = new GradientDrawable();
         capsule.setShape(GradientDrawable.RECTANGLE);
         capsule.setColor(Color.argb(32, 255, 255, 255));
-        float pillRadius = (bottom - top + verticalInset * 2) * 0.5f;
-        capsule.setCornerRadius(pillRadius);
+        float pillHeight = Math.max(dp(surface, 28),
+            glyphBottom - glyphTop + verticalInset * 2.0f);
+        capsule.setCornerRadius(pillHeight * 0.5f);
         capsule.setStroke(dp(surface, 1), Color.argb(46, 255, 255, 255));
 
         Drawable pill = new InsetDrawable(
-            capsule, insetLeft, insetTop, insetRight, insetBottom
+            capsule, insets[0], insets[1], insets[2], insets[3]
         );
-
-        Drawable original = state.originalToolbarSurfaceBackground;
-        if (original != null) {
+        // Preserve the actual Aurora drawable beneath the capsule if the
+        // common parent is the full Library root. Never layer the old toolbar
+        // background under our new pill; it is the large shape we are removing.
+        if (surface == state.root.get() && state.auroraBackground != null) {
             state.appliedToolbarSurfaceBackground =
-                new LayerDrawable(new Drawable[] { original, pill });
+                new LayerDrawable(new Drawable[] { state.auroraBackground, pill });
         } else {
             state.appliedToolbarSurfaceBackground = pill;
         }
         surface.setBackground(state.appliedToolbarSurfaceBackground);
-        // InsetDrawable contributes its bounds as drawable padding. Keep the
-        // actual toolbar geometry fixed while changing only the visible surface.
         if (state.toolbarSurfacePaddingCaptured) {
             surface.setPaddingRelative(
                 state.originalToolbarPaddingStart,
@@ -449,9 +698,27 @@ public final class LibraryThemeRefinementExtension {
                 state.originalToolbarPaddingBottom
             );
         }
-        // Do not elevate the individual buttons; the common capsule is the only
-        // new surface and sits at the toolbar's existing elevation.
         surface.setElevation(state.originalToolbarSurfaceElevation);
+    }
+
+    private static ViewGroup findLowestCommonContainer(View[] actions, ViewGroup root) {
+        if (actions == null || actions.length == 0 || actions[0] == null) return root;
+        View current = actions[0].getParent() instanceof View
+            ? (View) actions[0].getParent()
+            : null;
+        while (current instanceof ViewGroup) {
+            boolean containsAll = true;
+            for (View action : actions) {
+                if (action == null || !isDescendantOf(action, current)) {
+                    containsAll = false;
+                    break;
+                }
+            }
+            if (containsAll) return (ViewGroup) current;
+            if (current == root || !(current.getParent() instanceof View)) break;
+            current = (View) current.getParent();
+        }
+        return root;
     }
 
     /**
@@ -470,8 +737,8 @@ public final class LibraryThemeRefinementExtension {
                 width - image.getPaddingLeft() - image.getPaddingRight());
             int contentHeight = Math.max(0,
                 height - image.getPaddingTop() - image.getPaddingBottom());
-            int visualWidth = Math.min(contentWidth, dp(glyph, 24));
-            int visualHeight = Math.min(contentHeight, dp(glyph, 24));
+            int visualWidth = Math.min(contentWidth, dp(glyph, 22));
+            int visualHeight = Math.min(contentHeight, dp(glyph, 22));
             output[0] = location[0] + image.getPaddingLeft()
                 + Math.max(0, (contentWidth - visualWidth) / 2);
             output[1] = location[1] + image.getPaddingTop()
@@ -585,6 +852,10 @@ public final class LibraryThemeRefinementExtension {
     }
 
     private static void restoreToolbarSurface(LibraryState state) {
+        if (state.toolbarPillAnimator != null) {
+            state.toolbarPillAnimator.cancel();
+            state.toolbarPillAnimator = null;
+        }
         if (state.toolbarSurfaceParent != null && state.toolbarSurfaceCaptured) {
             if (state.toolbarSurfaceParent.getBackground()
                 == state.appliedToolbarSurfaceBackground) {
@@ -603,6 +874,8 @@ public final class LibraryThemeRefinementExtension {
         state.toolbarSurfaceParent = null;
         state.originalToolbarSurfaceBackground = null;
         state.appliedToolbarSurfaceBackground = null;
+        state.toolbarPillInsets = null;
+        state.targetToolbarPillInsets = null;
         state.originalToolbarSurfaceElevation = 0.0f;
         state.originalToolbarPaddingStart = 0;
         state.originalToolbarPaddingTop = 0;
@@ -1109,6 +1382,7 @@ public final class LibraryThemeRefinementExtension {
         if (state.toolbar != null && state.toolbarLayoutListener != null) {
             state.toolbar.removeOnLayoutChangeListener(state.toolbarLayoutListener);
         }
+        restorePlaylistAction(state);
         restoreToolbarSurface(state);
 
         for (Map.Entry<View, Drawable> entry

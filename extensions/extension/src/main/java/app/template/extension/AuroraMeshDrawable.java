@@ -10,7 +10,8 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.LinearGradient;
 import android.graphics.drawable.Drawable;
-import android.os.SystemClock;
+import android.os.Handler;
+import android.os.Looper;
 
 import java.util.ArrayList;
 import java.util.WeakHashMap;
@@ -29,8 +30,11 @@ public final class AuroraMeshDrawable extends Drawable {
     private static final WeakHashMap<AuroraMeshDrawable, Boolean> INSTANCES =
         new WeakHashMap<>();
 
-    private static final int FRAME_INTERVAL_MS = 140;
+    // 30fps keeps the drift fluid on 60/120Hz devices without excessive work.
+    private static final int FRAME_INTERVAL_MS = 32;
+    private static final float PHASE_STEP = 0.022f;
     private static final float TWO_PI = (float) (Math.PI * 2.0f);
+    private static final Handler FRAME_HANDLER = new Handler(Looper.getMainLooper());
 
     private static final int[] FALLBACK_COLORS = {
         Color.rgb(38, 104, 126),
@@ -62,7 +66,7 @@ public final class AuroraMeshDrawable extends Drawable {
             frameScheduled = false;
             if (!motionEnabled || !isVisible() || getCallback() == null) return;
 
-            phase += 0.012f;
+            phase += PHASE_STEP;
             if (phase >= TWO_PI) phase -= TWO_PI;
             invalidateSelf();
             scheduleNextFrame();
@@ -144,12 +148,12 @@ public final class AuroraMeshDrawable extends Drawable {
     private void scheduleNextFrame() {
         if (!motionEnabled || !isVisible() || getCallback() == null || frameScheduled) return;
         frameScheduled = true;
-        scheduleSelf(frameRunnable, SystemClock.uptimeMillis() + FRAME_INTERVAL_MS);
+        FRAME_HANDLER.postDelayed(frameRunnable, FRAME_INTERVAL_MS);
     }
 
     private void stopFrames() {
         if (frameScheduled) {
-            unscheduleSelf(frameRunnable);
+            FRAME_HANDLER.removeCallbacks(frameRunnable);
             frameScheduled = false;
         }
     }
@@ -169,6 +173,9 @@ public final class AuroraMeshDrawable extends Drawable {
     public void draw(Canvas canvas) {
         Rect bounds = getBounds();
         if (bounds.isEmpty()) return;
+        // A Drawable callback may become available only after the host View
+        // attaches. The first draw is therefore also a safe animation start point.
+        if (motionEnabled) scheduleNextFrame();
 
         int save = canvas.save();
         canvas.translate(bounds.left, bounds.top);
@@ -183,9 +190,11 @@ public final class AuroraMeshDrawable extends Drawable {
 
         Bitmap source = blurredArtwork;
         if (source != null && !source.isRecycled()) {
-            float driftX = motionEnabled ? (float) Math.sin(phase) * width * 0.018f : 0.0f;
-            float driftY = motionEnabled ? (float) Math.cos(phase * 0.78f) * height * 0.014f : 0.0f;
-            float scale = motionEnabled ? 1.055f : 1.0f;
+            // About a nine-second cycle: visibly alive, but still slow enough
+            // to remain a calm atmospheric background rather than an animation effect.
+            float driftX = motionEnabled ? (float) Math.sin(phase) * width * 0.030f : 0.0f;
+            float driftY = motionEnabled ? (float) Math.cos(phase * 0.78f) * height * 0.024f : 0.0f;
+            float scale = motionEnabled ? 1.080f : 1.0f;
             float drawWidth = width * scale;
             float drawHeight = height * scale;
             destination.set(
