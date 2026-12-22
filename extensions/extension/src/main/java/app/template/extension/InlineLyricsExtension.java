@@ -1375,7 +1375,7 @@ public final class InlineLyricsExtension {
         // An attached Full Player root can remain in memory after collapse.
         // Only trust it while it is actually shown; otherwise its old album art
         // would permanently override the current Mini Player cover in the Library.
-        if (fullRoot != null && fullRoot.isAttachedToWindow()
+        if (fullPlayerSceneActive && fullRoot != null && fullRoot.isAttachedToWindow()
             && fullRoot.isShown() && fullRoot.getWindowVisibility() == View.VISIBLE
             && fullRoot.getAlpha() > 0.05f) {
             ImageView image = findLargestArtworkView(fullRoot, new long[] {0L});
