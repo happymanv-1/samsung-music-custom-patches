@@ -327,6 +327,10 @@ public final class FullPlayerReplacementExtension {
     ) {
         Context context = root.getContext();
         FrameLayout surface = new FrameLayout(context);
+        // Samsung applies ConstraintSet to controller_root during the scene
+        // transition. Every direct child of a ConstraintLayout must have an ID.
+        // Generate one before insertion; NO_ID here crashes in transition end.
+        surface.setId(View.generateViewId());
         surface.setClipChildren(false);
         surface.setClipToPadding(false);
         surface.setBackgroundColor(Color.rgb(12, 16, 22));
