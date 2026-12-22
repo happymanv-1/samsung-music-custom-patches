@@ -526,13 +526,10 @@ public final class InlineLyricsExtension {
         if (startingNewScene) {
             // Treat every new Full Player presentation as a clean layout session.
             // This also covers Samsung reusing the same root after swipe-dismiss.
-            lyricsCardExpanded = false;
             dismissLyricsPanel();
             ViewGroup staleRoot = previousRoot != null ? previousRoot : root;
             removeRootAttachListener(staleRoot);
             detach(staleRoot);
-            if (staleRoot != root) restorePlayerHeaderLift(root);
-            else restorePlayerHeaderLift(staleRoot);
         }
 
         final long requestGeneration = ++fullPlayerAttachGeneration;
@@ -608,15 +605,10 @@ public final class InlineLyricsExtension {
 
         activeRoot = root;
         activeText = nextText;
-        ImageView fullLyricsButton = FULL_LYRICS_BUTTONS.get(root);
-        if (fullLyricsButton != null) {
-            fullLyricsButton.setVisibility(lyricsCardExpanded ? View.VISIBLE : View.GONE);
-        }
         FrameLayout overlay = OVERLAYS.get(root);
         if (overlay != null) {
             ensureCardPositionObserver(root, overlayHost, overlay, nextText);
         }
-        if (lyricsCardExpanded) setPlayerHeaderLift(root, true);
         loadGlassSettings(root.getContext());
 
         // FullPlayer.k.u() is hooked at its return point as well. This attach-time
@@ -718,10 +710,8 @@ public final class InlineLyricsExtension {
         ViewGroup root = fullPlayerRootRef.get();
         if (root == null) root = sceneContainer;
         fullPlayerSceneActive = false;
-        lyricsCardExpanded = false;
         dismissLyricsPanel();
         if (root != null) {
-            restorePlayerHeaderLift(root);
             Log.i(TAG, "Full Player scene detaching; closing lyrics panel and removing inline overlay");
             detach(root);
         }
@@ -732,7 +722,6 @@ public final class InlineLyricsExtension {
         if (controller == null || activeFullPlayerController.get() != controller) return;
 
         fullPlayerSceneActive = false;
-        lyricsCardExpanded = false;
         dismissLyricsPanel();
         ViewGroup root = fullPlayerRootRef.get();
         if (root != null) {
@@ -845,13 +834,6 @@ public final class InlineLyricsExtension {
     /** Called after Samsung Music finishes loading a lyric model. */
     public static void setLyrics(Object model) {
         lyricsModel = model;
-        lyricsCardExpanded = false;
-        ViewGroup currentRoot = activeRoot;
-        if (currentRoot != null) {
-            restorePlayerHeaderLift(currentRoot);
-            ImageView fullLyricsButton = FULL_LYRICS_BUTTONS.get(currentRoot);
-            if (fullLyricsButton != null) fullLyricsButton.setVisibility(View.GONE);
-        }
         latestCardLyric = "";
         latestCardLineIndex = Integer.MIN_VALUE;
         lastRenderedLineIndex = Integer.MIN_VALUE;
@@ -864,20 +846,17 @@ public final class InlineLyricsExtension {
             scheduleGlassTintUpdate(root, 120L);
         }
         MAIN.post(() -> {
-            if (lyricsPanelOpen) rebuildLyricsPanelRows();
+            if (lyricsPanelOpen) {
+                rebuildLyricsPanelRows();
+                refreshLyricsPanelArtwork();
+            }
         });
+        MAIN.postDelayed(InlineLyricsExtension::refreshLyricsPanelArtwork, 220L);
     }
 
     /** Clears the active model when a new track starts. */
     public static void clearLyrics() {
         lyricsModel = null;
-        lyricsCardExpanded = false;
-        ViewGroup currentRoot = activeRoot;
-        if (currentRoot != null) {
-            restorePlayerHeaderLift(currentRoot);
-            ImageView fullLyricsButton = FULL_LYRICS_BUTTONS.get(currentRoot);
-            if (fullLyricsButton != null) fullLyricsButton.setVisibility(View.GONE);
-        }
         latestCardLyric = "";
         latestCardLineIndex = Integer.MIN_VALUE;
         TextView textView = activeText;
@@ -977,19 +956,14 @@ public final class InlineLyricsExtension {
         textView.setTextSize(15.0f);
         textView.setGravity(Gravity.CENTER);
         textView.setMaxLines(4);
+        textView.setMinLines(4);
         textView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         textView.setLineSpacing(dp(context, 3), 1.02f);
         textView.setPadding(dp(context, 18), dp(context, 10), dp(context, 18), dp(context, 10));
         textView.setClickable(true);
         textView.setFocusable(true);
-        textView.setContentDescription(
-            "Lyrics card. Tap to expand or collapse. Long press to open full lyrics."
-        );
-        textView.setOnClickListener(v -> toggleLyricsCardExpanded());
-        textView.setOnLongClickListener(v -> {
-            openNativeLyrics();
-            return true;
-        });
+        textView.setContentDescription("Three-line lyrics preview. Tap to open full lyrics.");
+        textView.setOnClickListener(v -> openNativeLyrics());
         textView.setVisibility(View.GONE);
         textView.setShadowLayer(
             dp(context, 1),
@@ -1025,45 +999,8 @@ public final class InlineLyricsExtension {
         // metadata/action-row gap on every attach and layout pass.
         textParams.topMargin = dp(context, 8);
         overlay.addView(textView, textParams);
-        ensureFullLyricsButton(root, overlay);
 
         return textView;
-    }
-
-    private static void ensureFullLyricsButton(ViewGroup root, FrameLayout overlay) {
-        ImageView existing = FULL_LYRICS_BUTTONS.get(root);
-        if (existing != null && existing.getParent() == overlay) return;
-
-        Context context = overlay.getContext();
-        ImageView button = new ImageView(context);
-        button.setImageDrawable(new FullLyricsListDrawable());
-        button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        int iconPadding = dp(context, 8);
-        button.setPadding(iconPadding, iconPadding, iconPadding, iconPadding);
-
-        GradientDrawable surface = new GradientDrawable();
-        surface.setShape(GradientDrawable.RECTANGLE);
-        surface.setColor(Color.argb(48, 255, 255, 255));
-        surface.setCornerRadius(dp(context, 11));
-        surface.setStroke(dp(context, 1), Color.argb(52, 255, 255, 255));
-        button.setBackground(surface);
-        button.setClickable(true);
-        button.setFocusable(true);
-        button.setContentDescription("Open full lyrics");
-        button.setOnClickListener(view -> openNativeLyrics());
-        button.setVisibility(lyricsCardExpanded ? View.VISIBLE : View.GONE);
-        button.setElevation(dp(context, 8));
-
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
-            dp(context, 34),
-            dp(context, 34),
-            Gravity.TOP | Gravity.END
-        );
-        // CardPositionObserver aligns this shortcut to the card's lower-right edge.
-        params.rightMargin = dp(context, 18);
-        params.topMargin = dp(context, 8);
-        overlay.addView(button, params);
-        FULL_LYRICS_BUTTONS.put(root, button);
     }
 
     /**
@@ -1513,8 +1450,6 @@ public final class InlineLyricsExtension {
 
         if (fullPlayerRootRef.get() == root) {
             dismissLyricsPanel();
-            lyricsCardExpanded = false;
-            restorePlayerHeaderLift(root);
         }
 
         // The native Samsung LyricsView is never reparented or modified by this extension.
@@ -1535,7 +1470,6 @@ public final class InlineLyricsExtension {
 
     private static void removeOverlay(ViewGroup root) {
         FrameLayout overlay = OVERLAYS.remove(root);
-        FULL_LYRICS_BUTTONS.remove(root);
         ViewGroup host = OVERLAY_HOSTS.remove(root);
         if (host != null) releaseCardPositionObserver(host);
         if (host == null && overlay != null && overlay.getParent() instanceof ViewGroup) {
@@ -1625,7 +1559,7 @@ public final class InlineLyricsExtension {
         int count = ((Number) invoke(model, "getCount", new Class<?>[]{})).intValue();
         StringBuilder lines = new StringBuilder();
         int appended = 0;
-        for (int i = 0; i < count && appended < 2; i++) {
+        for (int i = 0; i < count && appended < 3; i++) {
             Object line = invoke(model, "t0", new Class<?>[]{int.class}, i);
             if (line == null) continue;
             String value = line.toString().trim();
@@ -1651,120 +1585,13 @@ public final class InlineLyricsExtension {
         if (lineIndex != lastRenderedLineIndex) {
             Log.i(TAG, "Rendered Aurora lyric capsule; index=" + lineIndex
                 + ", chars=" + latestCardLyric.length()
-                + ", expanded=" + lyricsCardExpanded);
+                + ", lines=" + (lineIndex >= 0 ? 3 : "plain");
             lastRenderedLineIndex = lineIndex;
         }
         lastRenderFailureSignature = null;
         if (textView.getVisibility() != View.VISIBLE) {
             textView.setVisibility(View.VISIBLE);
         }
-    }
-
-    private static void toggleLyricsCardExpanded() {
-        lyricsCardExpanded = !lyricsCardExpanded;
-        TextView card = activeText;
-        ViewGroup root = activeRoot;
-        FrameLayout overlay = root == null ? null : OVERLAYS.get(root);
-        ImageView fullLyricsButton = root == null ? null : FULL_LYRICS_BUTTONS.get(root);
-        if (fullLyricsButton != null) {
-            fullLyricsButton.setVisibility(lyricsCardExpanded ? View.VISIBLE : View.GONE);
-        }
-
-        if (overlay != null && overlay.isLaidOut()) {
-            TransitionManager.beginDelayedTransition(
-                overlay,
-                new AutoTransition().setDuration(190L)
-            );
-        }
-        if (card != null && latestCardLyric != null && !latestCardLyric.isEmpty()) {
-            showCardText(card, latestCardLyric, latestCardLineIndex);
-        }
-
-        if (root != null) {
-            setPlayerHeaderLift(root, lyricsCardExpanded);
-            scheduleCardPositionRefresh(root, lyricsCardExpanded);
-        }
-    }
-
-    private static void setPlayerHeaderLift(ViewGroup root, boolean lifted) {
-        if (root == null) return;
-        ArrayList<ShiftedPlayerView> shifted = PLAYER_HEADER_SHIFTS.get(root);
-        if (shifted == null) {
-            shifted = new ArrayList<>();
-            View album = root.findViewById(ALBUM_PAGER_VIEW_ID);
-            if (album == null || album.getVisibility() != View.VISIBLE) {
-                album = root.findViewById(ALBUM_TRANSITION_VIEW_ID);
-            }
-            addShiftedPlayerView(
-                shifted, album, dp(root.getContext(), ALBUM_HEADER_LIFT_DP)
-            );
-            addShiftedPlayerView(
-                shifted, root.findViewById(PLAYER_TITLE_VIEW_ID),
-                dp(root.getContext(), METADATA_HEADER_LIFT_DP)
-            );
-            addShiftedPlayerView(
-                shifted, root.findViewById(ARTIST_VIEW_ID),
-                dp(root.getContext(), METADATA_HEADER_LIFT_DP)
-            );
-            if (shifted.isEmpty()) return;
-            PLAYER_HEADER_SHIFTS.put(root, shifted);
-        }
-
-        for (ShiftedPlayerView item : shifted) {
-            View view = item.view.get();
-            if (view == null) continue;
-            view.animate().cancel();
-            view.animate()
-                .translationY(item.originalTranslationY
-                    - (lifted ? item.liftPx : 0.0f))
-                .setDuration(PLAYER_HEADER_ANIMATION_MS)
-                .setInterpolator(new DecelerateInterpolator())
-                .start();
-        }
-    }
-
-    private static void addShiftedPlayerView(
-        ArrayList<ShiftedPlayerView> output, View view, float liftPx
-    ) {
-        if (view == null || view.getVisibility() != View.VISIBLE
-            || view.getWidth() <= 0 || view.getHeight() <= 0) return;
-        for (ShiftedPlayerView existing : output) {
-            if (existing.view.get() == view) return;
-        }
-        output.add(new ShiftedPlayerView(view, liftPx));
-    }
-
-    private static void restorePlayerHeaderLift(ViewGroup root) {
-        if (root == null) return;
-        ArrayList<ShiftedPlayerView> shifted = PLAYER_HEADER_SHIFTS.remove(root);
-        if (shifted == null) return;
-        for (ShiftedPlayerView item : shifted) {
-            View view = item.view.get();
-            if (view == null) continue;
-            view.animate().cancel();
-            view.setTranslationY(item.originalTranslationY);
-        }
-    }
-
-    private static void scheduleCardPositionRefresh(
-        ViewGroup playerRoot, boolean expectedExpandedState
-    ) {
-        MAIN.postDelayed(() -> {
-            if (playerRoot != activeRoot
-                || lyricsCardExpanded != expectedExpandedState) return;
-            FrameLayout overlay = OVERLAYS.get(playerRoot);
-            ViewGroup host = OVERLAY_HOSTS.get(playerRoot);
-            if (overlay != null && overlay.isLaidOut()) {
-                TransitionManager.beginDelayedTransition(
-                    overlay,
-                    new AutoTransition().setDuration(190L)
-                );
-            }
-            CardPositionObserver observer = host == null
-                ? null
-                : POSITION_OBSERVERS.get(host);
-            if (observer != null) observer.refreshPosition();
-        }, PLAYER_HEADER_ANIMATION_MS + 24L);
     }
 
     /**
