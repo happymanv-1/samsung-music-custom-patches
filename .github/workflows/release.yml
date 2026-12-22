@@ -91,12 +91,12 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
       - name: Build candidate Morphe bundle
-        run: ./gradlew -Pversion=1.0.0-dev.51 :patches:buildAndroid --no-daemon
+        run: ./gradlew -Pversion=1.0.0-dev.52 :patches:buildAndroid --no-daemon
 
-      - name: Upload Dev51 Full Player diagnostics candidate bundle
+      - name: Upload Dev52 Full Player controller-root candidate bundle
         uses: actions/upload-artifact@v4
         with:
-          name: dev51-full-player-diagnostics-mpp
+          name: dev52-full-player-controller-root-mpp
           path: patches/build/libs/patches-1.0.0-dev.51.mpp
           if-no-files-found: error
           retention-days: 7
