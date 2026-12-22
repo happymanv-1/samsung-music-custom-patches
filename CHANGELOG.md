@@ -1,3 +1,9 @@
+## [1.0.0-dev.35](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.34...v1.0.0-dev.35) (2026-12-22)
+
+### ✨ New Features
+
+* **aurora:** add integrated Aurora Glass experience ([#20](https://github.com/happymanv-1/samsung-music-custom-patches/issues/20)) ([e273fe1](https://github.com/happymanv-1/samsung-music-custom-patches/commit/e273fe1cf997bbdc1f6b911d729e8659812d016e))
+
 ## [1.0.0-dev.34](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.33...v1.0.0-dev.34) (2026-12-21)
 
 ### 🐛 Bug Fixes
