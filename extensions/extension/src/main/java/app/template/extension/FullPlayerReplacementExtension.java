@@ -26,6 +26,7 @@ import android.widget.TextView;
 
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -108,6 +109,7 @@ public final class FullPlayerReplacementExtension {
         final WeakReference<ViewGroup> sceneHost;
         final WeakReference<ViewGroup> root;
         final WeakReference<ViewGroup> contentRoot;
+        WeakReference<View> nativeArtworkRoot = new WeakReference<>(null);
         final ArrayList<NativeViewRecord> movedViews = new ArrayList<>();
         final ArrayList<HiddenViewRecord> hiddenViews = new ArrayList<>();
         final ArrayList<Runnable> pending = new ArrayList<>();
@@ -275,6 +277,9 @@ public final class FullPlayerReplacementExtension {
 
         PlayerState state = new PlayerState(controller, sceneHost, root, contentRoot);
         state.nativeSeekBar = seek;
+        // Artwork must come from the Full Player album pager/transition host,
+        // never from an unrelated account/avatar image elsewhere in the scene.
+        state.nativeArtworkRoot = new WeakReference<>(albumPager);
         STATES.put(root, state);
         activeState = state;
 
@@ -340,13 +345,12 @@ public final class FullPlayerReplacementExtension {
         surface.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         state.surface = surface;
 
-        ViewGroup.MarginLayoutParams surfaceParams =
-            new ViewGroup.MarginLayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            );
-        surfaceParams.topMargin = state.topInsetPx;
-        surfaceParams.bottomMargin = dp(context, 6);
+        ViewGroup.LayoutParams surfaceParams =
+            createSurfaceLayoutParams(context, contentRoot, state.topInsetPx);
+        if (surfaceParams == null) {
+            Log.w(TAG, "Replacement skipped: could not create safe content-root layout params");
+            return false;
+        }
         contentRoot.addView(surface, surfaceParams);
 
         ScrollView scroll = new ScrollView(context);
@@ -361,7 +365,10 @@ public final class FullPlayerReplacementExtension {
 
         LinearLayout column = new LinearLayout(context);
         column.setOrientation(LinearLayout.VERTICAL);
-        column.setGravity(Gravity.CENTER_HORIZONTAL);
+        // fillViewport makes the column at least as tall as the visible player
+        // area. Centering vertically prevents the artwork/lyrics/transport stack
+        // from bunching against the top when the full content fits on screen.
+        column.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL);
         column.setClipChildren(false);
         column.setPadding(dp(context, 18), dp(context, 8), dp(context, 18), dp(context, 12));
         scroll.addView(column, new ScrollView.LayoutParams(
@@ -550,6 +557,11 @@ public final class FullPlayerReplacementExtension {
             state.movedViews.add(record);
         }
 
+        // Samsung may still be fading/animating these controls when the hook
+        // runs. Cancel the outgoing view animation before detaching, otherwise
+        // the moved control can retain alpha=0 while its click target still works.
+        nativeView.animate().cancel();
+        nativeView.clearAnimation();
         ViewGroup parent = (ViewGroup) nativeView.getParent();
         parent.removeView(nativeView);
 
@@ -571,7 +583,15 @@ public final class FullPlayerReplacementExtension {
             Gravity.CENTER
         );
         slot.addView(nativeView, nativeParams);
-        nativeView.setVisibility(record.visibility);
+        // These are the visible controls in the replacement player. Preserve
+        // click listeners/state, but do not preserve a transient INVISIBLE/GONE
+        // or alpha=0 scene-transition state captured at reparent time.
+        nativeView.setVisibility(View.VISIBLE);
+        nativeView.setAlpha(1.0f);
+        nativeView.setTranslationX(0.0f);
+        nativeView.setTranslationY(0.0f);
+        nativeView.setScaleX(1.0f);
+        nativeView.setScaleY(1.0f);
     }
 
     private static NativeViewRecord findRecord(PlayerState state, View view) {
@@ -640,7 +660,7 @@ public final class FullPlayerReplacementExtension {
             if (titleSource != null) state.title.setText(titleSource.getText());
             if (artistSource != null) state.artist.setText(artistSource.getText());
 
-            ImageView source = findLargestArtwork(root);
+            ImageView source = findAlbumArtwork(state);
             Drawable drawable = source == null ? null : source.getDrawable();
             if (source != null && drawable != null
                 && (forceArtwork || drawable != state.lastArtworkDrawable
@@ -971,6 +991,25 @@ public final class FullPlayerReplacementExtension {
         }
     }
 
+    private static ImageView findAlbumArtwork(PlayerState state) {
+        View artworkHost = state.nativeArtworkRoot == null
+            ? null : state.nativeArtworkRoot.get();
+        ImageView source = findLargestArtwork(artworkHost);
+        if (source != null) return source;
+
+        // Some Samsung builds place the animated cover in a sibling transition
+        // host rather than inside the pager. Restrict fallback to that known
+        // album-art host; never scan the whole player tree (which can pick avatars).
+        ViewGroup root = state.root.get();
+        if (root != null) {
+            source = findLargestArtwork(root.findViewById(ALBUM_TRANSITION_ID));
+        }
+        if (source == null) {
+            Log.w(TAG, "No album-art ImageView found inside the Full Player album hosts");
+        }
+        return source;
+    }
+
     private static ImageView findLargestArtwork(View view) {
         ImageView[] best = new ImageView[] {null};
         long[] area = new long[] {0L};
@@ -1099,6 +1138,62 @@ public final class FullPlayerReplacementExtension {
                 return new ViewGroup.LayoutParams(params);
             }
         }
+    }
+
+    private static ViewGroup.LayoutParams createSurfaceLayoutParams(
+        Context context, ViewGroup parent, int topInsetPx
+    ) {
+        String parentName = parent.getClass().getName();
+        if (parentName.contains("ConstraintLayout")) {
+            try {
+                // ConstraintLayout does not position MATCH_PARENT children like
+                // FrameLayout. Use MATCH_CONSTRAINT plus four parent anchors.
+                // Reflection avoids a compile-time dependency on Samsung's
+                // bundled ConstraintLayout version inside the extension module.
+                ClassLoader loader = parent.getClass().getClassLoader();
+                Class<?> paramsClass = Class.forName(
+                    "androidx.constraintlayout.widget.ConstraintLayout$LayoutParams",
+                    true, loader
+                );
+                Constructor<?> constructor = paramsClass.getConstructor(int.class, int.class);
+                ViewGroup.LayoutParams params =
+                    (ViewGroup.LayoutParams) constructor.newInstance(0, 0);
+                setConstraint(params, "leftToLeft", 0);
+                setConstraint(params, "rightToRight", 0);
+                setConstraint(params, "topToTop", 0);
+                setConstraint(params, "bottomToBottom", 0);
+                if (params instanceof ViewGroup.MarginLayoutParams) {
+                    ViewGroup.MarginLayoutParams margins =
+                        (ViewGroup.MarginLayoutParams) params;
+                    margins.topMargin = topInsetPx;
+                    margins.bottomMargin = dp(context, 6);
+                }
+                return params;
+            } catch (Throwable error) {
+                Log.e(TAG, "Could not create anchored ConstraintLayout params", error);
+                return null;
+            }
+        }
+
+        if (parent instanceof FrameLayout) {
+            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                Gravity.TOP | Gravity.START
+            );
+            params.topMargin = topInsetPx;
+            params.bottomMargin = dp(context, 6);
+            return params;
+        }
+
+        // findSafeContentContainer() limits this path to supported parents.
+        return null;
+    }
+
+    private static void setConstraint(Object params, String fieldName, int value)
+        throws ReflectiveOperationException {
+        Field field = params.getClass().getField(fieldName);
+        field.setInt(params, value);
     }
 
     private static int dp(Context context, float value) {
