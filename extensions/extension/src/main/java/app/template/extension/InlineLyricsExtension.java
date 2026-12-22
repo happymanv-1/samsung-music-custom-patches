@@ -297,6 +297,7 @@ public final class InlineLyricsExtension {
     private static final class CardPositionObserver {
         private final WeakReference<ViewGroup> playerRootRef;
         private final WeakReference<ViewGroup> overlayHostRef;
+        private final WeakReference<FrameLayout> overlayRef;
         private final WeakReference<TextView> cardRef;
         private final WeakReference<View> fullLyricsButtonRef;
         private final ArrayList<WeakReference<View>> actionAnchors = new ArrayList<>();
@@ -306,6 +307,10 @@ public final class InlineLyricsExtension {
                 updateAnchorAndPosition();
 
         private final View.OnLayoutChangeListener hostLayoutListener =
+            (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
+                updatePosition();
+
+        private final View.OnLayoutChangeListener overlayLayoutListener =
             (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
                 updatePosition();
 
@@ -320,22 +325,29 @@ public final class InlineLyricsExtension {
         CardPositionObserver(
             ViewGroup playerRoot,
             ViewGroup overlayHost,
+            FrameLayout overlay,
             TextView card,
             View fullLyricsButton
         ) {
             playerRootRef = new WeakReference<>(playerRoot);
             overlayHostRef = new WeakReference<>(overlayHost);
+            overlayRef = new WeakReference<>(overlay);
             cardRef = new WeakReference<>(card);
             fullLyricsButtonRef = new WeakReference<>(fullLyricsButton);
             playerRoot.addOnLayoutChangeListener(rootLayoutListener);
             overlayHost.addOnLayoutChangeListener(hostLayoutListener);
+            overlay.addOnLayoutChangeListener(overlayLayoutListener);
             card.addOnLayoutChangeListener(cardLayoutListener);
             updateAnchorAndPosition();
         }
 
-        boolean belongsTo(ViewGroup playerRoot, ViewGroup overlayHost, TextView card) {
+        boolean belongsTo(
+            ViewGroup playerRoot, ViewGroup overlayHost,
+            FrameLayout overlay, TextView card
+        ) {
             return playerRootRef.get() == playerRoot
                 && overlayHostRef.get() == overlayHost
+                && overlayRef.get() == overlay
                 && cardRef.get() == card;
         }
 
@@ -400,11 +412,13 @@ public final class InlineLyricsExtension {
         private void updatePosition() {
             ViewGroup playerRoot = playerRootRef.get();
             ViewGroup overlayHost = overlayHostRef.get();
+            FrameLayout overlay = overlayRef.get();
             TextView card = cardRef.get();
-            if (playerRoot == null || overlayHost == null || card == null
+            if (playerRoot == null || overlayHost == null || overlay == null || card == null
                 || !playerRoot.isAttachedToWindow() || !overlayHost.isAttachedToWindow()
+                || !overlay.isAttachedToWindow()
                 || playerRoot.getWidth() <= 0 || playerRoot.getHeight() <= 0
-                || overlayHost.getHeight() <= 0) return;
+                || overlay.getWidth() <= 0 || overlay.getHeight() <= 0) return;
 
             ViewGroup.LayoutParams rawParams = card.getLayoutParams();
             // The card is inside our FrameLayout. Never cast Samsung's ConstraintLayout params.
@@ -413,14 +427,14 @@ public final class InlineLyricsExtension {
             FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) rawParams;
             int height = playerRoot.getHeight();
             int[] rootPosition = new int[2];
-            int[] hostPosition = new int[2];
+            int[] overlayPosition = new int[2];
             playerRoot.getLocationInWindow(rootPosition);
-            overlayHost.getLocationInWindow(hostPosition);
-            // The MATCH_PARENT overlay is laid out inside the host's padded
-            // content rectangle, so account for top padding when converting
-            // Player-root coordinates into its child topMargin.
-            int hostContentTopInRoot = hostPosition[1] - rootPosition[1]
-                + overlayHost.getPaddingTop();
+            // LayoutParams are applied to children of this exact FrameLayout.
+            // Measure this view's real window position instead of reconstructing
+            // it from the parent's dimensions and padding.
+            overlay.getLocationInWindow(overlayPosition);
+            int overlayContentTopInRoot = overlayPosition[1] - rootPosition[1]
+                + overlay.getPaddingTop();
 
             int actionRowTop = Integer.MAX_VALUE;
             int measuredAnchors = 0;
@@ -476,13 +490,11 @@ public final class InlineLyricsExtension {
                 desiredCardTop = minimumCardTop;
             }
 
-            // Use an absolute top anchor relative to the overlay host. The old
-            // bottom-margin calculation could compound when Samsung reopened the
-            // same scene at a different height, pushing the card farther down on
-            // every open/close cycle until it covered the transport controls.
+            // Use an absolute top anchor relative to the actual overlay child.
+            // This is the coordinate system FrameLayout.LayoutParams.topMargin uses.
             int desiredTopMargin = Math.max(
                 dp(playerRoot.getContext(), 8),
-                desiredCardTop - hostContentTopInRoot
+                desiredCardTop - overlayContentTopInRoot
             );
             boolean cardParamsChanged = params.gravity
                     != (Gravity.TOP | Gravity.CENTER_HORIZONTAL)
@@ -498,6 +510,7 @@ public final class InlineLyricsExtension {
 
             View fullLyricsButton = fullLyricsButtonRef.get();
             if (fullLyricsButton != null
+                && fullLyricsButton.getParent() == overlay
                 && fullLyricsButton.getLayoutParams() instanceof FrameLayout.LayoutParams) {
                 FrameLayout.LayoutParams buttonParams =
                     (FrameLayout.LayoutParams) fullLyricsButton.getLayoutParams();
@@ -526,6 +539,10 @@ public final class InlineLyricsExtension {
             if (overlayHost != null) {
                 overlayHost.removeOnLayoutChangeListener(hostLayoutListener);
             }
+            FrameLayout overlay = overlayRef.get();
+            if (overlay != null) {
+                overlay.removeOnLayoutChangeListener(overlayLayoutListener);
+            }
             if (card != null) card.removeOnLayoutChangeListener(cardLayoutListener);
             for (WeakReference<View> reference : actionAnchors) {
                 View anchor = reference.get();
@@ -534,6 +551,7 @@ public final class InlineLyricsExtension {
             actionAnchors.clear();
             playerRootRef.clear();
             overlayHostRef.clear();
+            overlayRef.clear();
             cardRef.clear();
         }
     }
@@ -675,7 +693,10 @@ public final class InlineLyricsExtension {
         if (fullLyricsButton != null) {
             fullLyricsButton.setVisibility(lyricsCardExpanded ? View.VISIBLE : View.GONE);
         }
-        ensureCardPositionObserver(root, overlayHost, nextText, fullLyricsButton);
+        FrameLayout overlay = OVERLAYS.get(root);
+        if (overlay != null) {
+            ensureCardPositionObserver(root, overlayHost, overlay, nextText, fullLyricsButton);
+        }
         if (lyricsCardExpanded) setPlayerHeaderLift(root, true);
         loadGlassSettings(root.getContext());
 
@@ -746,11 +767,13 @@ public final class InlineLyricsExtension {
     private static void ensureCardPositionObserver(
         ViewGroup playerRoot,
         ViewGroup overlayHost,
+        FrameLayout overlay,
         TextView card,
         View fullLyricsButton
     ) {
         CardPositionObserver existing = POSITION_OBSERVERS.get(overlayHost);
-        if (existing != null && existing.belongsTo(playerRoot, overlayHost, card)) {
+        if (existing != null
+            && existing.belongsTo(playerRoot, overlayHost, overlay, card)) {
             existing.refreshPosition();
             return;
         }
@@ -760,7 +783,9 @@ public final class InlineLyricsExtension {
         }
         POSITION_OBSERVERS.put(
             overlayHost,
-            new CardPositionObserver(playerRoot, overlayHost, card, fullLyricsButton)
+            new CardPositionObserver(
+                playerRoot, overlayHost, overlay, card, fullLyricsButton
+            )
         );
     }
 
