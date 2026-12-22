@@ -458,8 +458,6 @@ public final class LibraryThemeRefinementExtension {
         // space. The former lowest-common child could be Samsung's compact
         // ActionMenuView (roughly square), which clipped the pill into a circle.
         ViewGroup surface = toolbar;
-        styleToolbarActionSurface(state, search, true);
-        styleToolbarActionSurface(state, settings, false);
 
         if (state.toolbarSurfaceParent != surface) {
             restoreToolbarSurface(state);
@@ -473,6 +471,9 @@ public final class LibraryThemeRefinementExtension {
             state.toolbarSurfacePaddingCaptured = true;
             state.toolbarSurfaceCaptured = true;
         }
+
+        styleToolbarActionSurface(state, search, true);
+        styleToolbarActionSurface(state, settings, false);
 
         if (surface.getWidth() <= 0 || surface.getHeight() <= 0
             || searchGlyph.getWidth() <= 0 || settingsGlyph.getWidth() <= 0
