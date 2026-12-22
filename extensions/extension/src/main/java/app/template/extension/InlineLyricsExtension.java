@@ -1383,8 +1383,6 @@ public final class InlineLyricsExtension {
         ImageView artwork = findLargestArtworkView(root, new long[] { 0L });
         int sampledColor = artwork == null ? FALLBACK_GLASS_COLOR : sampleViewColor(artwork);
         activeGlassColor = sampledColor;
-        AuroraMeshDrawable.updateAllArtwork(artwork == null ? null : artwork.getDrawable());
-
         TextView textView = activeText;
         if (textView != null) {
             GlassBackdropDrawable backdrop = GLASS_BACKDROPS.get(textView);
