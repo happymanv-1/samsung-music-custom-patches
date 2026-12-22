@@ -672,13 +672,12 @@ public final class LibraryThemeRefinementExtension {
         Drawable pill = new InsetDrawable(
             capsule, insets[0], insets[1], insets[2], insets[3]
         );
-        Drawable original = state.originalToolbarSurfaceBackground;
-        // The Aurora background belongs to the full Library root and must remain
-        // beneath the floating pill. A toolbar's large native rounded background,
-        // however, is exactly the oversized shape being removed.
-        if (surface == state.root.get() && original != null) {
+        // Preserve the actual Aurora drawable beneath the capsule if the
+        // common parent is the full Library root. Never layer the old toolbar
+        // background under our new pill; it is the large shape we are removing.
+        if (surface == state.root.get() && state.auroraBackground != null) {
             state.appliedToolbarSurfaceBackground =
-                new LayerDrawable(new Drawable[] { original, pill });
+                new LayerDrawable(new Drawable[] { state.auroraBackground, pill });
         } else {
             state.appliedToolbarSurfaceBackground = pill;
         }
