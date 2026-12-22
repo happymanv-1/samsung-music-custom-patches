@@ -96,6 +96,7 @@ public final class LibraryThemeRefinementExtension {
         boolean playlistCreateActionCaptured;
         boolean playlistActionWasVisible;
         boolean playlistActionAnimatingOut;
+        int playlistActionExitVisibility = -1;
 
         ViewGroup toolbar;
         ViewGroup pager;
@@ -530,6 +531,7 @@ public final class LibraryThemeRefinementExtension {
 
         final int nativeVisibility = action.getVisibility();
         final boolean nativeClickable = action.isClickable();
+        state.playlistActionExitVisibility = nativeVisibility;
         state.playlistActionAnimatingOut = true;
         action.animate().cancel();
         if (nativeVisibility != View.VISIBLE) action.setVisibility(View.VISIBLE);
@@ -551,6 +553,7 @@ public final class LibraryThemeRefinementExtension {
                     action.setVisibility(nativeVisibility);
                 }
                 state.playlistActionAnimatingOut = false;
+                state.playlistActionExitVisibility = -1;
             })
             .start();
     }
@@ -562,6 +565,10 @@ public final class LibraryThemeRefinementExtension {
             action.setAlpha(state.playlistCreateOriginalAlpha);
             action.setTranslationX(state.playlistCreateOriginalTranslationX);
             action.setClickable(state.playlistCreateOriginalClickable);
+            if (state.playlistActionAnimatingOut
+                && state.playlistActionExitVisibility >= 0) {
+                action.setVisibility(state.playlistActionExitVisibility);
+            }
         }
         state.playlistCreateAction = null;
         state.playlistCreateOriginalAlpha = 1.0f;
@@ -570,6 +577,7 @@ public final class LibraryThemeRefinementExtension {
         state.playlistCreateActionCaptured = false;
         state.playlistActionWasVisible = false;
         state.playlistActionAnimatingOut = false;
+        state.playlistActionExitVisibility = -1;
     }
 
     private static View findPlaylistCreateAction(View view, ViewGroup root) {
