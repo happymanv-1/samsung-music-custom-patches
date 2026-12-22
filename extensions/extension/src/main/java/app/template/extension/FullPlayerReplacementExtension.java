@@ -49,6 +49,7 @@ public final class FullPlayerReplacementExtension {
     private static final int CONTROLLER_ROOT_ID = 0x7f0b01b7;
 
     private static final int ALBUM_PAGER_ID = 0x7f0b02b3;
+    private static final int ALBUM_TRANSITION_ID = 0x7f0b007e;
     private static final int TITLE_ID = 0x7f0b062d;
     private static final int ARTIST_ID = 0x7f0b00ad;
     private static final int SEEK_BAR_ID = 0x7f0b04f2;
@@ -90,12 +91,12 @@ public final class FullPlayerReplacementExtension {
         }
     }
 
-    private static final class BranchRecord {
+    private static final class HiddenViewRecord {
         final View view;
         final int visibility;
         final int accessibility;
 
-        BranchRecord(View view) {
+        HiddenViewRecord(View view) {
             this.view = view;
             visibility = view.getVisibility();
             accessibility = view.getImportantForAccessibility();
@@ -108,7 +109,7 @@ public final class FullPlayerReplacementExtension {
         final WeakReference<ViewGroup> root;
         final WeakReference<ViewGroup> contentRoot;
         final ArrayList<NativeViewRecord> movedViews = new ArrayList<>();
-        final ArrayList<BranchRecord> hiddenBranches = new ArrayList<>();
+        final ArrayList<HiddenViewRecord> hiddenViews = new ArrayList<>();
         final ArrayList<Runnable> pending = new ArrayList<>();
         final ArrayList<WeakReference<TextView>> nativeTimeLabels = new ArrayList<>();
 
@@ -294,12 +295,14 @@ public final class FullPlayerReplacementExtension {
             return;
         }
 
-        for (View branch : contentBranches) {
-            // Moved native controls no longer belong to their original content branch.
-            if (branch.getParent() != contentRoot) continue;
-            state.hiddenBranches.add(new BranchRecord(branch));
-            branch.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-            branch.setVisibility(View.INVISIBLE);
+        // Hide only the legacy visual anchors. Do not hide their common parent:
+        // that parent can also own the native collapse/EQ/More toolbar.
+        hideNative(state, albumPager);
+        hideNative(state, root.findViewById(ALBUM_TRANSITION_ID));
+        hideNative(state, titleSource);
+        hideNative(state, artistSource);
+        for (WeakReference<TextView> timeLabel : state.nativeTimeLabels) {
+            hideNative(state, timeLabel.get());
         }
 
         InlineLyricsExtension.setExternalLyricsTarget(root, state.lyricsText);
@@ -322,8 +325,9 @@ public final class FullPlayerReplacementExtension {
         FrameLayout surface = new FrameLayout(context);
         surface.setClipChildren(false);
         surface.setClipToPadding(false);
-        surface.setBackgroundColor(Color.TRANSPARENT);
-        surface.setClickable(false);
+        surface.setBackgroundColor(Color.rgb(12, 16, 22));
+        surface.setClickable(true);
+        surface.setOnClickListener(v -> { });
         surface.setFocusable(false);
         surface.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         state.surface = surface;
@@ -748,7 +752,7 @@ public final class FullPlayerReplacementExtension {
         }
 
         restoreMovedViews(state);
-        restoreHiddenBranches(state);
+        restoreHiddenViews(state);
         restoreSeekBarAppearance(state);
 
         if (state.lastArtworkBitmap != null && !state.lastArtworkBitmap.isRecycled()) {
@@ -786,13 +790,23 @@ public final class FullPlayerReplacementExtension {
         state.movedViews.clear();
     }
 
-    private static void restoreHiddenBranches(PlayerState state) {
-        for (BranchRecord record : state.hiddenBranches) {
+    private static void hideNative(PlayerState state, View view) {
+        if (view == null) return;
+        for (HiddenViewRecord record : state.hiddenViews) {
+            if (record.view == view) return;
+        }
+        state.hiddenViews.add(new HiddenViewRecord(view));
+        view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        view.setVisibility(View.INVISIBLE);
+    }
+
+    private static void restoreHiddenViews(PlayerState state) {
+        for (HiddenViewRecord record : state.hiddenViews) {
             if (record.view == null || record.view.getParent() == null) continue;
             record.view.setImportantForAccessibility(record.accessibility);
             record.view.setVisibility(record.visibility);
         }
-        state.hiddenBranches.clear();
+        state.hiddenViews.clear();
     }
 
     private static void restoreSeekBarAppearance(PlayerState state) {
