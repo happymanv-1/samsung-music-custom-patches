@@ -823,6 +823,8 @@ public final class InlineLyricsExtension {
                 if (root != null) {
                     scheduleGlassTintUpdate(root, 350L);
                 }
+                MAIN.postDelayed(InlineLyricsExtension::refreshLyricsPanelArtwork, 420L);
+                MAIN.postDelayed(InlineLyricsExtension::refreshLyricsPanelArtwork, 900L);
                 scheduleMiniPlayerTintUpdate(350L, miniPlayerAttachGeneration);
             }
         } catch (Exception ignored) {
@@ -1593,9 +1595,9 @@ public final class InlineLyricsExtension {
     }
 
     /**
-     * The card is presentation-only: the selected line still comes from the
-     * existing Samsung timing model. Expanded mode adds its immediate neighbours
-     * without changing the model, position source, highlight ticker or seek path.
+     * The card always shows the previous, active and next synced lines.
+     * Selection still comes from Samsung's timing model; the active line is
+     * highlighted exactly as before without changing the ticker or seek path.
      */
     private static CharSequence buildLyricsCardText(String currentLyric, int lineIndex) {
         SpannableStringBuilder result = new SpannableStringBuilder();
@@ -1623,32 +1625,32 @@ public final class InlineLyricsExtension {
                 int count = ((Number) invoke(model, "getCount", new Class<?>[]{})).intValue();
                 int start = Math.max(0, lineIndex - 1);
                 int end = Math.min(count - 1, lineIndex + 1);
-                SpannableStringBuilder expanded = new SpannableStringBuilder();
+                SpannableStringBuilder threeLines = new SpannableStringBuilder();
                 for (int i = start; i <= end; i++) {
                     Object line = invoke(model, "t0", new Class<?>[]{int.class}, i);
                     if (line == null) continue;
                     String value = line.toString().trim();
                     if (value.isEmpty()) continue;
-                    if (expanded.length() > 0) expanded.append('\n');
-                    int spanStart = expanded.length();
-                    expanded.append(value);
-                    int spanEnd = expanded.length();
-                    expanded.setSpan(
+                    if (threeLines.length() > 0) threeLines.append('\n');
+                    int spanStart = threeLines.length();
+                    threeLines.append(value);
+                    int spanEnd = threeLines.length();
+                    threeLines.setSpan(
                         new ForegroundColorSpan(i == lineIndex
                             ? Color.WHITE
                             : Color.argb(178, 224, 230, 242)),
                         spanStart, spanEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                     );
                     if (i == lineIndex) {
-                        expanded.setSpan(
+                        threeLines.setSpan(
                             new StyleSpan(Typeface.BOLD),
                             spanStart, spanEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                         );
                     }
                 }
-                if (expanded.length() > 0) body = expanded;
+                if (threeLines.length() > 0) body = threeLines;
             } catch (Exception error) {
-                Log.w(TAG, "Could not expand neighbouring lyric lines; showing current line", error);
+                Log.w(TAG, "Could not build neighbouring lyric lines; showing current line", error);
             }
         }
 
