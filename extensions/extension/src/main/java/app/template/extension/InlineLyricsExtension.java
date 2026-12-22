@@ -71,6 +71,7 @@ public final class InlineLyricsExtension {
         new WeakHashMap<>();
     private static final WeakHashMap<ViewGroup, CardPositionObserver> POSITION_OBSERVERS =
         new WeakHashMap<>();
+    private static final int FULL_PLAYER_CONTENT_ROOT_VIEW_ID = 0x7f0b01b7;
     private static final int LIST_BUTTON_VIEW_ID = 0x7f0b032a;
     private static final int FAVORITE_BUTTON_VIEW_ID = 0x7f0b0270;
     private static final int ADD_TO_PLAYLIST_BUTTON_VIEW_ID = 0x7f0b006a;
@@ -98,6 +99,8 @@ public final class InlineLyricsExtension {
     private static WeakReference<Object> activeMiniPlayerAlbumController = new WeakReference<>(null);
     private static WeakReference<Object> activeFullPlayerController = new WeakReference<>(null);
     private static WeakReference<ViewGroup> fullPlayerRootRef = new WeakReference<>(null);
+    // The DEX lifecycle receives the outer scene host; all player lookups use controller_root.
+    private static WeakReference<ViewGroup> fullPlayerSceneHostRef = new WeakReference<>(null);
     private static boolean lyricsPanelOpen;
     private static Dialog lyricsDialog;
     private static AuroraMeshDrawable lyricsPanelAurora;
@@ -526,39 +529,83 @@ public final class InlineLyricsExtension {
      * Posting defers overlay creation until that method has finished adding its own views,
      * while preserving the original ViewGroup before Samsung Music reuses the parameter register.
      */
-    public static void attachAfter(Object controller, ViewGroup root) {
-        if (controller == null || root == null) return;
+    public static void attachAfter(Object controller, ViewGroup sceneHost) {
+        if (controller == null || sceneHost == null) return;
 
         ViewGroup previousRoot = fullPlayerRootRef.get();
+        ViewGroup previousSceneHost = fullPlayerSceneHostRef.get();
         Object previousController = activeFullPlayerController.get();
         boolean startingNewScene = !fullPlayerSceneActive
-            || previousRoot != root
+            || previousSceneHost != sceneHost
             || previousController != controller;
         if (startingNewScene) {
-            // Treat every new Full Player presentation as a clean layout session.
-            // This also covers Samsung reusing the same root after swipe-dismiss.
             dismissLyricsPanel();
-            ViewGroup staleRoot = previousRoot != null ? previousRoot : root;
-            removeRootAttachListener(staleRoot);
-            detach(staleRoot);
+            if (previousRoot != null) {
+                removeRootAttachListener(previousRoot);
+                detach(previousRoot);
+            }
+            fullPlayerRootRef.clear();
         }
 
         final long requestGeneration = ++fullPlayerAttachGeneration;
         activeFullPlayerController = new WeakReference<>(controller);
-        fullPlayerRootRef = new WeakReference<>(root);
+        fullPlayerSceneHostRef = new WeakReference<>(sceneHost);
         fullPlayerSceneActive = true;
-        loadGlassSettings(root.getContext());
+        loadGlassSettings(sceneHost.getContext());
 
-        boolean posted = root.post(() -> {
-            if (requestGeneration != fullPlayerAttachGeneration
-                || activeFullPlayerController.get() != controller
-                || fullPlayerRootRef.get() != root) return;
-            ensureRootAttachListener(root, controller);
-            attach(root, 0);
-        });
-        if (!posted) {
-            Log.w(TAG, "attachAfter: View.post returned false; posting on main handler");
-            MAIN.post(() -> attach(root, 0));
+        Runnable resolve = () ->
+            resolveFullPlayerContentRoot(controller, sceneHost, requestGeneration, 0);
+        if (!sceneHost.post(resolve)) {
+            Log.w(TAG, "attachAfter: sceneHost.post returned false; posting on main handler");
+            MAIN.post(resolve);
+        }
+    }
+
+    /**
+     * The DEX method receives the outer ContentFrameLayout, not Samsung's actual
+     * player content container. Resolve controller_root first so duplicate resource
+     * IDs in the Mini Player can never be selected by Full Player lookups.
+     */
+    private static void resolveFullPlayerContentRoot(
+        Object controller, ViewGroup sceneHost, long requestGeneration, int attempt
+    ) {
+        if (requestGeneration != fullPlayerAttachGeneration
+            || activeFullPlayerController.get() != controller
+            || fullPlayerSceneHostRef.get() != sceneHost
+            || !fullPlayerSceneActive) return;
+
+        View candidate = sceneHost.getId() == FULL_PLAYER_CONTENT_ROOT_VIEW_ID
+            ? sceneHost
+            : sceneHost.findViewById(FULL_PLAYER_CONTENT_ROOT_VIEW_ID);
+        if (candidate instanceof ViewGroup) {
+            ViewGroup playerRoot = (ViewGroup) candidate;
+            ViewGroup previousRoot = fullPlayerRootRef.get();
+            if (previousRoot != null && previousRoot != playerRoot) {
+                removeRootAttachListener(previousRoot);
+                detach(previousRoot);
+            }
+            fullPlayerRootRef = new WeakReference<>(playerRoot);
+            Log.i(TAG, "Resolved Full Player content root: id=0x"
+                + Integer.toHexString(FULL_PLAYER_CONTENT_ROOT_VIEW_ID)
+                + ", class=" + playerRoot.getClass().getName()
+                + ", size=" + playerRoot.getWidth() + "x" + playerRoot.getHeight()
+                + ", attached=" + playerRoot.isAttachedToWindow());
+            ensureRootAttachListener(playerRoot, controller);
+            attach(playerRoot, 0);
+            return;
+        }
+
+        if (attempt < 8) {
+            MAIN.postDelayed(
+                () -> resolveFullPlayerContentRoot(
+                    controller, sceneHost, requestGeneration, attempt + 1
+                ),
+                120L
+            );
+        } else {
+            Log.w(TAG, "Could not resolve controller_root (id=0x"
+                + Integer.toHexString(FULL_PLAYER_CONTENT_ROOT_VIEW_ID)
+                + ") after 8 retries; refusing to attach lyrics to the outer scene host");
         }
     }
 
@@ -719,13 +766,15 @@ public final class InlineLyricsExtension {
     ) {
         if (controller == null || activeFullPlayerController.get() != controller) return;
         ViewGroup root = fullPlayerRootRef.get();
-        if (root == null) root = sceneContainer;
         fullPlayerSceneActive = false;
+        fullPlayerAttachGeneration++;
         dismissLyricsPanel();
         if (root != null) {
             Log.i(TAG, "Full Player scene detaching; closing lyrics panel and removing inline overlay");
             detach(root);
         }
+        fullPlayerRootRef.clear();
+        fullPlayerSceneHostRef.clear();
     }
 
     /** Final disposal; unlike detachScene(), release() ends the Full Player controller. */
@@ -748,6 +797,7 @@ public final class InlineLyricsExtension {
         activeRoot = null;
         activeText = null;
         fullPlayerRootRef.clear();
+        fullPlayerSceneHostRef.clear();
         activeFullPlayerController = new WeakReference<>(null);
         lyricsModel = null;
         currentTrackId = Long.MIN_VALUE;
