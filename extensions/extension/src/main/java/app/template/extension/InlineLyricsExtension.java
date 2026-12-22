@@ -1210,7 +1210,11 @@ public final class InlineLyricsExtension {
             int tint = artwork == null
                 ? FALLBACK_GLASS_COLOR
                 : sampleViewColor(artwork);
-            float cornerRadius = dp(miniPlayerView.getContext(), miniPlayerCornerRadiusDp);
+            Drawable activeTrackArtwork = getCurrentArtworkDrawable();
+            if (activeTrackArtwork != null) {
+                LibraryThemeRefinementExtension.updateActiveArtwork(activeTrackArtwork);
+            }
+                        float cornerRadius = dp(miniPlayerView.getContext(), miniPlayerCornerRadiusDp);
             state.cornerRadiusPx = cornerRadius;
 
             ViewGroup parent = miniPlayerView.getParent() instanceof ViewGroup
