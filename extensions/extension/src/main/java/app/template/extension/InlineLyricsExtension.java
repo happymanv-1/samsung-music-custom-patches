@@ -301,6 +301,7 @@ public final class InlineLyricsExtension {
         private final WeakReference<TextView> cardRef;
         private final WeakReference<View> fullLyricsButtonRef;
         private final ArrayList<WeakReference<View>> actionAnchors = new ArrayList<>();
+        private String lastPositionSignature;
 
         private final View.OnLayoutChangeListener rootLayoutListener =
             (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
@@ -520,12 +521,26 @@ public final class InlineLyricsExtension {
                     || Math.abs(buttonParams.topMargin - buttonTopMargin)
                         > dp(playerRoot.getContext(), 2)
                     || buttonParams.bottomMargin != 0;
-                if (buttonParamsChanged) {
+                    if (buttonParamsChanged) {
                     buttonParams.gravity = Gravity.TOP | Gravity.END;
                     buttonParams.topMargin = buttonTopMargin;
                     buttonParams.bottomMargin = 0;
                     fullLyricsButton.setLayoutParams(buttonParams);
                 }
+            }
+
+            String positionSignature = "root=" + playerRoot.getWidth() + "x" + playerRoot.getHeight()
+                + " overlay=" + overlay.getWidth() + "x" + overlay.getHeight()
+                + " overlayTop=" + overlayContentTopInRoot
+                + " metadataBottom=" + metadataBottom
+                + " actionRowTop=" + (measuredAnchors == 0 ? -1 : actionRowTop)
+                + " cardHeight=" + cardHeight
+                + " desiredRootTop=" + desiredCardTop
+                + " topMargin=" + desiredTopMargin
+                + " expanded=" + lyricsCardExpanded;
+            if (!positionSignature.equals(lastPositionSignature)) {
+                lastPositionSignature = positionSignature;
+                Log.i(TAG, "Lyrics card position: " + positionSignature);
             }
         }
 
@@ -549,6 +564,7 @@ public final class InlineLyricsExtension {
                 if (anchor != null) anchor.removeOnLayoutChangeListener(anchorLayoutListener);
             }
             actionAnchors.clear();
+            lastPositionSignature = null;
             playerRootRef.clear();
             overlayHostRef.clear();
             overlayRef.clear();
