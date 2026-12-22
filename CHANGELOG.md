@@ -1,3 +1,9 @@
+## [1.0.0-dev.50](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.49...v1.0.0-dev.50) (2026-12-22)
+
+### 🐛 Bug Fixes
+
+* **player:** enable Full Player replacement by default ([a9719ea](https://github.com/happymanv-1/samsung-music-custom-patches/commit/a9719ea16c7c864e619378cb1e69f5b28bfd0f9b))
+
 ## [1.0.0-dev.49](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.48...v1.0.0-dev.49) (2026-12-22)
 
 ### ✨ New Features
