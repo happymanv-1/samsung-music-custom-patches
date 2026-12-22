@@ -7,6 +7,7 @@ import android.graphics.ColorFilter;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.RadialGradient;
 import android.graphics.Shader;
 import android.graphics.LinearGradient;
 import android.graphics.drawable.Drawable;
@@ -50,12 +51,15 @@ public final class AuroraMeshDrawable extends Drawable {
         Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG
     );
     private final Paint overlayPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF destination = new RectF();
 
     private Bitmap blurredArtwork;
     private float phase;
     private int alpha = 255;
     private int artworkLuminance = 110;
+    private int glowColorA = Color.rgb(54, 133, 171);
+    private int glowColorB = Color.rgb(126, 78, 151);
     private ColorFilter colorFilter;
     private boolean motionEnabled;
     private boolean frameScheduled;
@@ -92,6 +96,8 @@ public final class AuroraMeshDrawable extends Drawable {
         Bitmap old = blurredArtwork;
         blurredArtwork = next;
         artworkLuminance = averageLuminance(next);
+        glowColorA = sampleGlowColor(next, 0.12f, 0.46f);
+        glowColorB = sampleGlowColor(next, 0.54f, 0.90f);
         if (old != null && old != next && !old.isRecycled()) old.recycle();
         invalidateSelf();
     }
@@ -227,6 +233,11 @@ public final class AuroraMeshDrawable extends Drawable {
         canvas.drawRect(0.0f, 0.0f, width, height, overlayPaint);
         overlayPaint.setShader(null);
 
+        // Two soft radial light fields are derived from fixed vertical bands of
+        // this album's blurred artwork. Their positions drift; their hues do not
+        // cycle, so the background never flashes unrelated/random colours.
+        drawAlbumGlow(canvas, width, height, phase, motionEnabled);
+
         canvas.restoreToCount(save);
     }
 
@@ -283,6 +294,77 @@ public final class AuroraMeshDrawable extends Drawable {
         } finally {
             if (sample != null && !sample.isRecycled()) sample.recycle();
         }
+    }
+
+    private void drawAlbumGlow(
+        Canvas canvas, float width, float height, float currentPhase, boolean moving
+    ) {
+        float maxDimension = Math.max(width, height);
+        float radius = maxDimension * 0.62f;
+
+        float firstX = width * (0.25f + (moving ? (float) Math.sin(currentPhase) * 0.13f : 0.0f));
+        float firstY = height * (0.32f + (moving ? (float) Math.cos(currentPhase * 0.74f) * 0.11f : 0.0f));
+        glowPaint.setColorFilter(colorFilter);
+        glowPaint.setAlpha(alpha);
+        glowPaint.setShader(new RadialGradient(
+            firstX, firstY, radius,
+            new int[] {
+                Color.argb(92, Color.red(glowColorA), Color.green(glowColorA), Color.blue(glowColorA)),
+                Color.argb(46, Color.red(glowColorA), Color.green(glowColorA), Color.blue(glowColorA)),
+                Color.TRANSPARENT
+            },
+            new float[] {0.0f, 0.48f, 1.0f},
+            Shader.TileMode.CLAMP
+        ));
+        canvas.drawCircle(firstX, firstY, radius, glowPaint);
+
+        float secondX = width * (0.77f + (moving ? (float) Math.cos(currentPhase * 0.68f) * 0.12f : 0.0f));
+        float secondY = height * (0.72f + (moving ? (float) Math.sin(currentPhase * 0.82f) * 0.10f : 0.0f));
+        float secondRadius = maxDimension * 0.68f;
+        glowPaint.setShader(new RadialGradient(
+            secondX, secondY, secondRadius,
+            new int[] {
+                Color.argb(76, Color.red(glowColorB), Color.green(glowColorB), Color.blue(glowColorB)),
+                Color.argb(36, Color.red(glowColorB), Color.green(glowColorB), Color.blue(glowColorB)),
+                Color.TRANSPARENT
+            },
+            new float[] {0.0f, 0.52f, 1.0f},
+            Shader.TileMode.CLAMP
+        ));
+        canvas.drawCircle(secondX, secondY, secondRadius, glowPaint);
+        glowPaint.setShader(null);
+    }
+
+    private static int sampleGlowColor(Bitmap bitmap, float startFraction, float endFraction) {
+        if (bitmap == null || bitmap.isRecycled()) return Color.rgb(54, 133, 171);
+        int width = bitmap.getWidth();
+        int height = bitmap.getHeight();
+        int top = Math.max(0, Math.min(height - 1, Math.round(height * startFraction)));
+        int bottom = Math.max(top + 1, Math.min(height, Math.round(height * endFraction)));
+        int[] pixels = new int[width * (bottom - top)];
+        bitmap.getPixels(pixels, 0, width, 0, top, width, bottom - top);
+
+        long red = 0L;
+        long green = 0L;
+        long blue = 0L;
+        for (int color : pixels) {
+            red += Color.red(color);
+            green += Color.green(color);
+            blue += Color.blue(color);
+        }
+        if (pixels.length == 0) return Color.rgb(54, 133, 171);
+
+        int average = Color.rgb(
+            (int) (red / pixels.length),
+            (int) (green / pixels.length),
+            (int) (blue / pixels.length)
+        );
+        float[] hsv = new float[3];
+        Color.colorToHSV(average, hsv);
+        // Keep the album hue, but raise saturation/brightness enough to read as glow.
+        hsv[1] = Math.max(0.38f, Math.min(0.82f, hsv[1] * 1.28f));
+        hsv[2] = Math.max(0.58f, Math.min(0.92f, hsv[2] * 1.16f));
+        return Color.HSVToColor(hsv);
     }
 
     /** Three inexpensive 3x3 box-blur passes over a 20x40 image. */
@@ -369,12 +451,14 @@ public final class AuroraMeshDrawable extends Drawable {
         int next = Math.max(0, Math.min(255, value));
         if (alpha == next) return;
         alpha = next;
+        glowPaint.setAlpha(alpha);
         invalidateSelf();
     }
 
     @Override
     public void setColorFilter(ColorFilter filter) {
         colorFilter = filter;
+        glowPaint.setColorFilter(filter);
         invalidateSelf();
     }
 
