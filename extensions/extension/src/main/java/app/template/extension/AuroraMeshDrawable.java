@@ -93,6 +93,19 @@ public final class AuroraMeshDrawable extends Drawable {
         invalidateSelf();
     }
 
+    /** Recolours every live Aurora surface when the active track artwork changes. */
+    public static void updateAllArtwork(Drawable artwork) {
+        ArrayList<AuroraMeshDrawable> live = new ArrayList<>();
+        synchronized (REGISTRY_LOCK) {
+            for (AuroraMeshDrawable drawable : INSTANCES.keySet()) {
+                if (drawable != null) live.add(drawable);
+            }
+        }
+        for (AuroraMeshDrawable drawable : live) {
+            drawable.setArtwork(artwork);
+        }
+    }
+
     public static boolean isGlobalMotionEnabled() {
         return globalMotionEnabled;
     }
