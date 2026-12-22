@@ -359,8 +359,8 @@ public final class CustomFullPlayerExtension {
         LinearLayout timeRow = new LinearLayout(root.getContext());
         timeRow.setOrientation(LinearLayout.HORIZONTAL);
         timeRow.setGravity(Gravity.CENTER_VERTICAL);
-        state.elapsedText = createTimeText(root, Gravity.START);
-        state.durationText = createTimeText(root, Gravity.END);
+        state.elapsedText = createTimeText(root.getContext(), Gravity.START);
+        state.durationText = createTimeText(root.getContext(), Gravity.END);
         timeRow.addView(state.elapsedText, new LinearLayout.LayoutParams(
             0, dp(root, 18), 1.0f
         ));
@@ -373,8 +373,8 @@ public final class CustomFullPlayerExtension {
 
         state.seekBar = new SeekBar(root.getContext());
         state.seekBar.setMax(Math.max(1, state.nativeSeekBar.getMax()));
-        state.seekBar.setProgressDrawable(createRoundedProgress(root));
-        state.seekBar.setThumb(createCircularThumb(root));
+        state.seekBar.setProgressDrawable(createRoundedProgress(root.getContext()));
+        state.seekBar.setThumb(createCircularThumb(root.getContext()));
         state.seekBar.setThumbTintList(null);
         state.seekBar.setPadding(dp(root, 8), 0, dp(root, 8), 0);
         state.seekBar.setSplitTrack(false);
