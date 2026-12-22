@@ -20,6 +20,8 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.text.Layout;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.AlignmentSpan;
@@ -37,6 +39,7 @@ import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.ViewOutlineProvider;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
@@ -50,6 +53,8 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.ref.WeakReference;
 import java.util.WeakHashMap;
 import java.util.ArrayList;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Small, optional inline-lyrics overlay for Samsung Music 16.2.46.0.
@@ -67,6 +72,14 @@ public final class InlineLyricsExtension {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final WeakHashMap<ViewGroup, FrameLayout> OVERLAYS = new WeakHashMap<>();
     private static final WeakHashMap<ViewGroup, ViewGroup> OVERLAY_HOSTS = new WeakHashMap<>();
+    private static final WeakHashMap<TextView, SyncBadgeState> SYNC_BADGE_STATES =
+        new WeakHashMap<>();
+    private static final Pattern SYNC_BADGE_ONLY = Pattern.compile(
+        "(?i)^\\s*(?:متزامن|synced|synchronized)\\s*$"
+    );
+    private static final Pattern SYNC_BADGE_WITH_HEADING = Pattern.compile(
+        "(?i)^\\s*(LYRICS|الكلمات)\\s*[•·|]\\s*(?:متزامن|synced|synchronized)\\s*$"
+    );
     private static final WeakHashMap<ViewGroup, PlayerRootAttachListener> DETACH_LISTENERS =
         new WeakHashMap<>();
     private static final WeakHashMap<ViewGroup, CardPositionObserver> POSITION_OBSERVERS =
@@ -116,6 +129,8 @@ public final class InlineLyricsExtension {
 
     private static String latestCardLyric = "";
     private static int latestCardLineIndex = Integer.MIN_VALUE;
+    private static WeakReference<ViewGroup> externalLyricsRoot = new WeakReference<>(null);
+    private static WeakReference<TextView> externalLyricsTarget = new WeakReference<>(null);
 
     private static long fullPlayerAttachGeneration;
     private static boolean fullPlayerSceneActive;
@@ -231,6 +246,23 @@ public final class InlineLyricsExtension {
         }
     }
 
+    private static final class SyncBadgeState {
+        final WeakReference<ViewGroup> root;
+        final WeakReference<TextView> view;
+        final int originalVisibility;
+        CharSequence originalText;
+        CharSequence cleanedText;
+        TextWatcher watcher;
+        boolean suppressing;
+
+        SyncBadgeState(ViewGroup root, TextView view) {
+            this.root = new WeakReference<>(root);
+            this.view = new WeakReference<>(view);
+            originalVisibility = view.getVisibility();
+            originalText = new SpannableStringBuilder(view.getText());
+        }
+    }
+
     private static final class CardPositionObserver {
         private final WeakReference<ViewGroup> playerRootRef;
         private final WeakReference<ViewGroup> overlayHostRef;
@@ -259,6 +291,15 @@ public final class InlineLyricsExtension {
             (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
                 updatePosition();
 
+        // Samsung animates album artwork and metadata with translation/scale transforms.
+        // Layout-change callbacks do not fire for those frames, so sample the real
+        // transformed bounds immediately before each draw while this scene is alive.
+        private final ViewTreeObserver.OnPreDrawListener preDrawListener = () -> {
+            updatePosition();
+            return true;
+        };
+        private ViewTreeObserver registeredTreeObserver;
+
         CardPositionObserver(
             ViewGroup playerRoot,
             ViewGroup overlayHost,
@@ -273,7 +314,7 @@ public final class InlineLyricsExtension {
             overlayHost.addOnLayoutChangeListener(hostLayoutListener);
             overlay.addOnLayoutChangeListener(overlayLayoutListener);
             card.addOnLayoutChangeListener(cardLayoutListener);
-            updateAnchorAndPosition();
+            refreshPosition();
         }
 
         boolean belongsTo(
@@ -287,7 +328,22 @@ public final class InlineLyricsExtension {
         }
 
         void refreshPosition() {
+            ensurePreDrawObserver();
             updateAnchorAndPosition();
+        }
+
+        private void ensurePreDrawObserver() {
+            ViewGroup playerRoot = playerRootRef.get();
+            if (playerRoot == null) return;
+            ViewTreeObserver current = playerRoot.getViewTreeObserver();
+            if (!current.isAlive() || current == registeredTreeObserver) return;
+
+            ViewTreeObserver previous = registeredTreeObserver;
+            if (previous != null && previous.isAlive()) {
+                previous.removeOnPreDrawListener(preDrawListener);
+            }
+            current.addOnPreDrawListener(preDrawListener);
+            registeredTreeObserver = current;
         }
 
         private boolean containsAnchor(ArrayList<View> views, View target) {
@@ -459,6 +515,12 @@ public final class InlineLyricsExtension {
         }
 
         void release() {
+            ViewTreeObserver observer = registeredTreeObserver;
+            if (observer != null && observer.isAlive()) {
+                observer.removeOnPreDrawListener(preDrawListener);
+            }
+            registeredTreeObserver = null;
+
             ViewGroup playerRoot = playerRootRef.get();
             ViewGroup overlayHost = overlayHostRef.get();
             TextView card = cardRef.get();
@@ -587,6 +649,9 @@ public final class InlineLyricsExtension {
             return;
         }
 
+        scrubSynchronizedBadgeLabels(root, root);
+        scheduleSynchronizedBadgeScrub(root);
+
         ViewGroup overlayHost = findLyricsOverlayHost(root);
         if (overlayHost == null) {
             scheduleAttachRetry(root, attempt,
@@ -636,6 +701,129 @@ public final class InlineLyricsExtension {
             tickerScheduled = true;
             MAIN.removeCallbacks(TICKER);
             MAIN.post(TICKER);
+        }
+    }
+
+    private static int synchronizedBadgeKeepLength(CharSequence value) {
+        String text = value == null ? "" : value.toString();
+        Matcher only = SYNC_BADGE_ONLY.matcher(text);
+        if (only.matches()) return 0;
+
+        Matcher withHeading = SYNC_BADGE_WITH_HEADING.matcher(text);
+        if (withHeading.matches()) return withHeading.end(1);
+        return -1;
+    }
+
+    private static void scrubSynchronizedBadgeLabels(View view, ViewGroup root) {
+        if (view == null || root == null) return;
+
+        if (view instanceof TextView) {
+            TextView label = (TextView) view;
+            if (synchronizedBadgeKeepLength(label.getText()) >= 0) {
+                SyncBadgeState state = SYNC_BADGE_STATES.get(label);
+                if (state == null || state.root.get() != root) {
+                    if (state != null && state.watcher != null) {
+                        label.removeTextChangedListener(state.watcher);
+                    }
+                    state = new SyncBadgeState(root, label);
+                    SYNC_BADGE_STATES.put(label, state);
+                    SyncBadgeState watchedState = state;
+                    state.watcher = new TextWatcher() {
+                        @Override
+                        public void beforeTextChanged(
+                            CharSequence s, int start, int count, int after
+                        ) {
+                        }
+
+                        @Override
+                        public void onTextChanged(
+                            CharSequence s, int start, int before, int count
+                        ) {
+                        }
+
+                        @Override
+                        public void afterTextChanged(Editable editable) {
+                            if (watchedState.suppressing) return;
+                            TextView target = watchedState.view.get();
+                            if (target != null) {
+                                stripSynchronizedBadgeLabel(target, watchedState);
+                            }
+                        }
+                    };
+                    label.addTextChangedListener(state.watcher);
+                }
+                stripSynchronizedBadgeLabel(label, state);
+            }
+        }
+
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                scrubSynchronizedBadgeLabels(group.getChildAt(i), root);
+            }
+        }
+    }
+
+    private static void stripSynchronizedBadgeLabel(
+        TextView label, SyncBadgeState state
+    ) {
+        if (label == null || state == null || state.suppressing) return;
+        CharSequence current = label.getText();
+        int keepLength = synchronizedBadgeKeepLength(current);
+        if (keepLength < 0) return;
+
+        state.originalText = new SpannableStringBuilder(current);
+        SpannableStringBuilder cleaned = new SpannableStringBuilder(current);
+        cleaned.delete(keepLength, cleaned.length());
+        state.cleanedText = new SpannableStringBuilder(cleaned);
+
+        state.suppressing = true;
+        try {
+            label.setText(cleaned);
+            if (cleaned.toString().trim().isEmpty()) {
+                label.setVisibility(View.GONE);
+            }
+        } finally {
+            state.suppressing = false;
+        }
+    }
+
+    private static void scheduleSynchronizedBadgeScrub(ViewGroup root) {
+        final long generation = fullPlayerAttachGeneration;
+        long[] delays = new long[] {260L, 620L, 1100L};
+        for (long delay : delays) {
+            MAIN.postDelayed(() -> {
+                if (generation != fullPlayerAttachGeneration
+                    || !fullPlayerSceneActive
+                    || fullPlayerRootRef.get() != root
+                    || !root.isAttachedToWindow()) return;
+                scrubSynchronizedBadgeLabels(root, root);
+            }, delay);
+        }
+    }
+
+    private static void restoreSynchronizedBadgeLabels(ViewGroup root) {
+        if (root == null) return;
+        ArrayList<TextView> labels = new ArrayList<>(SYNC_BADGE_STATES.keySet());
+        for (TextView label : labels) {
+            SyncBadgeState state = SYNC_BADGE_STATES.get(label);
+            if (state == null || state.root.get() != root) continue;
+            if (label != null) {
+                if (state.watcher != null) {
+                    label.removeTextChangedListener(state.watcher);
+                }
+                if (state.cleanedText != null
+                    && android.text.TextUtils.equals(label.getText(), state.cleanedText)) {
+                    state.suppressing = true;
+                    try {
+                        label.setText(state.originalText);
+                        label.setVisibility(state.originalVisibility);
+                    } finally {
+                        state.suppressing = false;
+                    }
+                }
+            }
+            SYNC_BADGE_STATES.remove(label);
         }
     }
 
@@ -1560,6 +1748,8 @@ public final class InlineLyricsExtension {
         if (fullPlayerRootRef.get() == root) {
             dismissLyricsPanel();
         }
+        clearExternalLyricsTarget(root);
+        restoreSynchronizedBadgeLabels(root);
 
         // The native Samsung LyricsView is never reparented or modified by this extension.
         // Detach only the extension-owned card and its listeners.
@@ -1731,6 +1921,20 @@ public final class InlineLyricsExtension {
         if (!android.text.TextUtils.equals(formatted, textView.getText())) {
             textView.setText(formatted);
         }
+
+        TextView external = externalLyricsTargetForActiveRoot();
+        if (external != null && external != textView) {
+            if (!android.text.TextUtils.equals(formatted, external.getText())) {
+                external.setText(formatted);
+            }
+            if (external.getVisibility() != View.VISIBLE) {
+                external.setVisibility(View.VISIBLE);
+            }
+            if (textView.getVisibility() != View.GONE) {
+                textView.setVisibility(View.GONE);
+            }
+        }
+
         if (lineIndex != lastRenderedLineIndex) {
             Log.i(TAG, "Rendered Aurora lyric capsule; index=" + lineIndex
                 + ", chars=" + latestCardLyric.length()
@@ -1738,8 +1942,12 @@ public final class InlineLyricsExtension {
             lastRenderedLineIndex = lineIndex;
         }
         lastRenderFailureSignature = null;
-        if (textView.getVisibility() != View.VISIBLE) {
-            textView.setVisibility(View.VISIBLE);
+        if (external == null || external == textView) {
+            if (textView.getVisibility() != View.VISIBLE) {
+                textView.setVisibility(View.VISIBLE);
+            }
+        } else if (textView.getVisibility() != View.GONE) {
+            textView.setVisibility(View.GONE);
         }
     }
 
@@ -1861,6 +2069,11 @@ public final class InlineLyricsExtension {
         } else {
             MAIN.post(update);
         }
+    }
+
+    /** Public entry point used by the replacement Full Player lyrics capsule. */
+    public static void openFullLyricsFromCustomPlayer() {
+        MAIN.post(InlineLyricsExtension::openNativeLyrics);
     }
 
     /** Opens the independent lyrics screen; Samsung's original LyricsView is never reparented. */
@@ -2854,6 +3067,66 @@ public final class InlineLyricsExtension {
         if (textView != null && textView.getVisibility() != View.GONE) {
             textView.setVisibility(View.GONE);
         }
+        TextView external = externalLyricsTargetForActiveRoot();
+        if (external != null && external.getVisibility() != View.GONE) {
+            external.setVisibility(View.GONE);
+        }
+    }
+
+    private static TextView externalLyricsTargetForActiveRoot() {
+        ViewGroup targetRoot = externalLyricsRoot.get();
+        TextView target = externalLyricsTarget.get();
+        if (target == null || targetRoot == null || targetRoot != activeRoot) return null;
+        return target;
+    }
+
+    /** Redirects the current synced three-line card into a replacement Full Player surface. */
+    public static void setExternalLyricsTarget(ViewGroup root, TextView target) {
+        if (root == null || target == null) return;
+        MAIN.post(() -> {
+            if (activeRoot != null && activeRoot != root) return;
+            externalLyricsRoot = new WeakReference<>(root);
+            externalLyricsTarget = new WeakReference<>(target);
+            TextView current = activeText;
+            if (current != null && current.getVisibility() == View.VISIBLE) {
+                CharSequence formatted = current.getText();
+                if (!android.text.TextUtils.equals(formatted, target.getText())) {
+                    target.setText(formatted);
+                }
+                target.setVisibility(View.VISIBLE);
+                current.setVisibility(View.GONE);
+            } else if (!latestCardLyric.isEmpty()) {
+                CharSequence formatted = buildLyricsCardText(
+                    latestCardLyric, latestCardLineIndex
+                );
+                target.setText(formatted);
+                target.setVisibility(View.VISIBLE);
+            } else {
+                target.setVisibility(View.GONE);
+            }
+        });
+    }
+
+    /** Releases a replacement surface and returns lyric rendering to the native inline card. */
+    public static void clearExternalLyricsTarget(ViewGroup root) {
+        if (root == null) return;
+        MAIN.post(() -> {
+            if (externalLyricsRoot.get() != root) return;
+            TextView target = externalLyricsTarget.get();
+            if (target != null) target.setVisibility(View.GONE);
+            externalLyricsRoot = new WeakReference<>(null);
+            externalLyricsTarget = new WeakReference<>(null);
+
+            TextView current = activeText;
+            if (activeRoot == root && current != null
+                && !latestCardLyric.isEmpty() && !lyricsPanelOpen) {
+                CharSequence formatted = buildLyricsCardText(
+                    latestCardLyric, latestCardLineIndex
+                );
+                current.setText(formatted);
+                current.setVisibility(View.VISIBLE);
+            }
+        });
     }
 
     /**
