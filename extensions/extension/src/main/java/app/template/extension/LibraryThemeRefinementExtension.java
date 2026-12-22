@@ -482,7 +482,13 @@ public final class LibraryThemeRefinementExtension {
 
         if (surface.getWidth() <= 0 || surface.getHeight() <= 0
             || searchGlyph.getWidth() <= 0 || settingsGlyph.getWidth() <= 0
-            || searchGlyph.getHeight() <= 0 || settingsGlyph.getHeight() <= 0) return;
+            || searchGlyph.getHeight() <= 0 || settingsGlyph.getHeight() <= 0) {
+            Log.w(TAG, "Toolbar action icons are not measured yet; toolbar="
+                + surface.getWidth() + "x" + surface.getHeight()
+                + ", searchGlyph=" + searchGlyph.getWidth() + "x" + searchGlyph.getHeight()
+                + ", settingsGlyph=" + settingsGlyph.getWidth() + "x" + settingsGlyph.getHeight());
+            return;
+        }
 
         ArrayList<View> glyphs = new ArrayList<>();
         glyphs.add(searchGlyph);
@@ -495,8 +501,8 @@ public final class LibraryThemeRefinementExtension {
         int[] targetInsets = calculateToolbarPillInsets(surface, glyphs);
         int pillTop = targetInsets[1];
         int pillBottom = surface.getHeight() - targetInsets[3];
-        String geometry = search.getClass().getSimpleName() + "/"
-            + settings.getClass().getSimpleName()
+        String geometry = search.getClass().getSimpleName() + "#" + search.getId() + "/"
+            + settings.getClass().getSimpleName() + "#" + settings.getId()
             + " icons=" + glyphs.size()
             + " pill=" + (surface.getWidth() - targetInsets[0] - targetInsets[2])
             + "x" + (pillBottom - pillTop)
