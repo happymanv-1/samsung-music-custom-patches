@@ -1221,9 +1221,11 @@ public final class InlineLyricsExtension {
             int tint = artwork == null
                 ? FALLBACK_GLASS_COLOR
                 : sampleViewColor(artwork);
-            Drawable activeTrackArtwork = getCurrentArtworkDrawable();
-            if (activeTrackArtwork != null) {
-                LibraryThemeRefinementExtension.updateActiveArtwork(activeTrackArtwork);
+            // This method is running after Samsung's Mini Player album switcher
+            // has supplied its current image. Use that exact drawable rather than
+            // a possibly still-attached but hidden Full Player from the previous scene.
+            if (artwork != null && artwork.getDrawable() != null) {
+                LibraryThemeRefinementExtension.updateActiveArtwork(artwork.getDrawable());
             }
             float cornerRadius = dp(miniPlayerView.getContext(), miniPlayerCornerRadiusDp);
             state.cornerRadiusPx = cornerRadius;
@@ -1361,14 +1363,20 @@ public final class InlineLyricsExtension {
         // The visible Full Player is authoritative when open; otherwise use the
         // Mini Player's exact album-switcher image before searching its root.
         ViewGroup fullRoot = fullPlayerRootRef.get();
-        if (fullRoot != null && fullRoot.isAttachedToWindow()) {
+        // An attached Full Player root can remain in memory after collapse.
+        // Only trust it while it is actually shown; otherwise its old album art
+        // would permanently override the current Mini Player cover in the Library.
+        if (fullRoot != null && fullRoot.isAttachedToWindow()
+            && fullRoot.isShown() && fullRoot.getWindowVisibility() == View.VISIBLE
+            && fullRoot.getAlpha() > 0.05f) {
             ImageView image = findLargestArtworkView(fullRoot, new long[] {0L});
             if (image != null && image.getDrawable() != null) return image.getDrawable();
         }
 
         try {
             ImageView miniArtwork = currentMiniPlayerArtwork();
-            if (miniArtwork != null && miniArtwork.getDrawable() != null) {
+            if (miniArtwork != null && miniArtwork.isShown()
+                && miniArtwork.getDrawable() != null) {
                 return miniArtwork.getDrawable();
             }
         } catch (Exception error) {
