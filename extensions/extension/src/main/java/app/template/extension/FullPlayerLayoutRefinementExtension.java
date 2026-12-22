@@ -53,6 +53,7 @@ public final class FullPlayerLayoutRefinementExtension {
 
         ViewGroup transportParent;
         Drawable originalTransportBackground;
+        Drawable appliedTransportBackground;
         float originalTransportElevation;
         boolean transportBackgroundCaptured;
 
@@ -207,6 +208,11 @@ public final class FullPlayerLayoutRefinementExtension {
             state.originalTransportBackground = common.getBackground();
             state.originalTransportElevation = common.getElevation();
             state.transportBackgroundCaptured = true;
+        } else if (common.getBackground() != state.appliedTransportBackground) {
+            // Another Samsung / player extension may have installed the Aurora
+            // backdrop after this patch's first pass. Adopt that as the new base.
+            state.originalTransportBackground = common.getBackground();
+            state.originalTransportElevation = common.getElevation();
         }
 
         int horizontalPadding = dp(common, 9);
@@ -231,9 +237,21 @@ public final class FullPlayerLayoutRefinementExtension {
 
         // Replace the large OEM rectangle only inside this measured row area.
         // The parent is restored exactly when the Full Player scene detaches.
-        common.setBackground(new InsetDrawable(
+        Drawable pill = new InsetDrawable(
             capsule, insetLeft, insetTop, insetRight, insetBottom
-        ));
+        );
+        Drawable original = state.originalTransportBackground;
+        if (common == root && original != null) {
+            // The native controls live directly under the Full Player root
+            // (their XML include is a merge). Keep the artwork backdrop below
+            // the measured pill instead of replacing that full-screen layer.
+            state.appliedTransportBackground = new android.graphics.drawable.LayerDrawable(
+                new Drawable[] { original, pill }
+            );
+        } else {
+            state.appliedTransportBackground = pill;
+        }
+        common.setBackground(state.appliedTransportBackground);
         common.setElevation(state.originalTransportElevation);
     }
 
@@ -251,7 +269,7 @@ public final class FullPlayerLayoutRefinementExtension {
         View current = first.getParent() instanceof View
             ? (View) first.getParent()
             : null;
-        while (current instanceof ViewGroup && current != root) {
+        while (current instanceof ViewGroup) {
             boolean containsAll = true;
             int found = 0;
             for (View button : buttons) {
@@ -263,7 +281,7 @@ public final class FullPlayerLayoutRefinementExtension {
                 }
             }
             if (containsAll && found >= 4) return (ViewGroup) current;
-            if (!(current.getParent() instanceof View)) break;
+            if (current == root || !(current.getParent() instanceof View)) break;
             current = (View) current.getParent();
         }
         return null;
@@ -281,11 +299,16 @@ public final class FullPlayerLayoutRefinementExtension {
 
     private static void restoreTransportSurface(PlayerState state) {
         if (state.transportParent != null && state.transportBackgroundCaptured) {
-            state.transportParent.setBackground(state.originalTransportBackground);
-            state.transportParent.setElevation(state.originalTransportElevation);
+            // Do not overwrite a newer background installed by the independent
+            // Now Playing teardown. Restore only if our layer is still present.
+            if (state.transportParent.getBackground() == state.appliedTransportBackground) {
+                state.transportParent.setBackground(state.originalTransportBackground);
+                state.transportParent.setElevation(state.originalTransportElevation);
+            }
         }
         state.transportParent = null;
         state.originalTransportBackground = null;
+        state.appliedTransportBackground = null;
         state.originalTransportElevation = 0.0f;
         state.transportBackgroundCaptured = false;
     }
