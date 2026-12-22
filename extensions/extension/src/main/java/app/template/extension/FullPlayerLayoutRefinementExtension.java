@@ -28,6 +28,7 @@ public final class FullPlayerLayoutRefinementExtension {
     private static final String TAG = "FullPlayerLayout";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
+    private static final int FULL_PLAYER_CONTENT_ROOT_ID = 0x7f0b01b7;
     private static final int TITLE_ID = 0x7f0b062d;
     private static final int SEEK_BAR_ID = 0x7f0b04f2;
     private static final int SHUFFLE_ID = 0x7f0b055b;
@@ -38,6 +39,7 @@ public final class FullPlayerLayoutRefinementExtension {
 
     private static final WeakHashMap<ViewGroup, PlayerState> STATES = new WeakHashMap<>();
     private static PlayerState activeState;
+    private static volatile long attachGeneration;
 
     private FullPlayerLayoutRefinementExtension() {
     }
@@ -72,9 +74,36 @@ public final class FullPlayerLayoutRefinementExtension {
     }
 
     /** Called at the beginning of Samsung's Full Player scene setup. */
-    public static void attachAfter(Object controller, ViewGroup root) {
-        if (controller == null || root == null) return;
-        MAIN.post(() -> attachOnMain(controller, root));
+    public static void attachAfter(Object controller, ViewGroup sceneHost) {
+        if (controller == null || sceneHost == null) return;
+        final long generation = ++attachGeneration;
+        MAIN.post(() -> resolveAndAttach(controller, sceneHost, generation, 0));
+    }
+
+    private static void resolveAndAttach(
+        Object controller, ViewGroup sceneHost, long generation, int attempt
+    ) {
+        if (generation != attachGeneration) return;
+        View candidate = sceneHost.getId() == FULL_PLAYER_CONTENT_ROOT_ID
+            ? sceneHost
+            : sceneHost.findViewById(FULL_PLAYER_CONTENT_ROOT_ID);
+        if (candidate instanceof ViewGroup) {
+            ViewGroup playerRoot = (ViewGroup) candidate;
+            int sceneHeight = sceneHost.getHeight();
+            boolean expanded = sceneHeight > 0 && playerRoot.getHeight() >= sceneHeight * 0.60f;
+            if (expanded) {
+                attachOnMain(controller, playerRoot);
+                return;
+            }
+        }
+        if (attempt < 24) {
+            MAIN.postDelayed(
+                () -> resolveAndAttach(controller, sceneHost, generation, attempt + 1), 120L
+            );
+        } else {
+            Log.w(TAG, "Could not resolve controller_root; skipping Full Player styling "
+                + "instead of touching duplicate Mini Player views");
+        }
     }
 
     private static void attachOnMain(Object controller, ViewGroup root) {
@@ -347,10 +376,25 @@ public final class FullPlayerLayoutRefinementExtension {
     }
 
     /** Restore all extension-owned surfaces before Samsung detaches the scene. */
-    public static void detach(Object controller, ViewGroup root) {
-        if (controller == null || root == null) return;
+    public static void detach(Object controller, ViewGroup sceneHost) {
+        if (controller == null || sceneHost == null) return;
+        final long generation = ++attachGeneration;
         MAIN.post(() -> {
-            PlayerState state = STATES.get(root);
+            if (generation != attachGeneration) return;
+            View candidate = sceneHost.getId() == FULL_PLAYER_CONTENT_ROOT_ID
+                ? sceneHost
+                : sceneHost.findViewById(FULL_PLAYER_CONTENT_ROOT_ID);
+            PlayerState state = candidate instanceof ViewGroup
+                ? STATES.get((ViewGroup) candidate)
+                : null;
+            if (state == null) {
+                for (PlayerState value : new ArrayList<>(STATES.values())) {
+                    if (value != null && value.controller.get() == controller) {
+                        state = value;
+                        break;
+                    }
+                }
+            }
             if (state != null && state.controller.get() == controller) clearState(state);
         });
     }
@@ -358,7 +402,9 @@ public final class FullPlayerLayoutRefinementExtension {
     /** Final disposal boundary for the Full Player controller. */
     public static void release(Object controller) {
         if (controller == null) return;
+        final long generation = ++attachGeneration;
         MAIN.post(() -> {
+            if (generation != attachGeneration) return;
             PlayerState state = activeState;
             if (state != null && state.controller.get() == controller) clearState(state);
         });

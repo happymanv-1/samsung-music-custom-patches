@@ -71,6 +71,7 @@ public final class InlineLyricsExtension {
         new WeakHashMap<>();
     private static final WeakHashMap<ViewGroup, CardPositionObserver> POSITION_OBSERVERS =
         new WeakHashMap<>();
+    private static final int FULL_PLAYER_CONTENT_ROOT_VIEW_ID = 0x7f0b01b7;
     private static final int LIST_BUTTON_VIEW_ID = 0x7f0b032a;
     private static final int FAVORITE_BUTTON_VIEW_ID = 0x7f0b0270;
     private static final int ADD_TO_PLAYLIST_BUTTON_VIEW_ID = 0x7f0b006a;
@@ -83,6 +84,14 @@ public final class InlineLyricsExtension {
         LIST_BUTTON_VIEW_ID,
         FAVORITE_BUTTON_VIEW_ID,
         ADD_TO_PLAYLIST_BUTTON_VIEW_ID
+    };
+    // Samsung resizes/repositions album art and metadata between PAUSED and PLAYING.
+    // These are layout-bound changes (not translations), so observe their real layout events.
+    private static final int[] POSITION_CHANGE_ANCHOR_IDS = {
+        ALBUM_VIEW_PAGER_VIEW_ID,
+        ALBUM_TRANSITION_VIEW_ID,
+        PLAYER_TITLE_VIEW_ID,
+        ARTIST_VIEW_ID
     };
 
     private static volatile Object lyricsModel;
@@ -98,6 +107,8 @@ public final class InlineLyricsExtension {
     private static WeakReference<Object> activeMiniPlayerAlbumController = new WeakReference<>(null);
     private static WeakReference<Object> activeFullPlayerController = new WeakReference<>(null);
     private static WeakReference<ViewGroup> fullPlayerRootRef = new WeakReference<>(null);
+    // The DEX lifecycle receives the outer scene host; all player lookups use controller_root.
+    private static WeakReference<ViewGroup> fullPlayerSceneHostRef = new WeakReference<>(null);
     private static boolean lyricsPanelOpen;
     private static Dialog lyricsDialog;
     private static AuroraMeshDrawable lyricsPanelAurora;
@@ -237,6 +248,7 @@ public final class InlineLyricsExtension {
         private final WeakReference<FrameLayout> overlayRef;
         private final WeakReference<TextView> cardRef;
         private final ArrayList<WeakReference<View>> actionAnchors = new ArrayList<>();
+        private final ArrayList<WeakReference<View>> positionChangeAnchors = new ArrayList<>();
         private String lastPositionSignature;
 
         private final View.OnLayoutChangeListener rootLayoutListener =
@@ -301,15 +313,27 @@ public final class InlineLyricsExtension {
             ViewGroup playerRoot = playerRootRef.get();
             if (playerRoot == null) return;
 
+            synchronizeLayoutAnchors(playerRoot, ACTION_ROW_ANCHOR_IDS, actionAnchors);
+            synchronizeLayoutAnchors(
+                playerRoot, POSITION_CHANGE_ANCHOR_IDS, positionChangeAnchors
+            );
+            updatePosition();
+        }
+
+        private void synchronizeLayoutAnchors(
+            ViewGroup playerRoot,
+            int[] viewIds,
+            ArrayList<WeakReference<View>> observed
+        ) {
             ArrayList<View> nextAnchors = new ArrayList<>();
-            for (int id : ACTION_ROW_ANCHOR_IDS) {
+            for (int id : viewIds) {
                 View candidate = playerRoot.findViewById(id);
                 if (candidate != null && !containsAnchor(nextAnchors, candidate)) {
                     nextAnchors.add(candidate);
                 }
             }
 
-            for (WeakReference<View> reference : actionAnchors) {
+            for (WeakReference<View> reference : observed) {
                 View previous = reference.get();
                 if (previous != null && !containsAnchor(nextAnchors, previous)) {
                     previous.removeOnLayoutChangeListener(anchorLayoutListener);
@@ -319,7 +343,7 @@ public final class InlineLyricsExtension {
             ArrayList<WeakReference<View>> refreshed = new ArrayList<>();
             for (View candidate : nextAnchors) {
                 boolean alreadyObserved = false;
-                for (WeakReference<View> reference : actionAnchors) {
+                for (WeakReference<View> reference : observed) {
                     if (reference.get() == candidate) {
                         alreadyObserved = true;
                         break;
@@ -329,9 +353,8 @@ public final class InlineLyricsExtension {
                 refreshed.add(new WeakReference<>(candidate));
             }
 
-            actionAnchors.clear();
-            actionAnchors.addAll(refreshed);
-            updatePosition();
+            observed.clear();
+            observed.addAll(refreshed);
         }
 
         private int bottomInRoot(ViewGroup playerRoot, View anchor, int[] rootPosition) {
@@ -341,7 +364,15 @@ public final class InlineLyricsExtension {
             }
             int[] anchorPosition = new int[2];
             anchor.getLocationInWindow(anchorPosition);
-            return anchorPosition[1] - rootPosition[1] + anchor.getHeight();
+            int topInRoot = anchorPosition[1] - rootPosition[1];
+            int bottomInRoot = topInRoot + anchor.getHeight();
+            // During the collapsed-to-expanded transition, Full Player metadata can
+            // temporarily remain outside controller_root's 363px collapsed bounds.
+            // Ignore those transitional coordinates until the native root has expanded.
+            if (topInRoot < 0 || bottomInRoot > playerRoot.getHeight()) {
+                return Integer.MIN_VALUE;
+            }
+            return bottomInRoot;
         }
 
         private void updatePosition() {
@@ -390,7 +421,7 @@ public final class InlineLyricsExtension {
             int cardHeight = card.getHeight() > 0
                 ? card.getHeight()
                 : card.getMeasuredHeight();
-            if (cardHeight <= 0) cardHeight = dp(playerRoot.getContext(), 84);
+            if (cardHeight <= 0) cardHeight = dp(playerRoot.getContext(), 72);
 
             // The metadata must be measured from the real Full Player root, not
             // the smaller FrameLayout used only as the overlay drawing host.
@@ -402,7 +433,7 @@ public final class InlineLyricsExtension {
                 playerRoot, playerRoot.findViewById(ARTIST_VIEW_ID), rootPosition
             ));
 
-            int gap = dp(playerRoot.getContext(), 14);
+            int gap = dp(playerRoot.getContext(), 8);
             int safeTop = Math.round(height * 0.12f);
             int safeBottom = Math.round(height * 0.88f);
             int minimumCardTop = safeTop;
@@ -477,7 +508,12 @@ public final class InlineLyricsExtension {
                 View anchor = reference.get();
                 if (anchor != null) anchor.removeOnLayoutChangeListener(anchorLayoutListener);
             }
+            for (WeakReference<View> reference : positionChangeAnchors) {
+                View anchor = reference.get();
+                if (anchor != null) anchor.removeOnLayoutChangeListener(anchorLayoutListener);
+            }
             actionAnchors.clear();
+            positionChangeAnchors.clear();
             lastPositionSignature = null;
             playerRootRef.clear();
             overlayHostRef.clear();
@@ -526,39 +562,101 @@ public final class InlineLyricsExtension {
      * Posting defers overlay creation until that method has finished adding its own views,
      * while preserving the original ViewGroup before Samsung Music reuses the parameter register.
      */
-    public static void attachAfter(Object controller, ViewGroup root) {
-        if (controller == null || root == null) return;
+    public static void attachAfter(Object controller, ViewGroup sceneHost) {
+        if (controller == null || sceneHost == null) return;
 
         ViewGroup previousRoot = fullPlayerRootRef.get();
+        ViewGroup previousSceneHost = fullPlayerSceneHostRef.get();
         Object previousController = activeFullPlayerController.get();
         boolean startingNewScene = !fullPlayerSceneActive
-            || previousRoot != root
+            || previousSceneHost != sceneHost
             || previousController != controller;
         if (startingNewScene) {
-            // Treat every new Full Player presentation as a clean layout session.
-            // This also covers Samsung reusing the same root after swipe-dismiss.
             dismissLyricsPanel();
-            ViewGroup staleRoot = previousRoot != null ? previousRoot : root;
-            removeRootAttachListener(staleRoot);
-            detach(staleRoot);
+            if (previousRoot != null) {
+                removeRootAttachListener(previousRoot);
+                detach(previousRoot);
+            }
+            fullPlayerRootRef.clear();
         }
 
         final long requestGeneration = ++fullPlayerAttachGeneration;
         activeFullPlayerController = new WeakReference<>(controller);
-        fullPlayerRootRef = new WeakReference<>(root);
+        fullPlayerSceneHostRef = new WeakReference<>(sceneHost);
         fullPlayerSceneActive = true;
-        loadGlassSettings(root.getContext());
+        loadGlassSettings(sceneHost.getContext());
 
-        boolean posted = root.post(() -> {
-            if (requestGeneration != fullPlayerAttachGeneration
-                || activeFullPlayerController.get() != controller
-                || fullPlayerRootRef.get() != root) return;
-            ensureRootAttachListener(root, controller);
-            attach(root, 0);
-        });
-        if (!posted) {
-            Log.w(TAG, "attachAfter: View.post returned false; posting on main handler");
-            MAIN.post(() -> attach(root, 0));
+        Runnable resolve = () ->
+            resolveFullPlayerContentRoot(controller, sceneHost, requestGeneration, 0);
+        if (!sceneHost.post(resolve)) {
+            Log.w(TAG, "attachAfter: sceneHost.post returned false; posting on main handler");
+            MAIN.post(resolve);
+        }
+    }
+
+    /**
+     * The DEX method receives the outer ContentFrameLayout, not Samsung's actual
+     * player content container. Resolve controller_root first so duplicate resource
+     * IDs in the Mini Player can never be selected by Full Player lookups.
+     */
+    private static void resolveFullPlayerContentRoot(
+        Object controller, ViewGroup sceneHost, long requestGeneration, int attempt
+    ) {
+        if (requestGeneration != fullPlayerAttachGeneration
+            || activeFullPlayerController.get() != controller
+            || fullPlayerSceneHostRef.get() != sceneHost
+            || !fullPlayerSceneActive) return;
+
+        View candidate = sceneHost.getId() == FULL_PLAYER_CONTENT_ROOT_VIEW_ID
+            ? sceneHost
+            : sceneHost.findViewById(FULL_PLAYER_CONTENT_ROOT_VIEW_ID);
+        if (candidate instanceof ViewGroup) {
+            ViewGroup playerRoot = (ViewGroup) candidate;
+            int sceneHeight = sceneHost.getHeight();
+            boolean expanded = sceneHeight > 0 && playerRoot.getHeight() >= sceneHeight * 0.60f;
+            if (!expanded) {
+                if (attempt < 24) {
+                    MAIN.postDelayed(
+                        () -> resolveFullPlayerContentRoot(
+                            controller, sceneHost, requestGeneration, attempt + 1
+                        ),
+                        120L
+                    );
+                } else {
+                    Log.w(TAG, "controller_root did not reach expanded Full Player height; "
+                        + "skipping inline lyrics rather than attaching over the Mini Player"
+                        + ", root=" + playerRoot.getWidth() + "x" + playerRoot.getHeight()
+                        + ", sceneHeight=" + sceneHeight);
+                }
+                return;
+            }
+            ViewGroup previousRoot = fullPlayerRootRef.get();
+            if (previousRoot != null && previousRoot != playerRoot) {
+                removeRootAttachListener(previousRoot);
+                detach(previousRoot);
+            }
+            fullPlayerRootRef = new WeakReference<>(playerRoot);
+            Log.i(TAG, "Resolved Full Player content root: id=0x"
+                + Integer.toHexString(FULL_PLAYER_CONTENT_ROOT_VIEW_ID)
+                + ", class=" + playerRoot.getClass().getName()
+                + ", size=" + playerRoot.getWidth() + "x" + playerRoot.getHeight()
+                + ", attached=" + playerRoot.isAttachedToWindow());
+            ensureRootAttachListener(playerRoot, controller);
+            attach(playerRoot, 0);
+            return;
+        }
+
+        if (attempt < 24) {
+            MAIN.postDelayed(
+                () -> resolveFullPlayerContentRoot(
+                    controller, sceneHost, requestGeneration, attempt + 1
+                ),
+                120L
+            );
+        } else {
+            Log.w(TAG, "Could not resolve controller_root (id=0x"
+                + Integer.toHexString(FULL_PLAYER_CONTENT_ROOT_VIEW_ID)
+                + ") after 8 retries; refusing to attach lyrics to the outer scene host");
         }
     }
 
@@ -719,13 +817,15 @@ public final class InlineLyricsExtension {
     ) {
         if (controller == null || activeFullPlayerController.get() != controller) return;
         ViewGroup root = fullPlayerRootRef.get();
-        if (root == null) root = sceneContainer;
         fullPlayerSceneActive = false;
+        fullPlayerAttachGeneration++;
         dismissLyricsPanel();
         if (root != null) {
             Log.i(TAG, "Full Player scene detaching; closing lyrics panel and removing inline overlay");
             detach(root);
         }
+        fullPlayerRootRef.clear();
+        fullPlayerSceneHostRef.clear();
     }
 
     /** Final disposal; unlike detachScene(), release() ends the Full Player controller. */
@@ -748,6 +848,7 @@ public final class InlineLyricsExtension {
         activeRoot = null;
         activeText = null;
         fullPlayerRootRef.clear();
+        fullPlayerSceneHostRef.clear();
         activeFullPlayerController = new WeakReference<>(null);
         lyricsModel = null;
         currentTrackId = Long.MIN_VALUE;
@@ -873,7 +974,8 @@ public final class InlineLyricsExtension {
                 stateDescription = stateDescription.substring(0, 180);
             }
 
-            Log.i(TAG, "motion-probe playback-state callback=" + stateDescription);
+            Log.i(TAG, "motion-probe playback-state callback=" + stateDescription
+                + " " + FullPlayerDiag.correlationToken(root));
             final String capturedState = stateDescription;
             final long generation = ++motionProbeGeneration;
             final long[] sampleDelays = {0L, 90L, 220L, 430L};
@@ -902,7 +1004,8 @@ public final class InlineLyricsExtension {
         StringBuilder snapshot = new StringBuilder(512);
         snapshot.append("motion-probe sample=").append(sampleDelayMs)
             .append("ms state=").append(playbackState)
-            .append(" root=").append(root.getWidth()).append("x").append(root.getHeight())
+            .append(' ').append(FullPlayerDiag.correlationToken(root))
+            .append(" rootSize=").append(root.getWidth()).append("x").append(root.getHeight())
             .append(" rootWindow=(").append(rootLocation[0]).append(',')
             .append(rootLocation[1]).append(") ");
         appendMotionView(snapshot, "albumPager",
@@ -989,13 +1092,49 @@ public final class InlineLyricsExtension {
      * measurement and squeeze the whole Full Player during repeated scene transitions.
      */
     private static ViewGroup findLyricsOverlayHost(ViewGroup root) {
+        if (root == null || root.getWidth() <= 0 || root.getHeight() <= 0) return null;
+
+        // Dev52 correctly scopes all player lookups to controller_root, but that
+        // container is not necessarily a FrameLayout. Keep the overlay in the
+        // original fullscreen ContentFrameLayout when it is a safe FrameLayout
+        // ancestor; geometry and metadata remain measured against controller_root.
+        ViewGroup sceneHost = fullPlayerSceneHostRef.get();
+        if (sceneHost instanceof FrameLayout
+            && sceneHost.isAttachedToWindow()
+            && sceneHost.getWidth() >= root.getWidth() * 0.80f
+            && sceneHost.getHeight() >= root.getHeight() * 0.80f
+            && isViewDescendantOf(root, sceneHost)) {
+            Log.i(TAG, "Using fullscreen scene FrameLayout as lyrics overlay host: "
+                + sceneHost.getClass().getName()
+                + ", hostSize=" + sceneHost.getWidth() + "x" + sceneHost.getHeight()
+                + ", playerRoot=" + root.getWidth() + "x" + root.getHeight());
+            return sceneHost;
+        }
+
+        // If controller_root itself is a FrameLayout, it remains the safest host.
         if (root instanceof FrameLayout) return root;
         if (root.getWidth() <= 0 || root.getHeight() <= 0) return null;
 
         ViewGroup[] best = new ViewGroup[] { null };
         long[] bestArea = new long[] { 0L };
         findLyricsOverlayHost(root, root, best, bestArea);
+        if (best[0] == null) {
+            Log.w(TAG, "No safe FrameLayout overlay host: sceneHost="
+                + (sceneHost == null ? "null" : sceneHost.getClass().getName())
+                + ", playerRoot=" + root.getClass().getName()
+                + ", playerRootSize=" + root.getWidth() + "x" + root.getHeight());
+        }
         return best[0];
+    }
+
+    private static boolean isViewDescendantOf(View child, ViewGroup ancestor) {
+        View current = child;
+        while (current != null) {
+            if (current == ancestor) return true;
+            if (!(current.getParent() instanceof View)) return false;
+            current = (View) current.getParent();
+        }
+        return false;
     }
 
     private static void findLyricsOverlayHost(
@@ -1062,13 +1201,13 @@ public final class InlineLyricsExtension {
 
         TextView textView = new TextView(context);
         textView.setTextColor(Color.WHITE);
-        textView.setTextSize(15.0f);
+        textView.setTextSize(13.0f);
         textView.setGravity(Gravity.CENTER);
         textView.setMaxLines(4);
         textView.setMinLines(4);
         textView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        textView.setLineSpacing(dp(context, 3), 1.02f);
-        textView.setPadding(dp(context, 18), dp(context, 10), dp(context, 18), dp(context, 10));
+        textView.setLineSpacing(dp(context, 2), 1.02f);
+        textView.setPadding(dp(context, 18), dp(context, 4), dp(context, 18), dp(context, 4));
         textView.setClickable(true);
         textView.setFocusable(true);
         textView.setContentDescription("Three-line lyrics preview. Tap to open full lyrics.");
