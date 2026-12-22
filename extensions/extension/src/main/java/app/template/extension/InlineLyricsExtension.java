@@ -579,11 +579,20 @@ public final class InlineLyricsExtension {
         if (controller == null || root == null) return;
 
         ViewGroup previousRoot = fullPlayerRootRef.get();
-        if (previousRoot != null && previousRoot != root) {
-            fullPlayerSceneActive = false;
+        Object previousController = activeFullPlayerController.get();
+        boolean startingNewScene = !fullPlayerSceneActive
+            || previousRoot != root
+            || previousController != controller;
+        if (startingNewScene) {
+            // Treat every new Full Player presentation as a clean layout session.
+            // This also covers Samsung reusing the same root after swipe-dismiss.
+            lyricsCardExpanded = false;
             dismissLyricsPanel();
-            removeRootAttachListener(previousRoot);
-            detach(previousRoot);
+            ViewGroup staleRoot = previousRoot != null ? previousRoot : root;
+            removeRootAttachListener(staleRoot);
+            detach(staleRoot);
+            if (staleRoot != root) restorePlayerHeaderLift(root);
+            else restorePlayerHeaderLift(staleRoot);
         }
 
         final long requestGeneration = ++fullPlayerAttachGeneration;
