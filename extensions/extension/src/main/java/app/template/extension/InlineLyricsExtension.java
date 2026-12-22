@@ -85,6 +85,14 @@ public final class InlineLyricsExtension {
         FAVORITE_BUTTON_VIEW_ID,
         ADD_TO_PLAYLIST_BUTTON_VIEW_ID
     };
+    // Samsung resizes/repositions album art and metadata between PAUSED and PLAYING.
+    // These are layout-bound changes (not translations), so observe their real layout events.
+    private static final int[] POSITION_CHANGE_ANCHOR_IDS = {
+        ALBUM_VIEW_PAGER_VIEW_ID,
+        ALBUM_TRANSITION_VIEW_ID,
+        PLAYER_TITLE_VIEW_ID,
+        ARTIST_VIEW_ID
+    };
 
     private static volatile Object lyricsModel;
     private static volatile long currentTrackId = Long.MIN_VALUE;
@@ -240,6 +248,7 @@ public final class InlineLyricsExtension {
         private final WeakReference<FrameLayout> overlayRef;
         private final WeakReference<TextView> cardRef;
         private final ArrayList<WeakReference<View>> actionAnchors = new ArrayList<>();
+        private final ArrayList<WeakReference<View>> positionChangeAnchors = new ArrayList<>();
         private String lastPositionSignature;
 
         private final View.OnLayoutChangeListener rootLayoutListener =
@@ -304,15 +313,27 @@ public final class InlineLyricsExtension {
             ViewGroup playerRoot = playerRootRef.get();
             if (playerRoot == null) return;
 
+            synchronizeLayoutAnchors(playerRoot, ACTION_ROW_ANCHOR_IDS, actionAnchors);
+            synchronizeLayoutAnchors(
+                playerRoot, POSITION_CHANGE_ANCHOR_IDS, positionChangeAnchors
+            );
+            updatePosition();
+        }
+
+        private void synchronizeLayoutAnchors(
+            ViewGroup playerRoot,
+            int[] viewIds,
+            ArrayList<WeakReference<View>> observed
+        ) {
             ArrayList<View> nextAnchors = new ArrayList<>();
-            for (int id : ACTION_ROW_ANCHOR_IDS) {
+            for (int id : viewIds) {
                 View candidate = playerRoot.findViewById(id);
                 if (candidate != null && !containsAnchor(nextAnchors, candidate)) {
                     nextAnchors.add(candidate);
                 }
             }
 
-            for (WeakReference<View> reference : actionAnchors) {
+            for (WeakReference<View> reference : observed) {
                 View previous = reference.get();
                 if (previous != null && !containsAnchor(nextAnchors, previous)) {
                     previous.removeOnLayoutChangeListener(anchorLayoutListener);
@@ -322,7 +343,7 @@ public final class InlineLyricsExtension {
             ArrayList<WeakReference<View>> refreshed = new ArrayList<>();
             for (View candidate : nextAnchors) {
                 boolean alreadyObserved = false;
-                for (WeakReference<View> reference : actionAnchors) {
+                for (WeakReference<View> reference : observed) {
                     if (reference.get() == candidate) {
                         alreadyObserved = true;
                         break;
@@ -332,9 +353,8 @@ public final class InlineLyricsExtension {
                 refreshed.add(new WeakReference<>(candidate));
             }
 
-            actionAnchors.clear();
-            actionAnchors.addAll(refreshed);
-            updatePosition();
+            observed.clear();
+            observed.addAll(refreshed);
         }
 
         private int bottomInRoot(ViewGroup playerRoot, View anchor, int[] rootPosition) {
@@ -488,7 +508,12 @@ public final class InlineLyricsExtension {
                 View anchor = reference.get();
                 if (anchor != null) anchor.removeOnLayoutChangeListener(anchorLayoutListener);
             }
+            for (WeakReference<View> reference : positionChangeAnchors) {
+                View anchor = reference.get();
+                if (anchor != null) anchor.removeOnLayoutChangeListener(anchorLayoutListener);
+            }
             actionAnchors.clear();
+            positionChangeAnchors.clear();
             lastPositionSignature = null;
             playerRootRef.clear();
             overlayHostRef.clear();
