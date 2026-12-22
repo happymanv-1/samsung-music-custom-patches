@@ -318,6 +318,30 @@ public final class LibraryThemeRefinementExtension {
         }
     }
 
+    /**
+     * Called when the Full Player / Mini Player confirms a new active artwork.
+     * Only attached Library Aurora instances are updated; unrelated player
+     * surfaces keep their own per-scene artwork source.
+     */
+    public static void updateActiveArtwork(Drawable artwork) {
+        if (artwork == null) return;
+        Runnable update = () -> {
+            for (LibraryState state : new ArrayList<>(STATES.values())) {
+                if (state == null || !state.active || state.auroraBackground == null) continue;
+                ViewGroup root = state.root.get();
+                if (root == null || !root.isAttachedToWindow()
+                    || state.lastAuroraArtwork == artwork) continue;
+                state.lastAuroraArtwork = artwork;
+                state.auroraBackground.setArtwork(artwork);
+            }
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            update.run();
+        } else {
+            MAIN.post(update);
+        }
+    }
+
     private static void updateAuroraArtwork(LibraryState state, ViewGroup root) {
         if (state.auroraBackground == null) return;
 
