@@ -581,7 +581,12 @@ public final class LibraryThemeRefinementExtension {
         ToolbarActionSurface existing = search
             ? state.searchActionSurface
             : state.settingsActionSurface;
-        if (existing != null && existing.view == action) return;
+        if (existing != null && existing.view == action) {
+            if (action.getBackground() != existing.appliedBackground) {
+                action.setBackground(existing.appliedBackground);
+            }
+            return;
+        }
         restoreToolbarActionSurface(existing);
 
         Drawable originalBackground = action.getBackground();
