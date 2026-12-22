@@ -95,6 +95,7 @@ public final class LibraryThemeRefinementExtension {
         boolean playlistCreateOriginalClickable;
         boolean playlistCreateActionCaptured;
         boolean playlistActionWasVisible;
+        boolean playlistActionAnimatingOut;
 
         ViewGroup toolbar;
         ViewGroup pager;
@@ -480,7 +481,8 @@ public final class LibraryThemeRefinementExtension {
             state.playlistActionWasVisible = false;
         }
 
-        boolean visible = isVisibleInToolbarBand(action, toolbar, search);
+        boolean visible = !state.playlistActionAnimatingOut
+            && isVisibleInToolbarBand(action, toolbar, search);
         if (visible && !state.playlistActionWasVisible && action != null) {
             animatePlaylistActionIn(state, action);
         } else if (!visible && state.playlistActionWasVisible) {
@@ -506,6 +508,7 @@ public final class LibraryThemeRefinementExtension {
 
     private static void animatePlaylistActionIn(LibraryState state, View action) {
         if (!state.playlistCreateActionCaptured || action.getParent() == null) return;
+        state.playlistActionAnimatingOut = false;
         action.animate().cancel();
         action.setClickable(state.playlistCreateOriginalClickable);
         action.setAlpha(0.0f);
@@ -527,6 +530,7 @@ public final class LibraryThemeRefinementExtension {
 
         final int nativeVisibility = action.getVisibility();
         final boolean nativeClickable = action.isClickable();
+        state.playlistActionAnimatingOut = true;
         action.animate().cancel();
         if (nativeVisibility != View.VISIBLE) action.setVisibility(View.VISIBLE);
         action.setClickable(false);
@@ -546,6 +550,7 @@ public final class LibraryThemeRefinementExtension {
                     && nativeVisibility != View.VISIBLE) {
                     action.setVisibility(nativeVisibility);
                 }
+                state.playlistActionAnimatingOut = false;
             })
             .start();
     }
@@ -564,6 +569,7 @@ public final class LibraryThemeRefinementExtension {
         state.playlistCreateOriginalClickable = false;
         state.playlistCreateActionCaptured = false;
         state.playlistActionWasVisible = false;
+        state.playlistActionAnimatingOut = false;
     }
 
     private static View findPlaylistCreateAction(View view, ViewGroup root) {
