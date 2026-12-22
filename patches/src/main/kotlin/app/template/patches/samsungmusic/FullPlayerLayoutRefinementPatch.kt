@@ -8,16 +8,17 @@ private const val FULL_PLAYER_LAYOUT_EXTENSION =
     "Lapp/template/extension/FullPlayerLayoutRefinementExtension;"
 
 /**
- * Adds a reversible, compact layout treatment to Samsung Music's native playback controls.
+ * Adds one reversible, measured glass capsule behind Samsung Music's native playback controls.
  *
- * The extension keeps every native control in its original ConstraintLayout chain and
- * refuses to resize the row unless its measured position is safely below the seek bar.
+ * The extension leaves every native control in its original parent with its original
+ * dimensions and LayoutParams. It only replaces the backing surface within the measured
+ * transport-row bounds.
  * The independent lyrics overlay and all lyrics / playback / seek callbacks are untouched.
  */
 @Suppress("unused")
 val fullPlayerLayoutRefinementPatch = patch(
     name = "Full Player layout refinement",
-    description = "Creates a balanced, artwork-tinted transport row with clearer play emphasis and safer spacing below the lyrics/seek area.",
+    description = "Places one compact glass capsule behind the measured native transport row without changing button sizes, positions, or click behaviour.",
     default = false
 ) {
     compatibleWith(SAMSUNG_MUSIC)
