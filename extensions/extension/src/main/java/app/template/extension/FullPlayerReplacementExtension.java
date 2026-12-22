@@ -265,10 +265,11 @@ public final class FullPlayerReplacementExtension {
             root.findViewById(REPEAT_ID)
         );
 
-        ViewGroup contentRoot = findLowestCommonContainer(root, anchors);
+        ViewGroup commonRoot = findLowestCommonContainer(root, anchors);
+        ViewGroup contentRoot = findSafeContentContainer(root, commonRoot);
         if (contentRoot == null || contentRoot.getWidth() <= 0
             || contentRoot.getHeight() <= 0) {
-            Log.w(TAG, "Replacement skipped: no measured common content container");
+            Log.w(TAG, "Replacement skipped: no measured FrameLayout/ConstraintLayout content container");
             return;
         }
 
@@ -282,7 +283,13 @@ public final class FullPlayerReplacementExtension {
 
         findNativeTimeLabels(root, seek, state.nativeTimeLabels);
 
-        if (!buildReplacementSurface(state, root, contentRoot)) {
+        try {
+            if (!buildReplacementSurface(state, root, contentRoot)) {
+                clearState(state);
+                return;
+            }
+        } catch (Throwable error) {
+            Log.e(TAG, "Replacement surface could not be built; leaving native player intact", error);
             clearState(state);
             return;
         }
@@ -767,11 +774,9 @@ public final class FullPlayerReplacementExtension {
             if (current instanceof ViewGroup) ((ViewGroup) current).removeView(record.view);
             int index = Math.max(0, Math.min(record.index, record.parent.getChildCount()));
             ViewGroup.LayoutParams params = cloneLayoutParams(record.layoutParams);
-            if (params == null) {
-                params = record.parent.generateDefaultLayoutParams();
-            }
             try {
-                record.parent.addView(record.view, index, params);
+                if (params == null) record.parent.addView(record.view, index);
+                else record.parent.addView(record.view, index, params);
                 record.view.setVisibility(record.visibility);
                 record.view.setAlpha(record.alpha);
             } catch (RuntimeException error) {
@@ -837,6 +842,24 @@ public final class FullPlayerReplacementExtension {
             parent = candidate.getParent();
         }
         return root;
+    }
+
+    private static ViewGroup findSafeContentContainer(
+        ViewGroup root, ViewGroup candidate
+    ) {
+        ViewGroup current = candidate;
+        while (current != null) {
+            String name = current.getClass().getName();
+            if (current instanceof FrameLayout || name.contains("ConstraintLayout")) {
+                return current;
+            }
+            if (current == root) break;
+            ViewParent parent = current.getParent();
+            current = parent instanceof ViewGroup ? (ViewGroup) parent : null;
+        }
+        // Never add a MATCH_PARENT replacement child to a vertical/horizontal
+        // LinearLayout: that would change the native scene's measurement.
+        return null;
     }
 
     private static boolean isDescendant(ViewGroup ancestor, View view) {
