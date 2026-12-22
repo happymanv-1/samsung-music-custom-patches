@@ -91,13 +91,13 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
       - name: Build candidate Morphe bundle
-        run: ./gradlew -Pversion=1.0.0-dev.55 :patches:buildAndroid --no-daemon
+        run: ./gradlew -Pversion=1.0.0-dev.56 :patches:buildAndroid --no-daemon
 
-      - name: Upload Dev55 ConstraintLayout Full Player crash-fix candidate bundle
+      - name: Upload Dev56 Full Player visual fixes candidate bundle
         uses: actions/upload-artifact@v4
         with:
-          name: dev55-constraintlayout-full-player-fix-mpp
-          path: patches/build/libs/patches-1.0.0-dev.55.mpp
+          name: dev56-full-player-visual-fixes-mpp
+          path: patches/build/libs/patches-1.0.0-dev.56.mpp
           if-no-files-found: error
           retention-days: 7
 
