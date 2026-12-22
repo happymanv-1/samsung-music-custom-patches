@@ -1,13 +1,14 @@
 package app.template.extension;
 
-import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.InsetDrawable;
+import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.ColorDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -16,7 +17,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.ViewTreeObserver;
-import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.TextView;
 
@@ -65,31 +65,18 @@ public final class LibraryThemeRefinementExtension {
     private LibraryThemeRefinementExtension() {
     }
 
-    private static final class ToolbarButtonState {
-        final WeakReference<View> view;
-        final Drawable originalBackground;
-        final Drawable originalForeground;
-        final float originalElevation;
-        final ViewOutlineProvider originalOutlineProvider;
-        final boolean originalClipToOutline;
-
-        ToolbarButtonState(View view) {
-            this.view = new WeakReference<>(view);
-            originalBackground = view.getBackground();
-            originalForeground = view.getForeground();
-            originalElevation = view.getElevation();
-            originalOutlineProvider = view.getOutlineProvider();
-            originalClipToOutline = view.getClipToOutline();
-        }
-    }
-
     private static final class LibraryState {
         final WeakReference<ViewGroup> root;
         final Map<ViewGroup, RecyclerState> lists = new HashMap<>();
         final WeakHashMap<TextView, Typeface> originalTabTypefaces = new WeakHashMap<>();
         final WeakHashMap<TextView, Float> originalTabTextSizes = new WeakHashMap<>();
         final WeakHashMap<View, Drawable> originalTabBackgrounds = new WeakHashMap<>();
-        final WeakHashMap<View, ToolbarButtonState> toolbarButtons = new WeakHashMap<>();
+        final WeakHashMap<View, Drawable> originalPageBackgrounds = new WeakHashMap<>();
+
+        ViewGroup toolbarSurfaceParent;
+        Drawable originalToolbarSurfaceBackground;
+        float originalToolbarSurfaceElevation;
+        boolean toolbarSurfaceCaptured;
 
         ViewGroup toolbar;
         ViewGroup pager;
@@ -194,7 +181,7 @@ public final class LibraryThemeRefinementExtension {
             backgroundCaptured = true;
             observer = list.getViewTreeObserver();
             layoutListener = () -> scanListChildren(this);
-            list.setBackgroundColor(Color.argb(126, 14, 18, 28));
+            list.setBackground(new ColorDrawable(Color.argb(78, 8, 11, 18)));
             if (observer.isAlive()) observer.addOnGlobalLayoutListener(layoutListener);
         }
     }
@@ -266,7 +253,10 @@ public final class LibraryThemeRefinementExtension {
         View pagerView = root.findViewById(VIEW_PAGER_ID);
         View tabView = root.findViewById(TAB_LAYOUT_ID);
 
-        if (pagerView instanceof ViewGroup) bindPager(state, (ViewGroup) pagerView);
+        if (pagerView instanceof ViewGroup) {
+            bindPager(state, (ViewGroup) pagerView);
+            stylePageSurfaces(state, (ViewGroup) pagerView);
+        }
         if (tabView instanceof ViewGroup) bindTabLayout(state, (ViewGroup) tabView);
 
         ViewGroup searchRoot = pagerView instanceof ViewGroup
@@ -344,6 +334,7 @@ public final class LibraryThemeRefinementExtension {
         if (state.toolbar != null && state.toolbarLayoutListener != null) {
             state.toolbar.removeOnLayoutChangeListener(state.toolbarLayoutListener);
         }
+        restoreToolbarSurface(state);
         state.toolbar = toolbar;
         state.toolbarLayoutListener = (view, left, top, right, bottom,
             oldLeft, oldTop, oldRight, oldBottom) -> styleToolbarButtons(state, toolbar);
@@ -351,75 +342,211 @@ public final class LibraryThemeRefinementExtension {
         styleToolbarButtons(state, toolbar);
     }
 
+    /**
+     * Search and Settings share one compact capsule. Their native icons,
+     * backgrounds, click listeners, touch targets and ripple feedback are kept.
+     * The pill is drawn behind their lowest common container, never as two
+     * independent oval backgrounds on the individual action buttons.
+     */
     private static void styleToolbarButtons(LibraryState state, ViewGroup toolbar) {
         if (toolbar == null) return;
-        collectToolbarButtons(state, toolbar, toolbar);
+        View search = findToolbarAction(toolbar, toolbar, true);
+        View settings = findToolbarAction(toolbar, toolbar, false);
+        if (search == null || settings == null || search == settings) return;
+
+        ViewGroup surface = findLowestCommonContainer(search, settings, toolbar);
+        if (surface == null) surface = toolbar;
+
+        if (state.toolbarSurfaceParent != surface) {
+            restoreToolbarSurface(state);
+            state.toolbarSurfaceParent = surface;
+            state.originalToolbarSurfaceBackground = surface.getBackground();
+            state.originalToolbarSurfaceElevation = surface.getElevation();
+            state.toolbarSurfaceCaptured = true;
+        }
+
+        if (surface.getWidth() <= 0 || surface.getHeight() <= 0
+            || search.getWidth() <= 0 || settings.getWidth() <= 0
+            || search.getHeight() <= 0 || settings.getHeight() <= 0) {
+            return;
+        }
+
+        int[] parentPosition = new int[2];
+        int[] searchPosition = new int[2];
+        int[] settingsPosition = new int[2];
+        surface.getLocationInWindow(parentPosition);
+        search.getLocationInWindow(searchPosition);
+        settings.getLocationInWindow(settingsPosition);
+
+        int left = Math.min(searchPosition[0], settingsPosition[0]) - parentPosition[0];
+        int right = Math.max(
+            searchPosition[0] + search.getWidth(),
+            settingsPosition[0] + settings.getWidth()
+        ) - parentPosition[0];
+        int top = Math.min(searchPosition[1], settingsPosition[1]) - parentPosition[1];
+        int bottom = Math.max(
+            searchPosition[1] + search.getHeight(),
+            settingsPosition[1] + settings.getHeight()
+        ) - parentPosition[1];
+
+        int horizontalInset = dp(surface, 5);
+        int verticalInset = dp(surface, 4);
+        int insetLeft = Math.max(0, left - horizontalInset);
+        int insetTop = Math.max(0, top - verticalInset);
+        int insetRight = Math.max(0, surface.getWidth() - right - horizontalInset);
+        int insetBottom = Math.max(0, surface.getHeight() - bottom - verticalInset);
+
+        GradientDrawable capsule = new GradientDrawable();
+        capsule.setShape(GradientDrawable.RECTANGLE);
+        capsule.setColor(Color.argb(32, 255, 255, 255));
+        capsule.setCornerRadius(dp(surface, 22));
+        capsule.setStroke(dp(surface, 1), Color.argb(46, 255, 255, 255));
+
+        Drawable pill = new InsetDrawable(
+            capsule, insetLeft, insetTop, insetRight, insetBottom
+        );
+
+        Drawable original = state.originalToolbarSurfaceBackground;
+        if (original != null) {
+            surface.setBackground(new LayerDrawable(new Drawable[] { original, pill }));
+        } else {
+            surface.setBackground(pill);
+        }
+        // Do not elevate the individual buttons; the common capsule is the only
+        // new surface and sits at the toolbar's existing elevation.
+        surface.setElevation(state.originalToolbarSurfaceElevation);
     }
 
-    private static void collectToolbarButtons(
-        LibraryState state, View view, ViewGroup toolbar
-    ) {
-        if (view != toolbar && isFloatingToolbarAction(view)) {
-            View target = view;
-            while (target.getParent() instanceof View
-                && target.getParent() != toolbar
-                && !target.isClickable()) {
-                target = (View) target.getParent();
-            }
-            if (target.isClickable()) styleFloatingToolbarButton(state, target);
+    private static View findToolbarAction(View view, ViewGroup toolbar, boolean search) {
+        int wantedId = search ? MENU_LAUNCH_SEARCH_ID : MENU_LAUNCH_SETTING_ID;
+        if (view.getId() == wantedId || (view != toolbar
+            && (search ? isSearchToolbarAction(view) : isSettingsToolbarAction(view)))) {
+            View target = resolveClickableAction(view, toolbar);
+            if (target != null) return target;
         }
 
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
             for (int i = 0; i < group.getChildCount(); i++) {
-                collectToolbarButtons(state, group.getChildAt(i), toolbar);
+                View found = findToolbarAction(group.getChildAt(i), toolbar, search);
+                if (found != null) return found;
             }
         }
+        return null;
     }
 
-    private static boolean isFloatingToolbarAction(View view) {
-        if (view.getId() == MENU_LAUNCH_SEARCH_ID
-            || view.getId() == MENU_LAUNCH_SETTING_ID) {
-            return true;
+    private static View resolveClickableAction(View candidate, ViewGroup toolbar) {
+        View current = candidate;
+        while (current != null && current != toolbar) {
+            if (current.isClickable()) return current;
+            if (!(current.getParent() instanceof View)) break;
+            current = (View) current.getParent();
         }
+        return null;
+    }
 
-        // Samsung may wrap an action in a generated icon view, so retain only
-        // narrow semantic fallbacks for the visible overflow/search controls.
+    private static boolean isSearchToolbarAction(View view) {
         CharSequence description = view.getContentDescription();
         CharSequence tooltip = view.getTooltipText();
         String value = ((description == null ? "" : description.toString()) + " "
             + (tooltip == null ? "" : tooltip.toString()))
             .toLowerCase(java.util.Locale.ROOT);
-        return value.contains("search")
-            || value.contains("more options")
-            || value.contains("overflow");
+        return value.equals("search") || value.contains("search");
     }
 
-    private static void styleFloatingToolbarButton(LibraryState state, View target) {
-        if (!(target instanceof ImageButton)
-            && !(target instanceof ImageView)
-            && !target.getClass().getName().contains("ActionMenuItemView")) return;
-        if (!state.toolbarButtons.containsKey(target)) {
-            state.toolbarButtons.put(target, new ToolbarButtonState(target));
+    private static boolean isSettingsToolbarAction(View view) {
+        CharSequence description = view.getContentDescription();
+        CharSequence tooltip = view.getTooltipText();
+        String value = ((description == null ? "" : description.toString()) + " "
+            + (tooltip == null ? "" : tooltip.toString()))
+            .toLowerCase(java.util.Locale.ROOT);
+        return value.contains("more options")
+            || value.contains("overflow")
+            || value.contains("settings")
+            || value.contains("setting");
+    }
+
+    private static ViewGroup findLowestCommonContainer(
+        View first, View second, ViewGroup toolbar
+    ) {
+        View current = first.getParent() instanceof View ? (View) first.getParent() : null;
+        while (current instanceof ViewGroup && current != toolbar) {
+            if (isDescendantOf(second, current)) return (ViewGroup) current;
+            if (!(current.getParent() instanceof View)) break;
+            current = (View) current.getParent();
+        }
+        return toolbar;
+    }
+
+    private static boolean isDescendantOf(View child, View ancestor) {
+        View current = child;
+        while (current != null) {
+            if (current == ancestor) return true;
+            if (!(current.getParent() instanceof View)) return false;
+            current = (View) current.getParent();
+        }
+        return false;
+    }
+
+    private static void restoreToolbarSurface(LibraryState state) {
+        if (state.toolbarSurfaceParent != null && state.toolbarSurfaceCaptured) {
+            state.toolbarSurfaceParent.setBackground(state.originalToolbarSurfaceBackground);
+            state.toolbarSurfaceParent.setElevation(state.originalToolbarSurfaceElevation);
+        }
+        state.toolbarSurfaceParent = null;
+        state.originalToolbarSurfaceBackground = null;
+        state.originalToolbarSurfaceElevation = 0.0f;
+        state.toolbarSurfaceCaptured = false;
+    }
+
+    /**
+     * Samsung's ViewPager hosts a mixture of RecyclerViews and empty-state
+     * fragment roots. Give only full-page opaque containers a translucent
+     * backing so the Aurora artwork can show through behind empty states too.
+     * Native row/card views and their click/selection handling are untouched.
+     */
+    private static void stylePageSurfaces(LibraryState state, ViewGroup pager) {
+        if (pager.getWidth() <= 0 || pager.getHeight() <= 0) return;
+        for (int i = 0; i < pager.getChildCount(); i++) {
+            collectFullPageSurface(
+                state,
+                pager.getChildAt(i),
+                pager.getWidth(),
+                pager.getHeight(),
+                0
+            );
+        }
+    }
+
+    private static void collectFullPageSurface(
+        LibraryState state, View view, int pageWidth, int pageHeight, int depth
+    ) {
+        if (view == null || depth > 8 || view instanceof ViewGroup
+            && view.getClass().getName().contains("OneUiRecyclerView")) {
+            return;
         }
 
-        GradientDrawable surface = new GradientDrawable();
-        surface.setShape(GradientDrawable.OVAL);
-        surface.setColor(Color.argb(42, 255, 255, 255));
-        surface.setStroke(dp(target, 1), Color.argb(58, 255, 255, 255));
-        target.setBackground(surface);
+        boolean fillsPage = view.getWidth() >= pageWidth * 0.90f
+            && view.getHeight() >= pageHeight * 0.82f;
 
-        GradientDrawable mask = new GradientDrawable();
-        mask.setShape(GradientDrawable.OVAL);
-        mask.setColor(Color.WHITE);
-        target.setForeground(new RippleDrawable(
-            ColorStateList.valueOf(Color.argb(50, 255, 255, 255)),
-            null,
-            mask
-        ));
-        target.setElevation(dp(target, 4));
-        target.setOutlineProvider(ViewOutlineProvider.BACKGROUND);
-        target.setClipToOutline(true);
+        boolean foundFullPageChild = false;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View child = group.getChildAt(i);
+                if (child.getWidth() >= pageWidth * 0.90f
+                    && child.getHeight() >= pageHeight * 0.82f) {
+                    foundFullPageChild = true;
+                    collectFullPageSurface(state, child, pageWidth, pageHeight, depth + 1);
+                }
+            }
+        }
+
+        if (fillsPage && !foundFullPageChild && view.getBackground() != null
+            && !state.originalPageBackgrounds.containsKey(view)) {
+            state.originalPageBackgrounds.put(view, view.getBackground());
+            view.setBackground(new ColorDrawable(Color.argb(72, 7, 10, 17)));
+        }
     }
 
     private static void bindPager(LibraryState state, ViewGroup pager) {
@@ -846,16 +973,13 @@ public final class LibraryThemeRefinementExtension {
         if (state.toolbar != null && state.toolbarLayoutListener != null) {
             state.toolbar.removeOnLayoutChangeListener(state.toolbarLayoutListener);
         }
-        for (ToolbarButtonState saved : new ArrayList<>(state.toolbarButtons.values())) {
-            View target = saved.view.get();
-            if (target == null) continue;
-            target.setBackground(saved.originalBackground);
-            target.setForeground(saved.originalForeground);
-            target.setElevation(saved.originalElevation);
-            target.setOutlineProvider(saved.originalOutlineProvider);
-            target.setClipToOutline(saved.originalClipToOutline);
+        restoreToolbarSurface(state);
+
+        for (Map.Entry<View, Drawable> entry
+            : new ArrayList<>(state.originalPageBackgrounds.entrySet())) {
+            if (entry.getKey() != null) entry.getKey().setBackground(entry.getValue());
         }
-        state.toolbarButtons.clear();
+        state.originalPageBackgrounds.clear();
 
         if (state.tabLayout != null && state.tabLayoutListener != null) {
             state.tabLayout.removeOnLayoutChangeListener(state.tabLayoutListener);
