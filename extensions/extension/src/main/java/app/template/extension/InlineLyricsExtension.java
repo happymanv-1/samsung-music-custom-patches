@@ -1586,7 +1586,7 @@ public final class InlineLyricsExtension {
         if (lineIndex != lastRenderedLineIndex) {
             Log.i(TAG, "Rendered Aurora lyric capsule; index=" + lineIndex
                 + ", chars=" + latestCardLyric.length()
-                + ", lines=" + (lineIndex >= 0 ? 3 : "plain");
+                + ", lines=" + (lineIndex >= 0 ? "3" : "plain");
             lastRenderedLineIndex = lineIndex;
         }
         lastRenderFailureSignature = null;
