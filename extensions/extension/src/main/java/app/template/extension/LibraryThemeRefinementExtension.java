@@ -457,9 +457,8 @@ public final class LibraryThemeRefinementExtension {
             bottom = Math.max(bottom, bounds[1] - parentPosition[1] + bounds[3]);
         }
 
-        // A tight 22dp glyph box + 5dp margins produces a genuinely compact pill.
-        // The earlier larger outer shape came from preserving the native parent
-        // background underneath our new capsule; that parent surface is now replaced.
+        // Tight 18dp visual glyph bounds with 3dp margins keep the shared pill
+        // close to the two icons. The OEM click targets themselves are unchanged.
         int horizontalInset = dp(surface, 3);
         int verticalInset = dp(surface, 3);
         int[] targetInsets = new int[] {
