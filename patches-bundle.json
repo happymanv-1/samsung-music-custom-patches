@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-22T05:55:07",
-  "description": "## [1.0.0-dev.35](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.34...v1.0.0-dev.35) (2026-12-22)\n\n### ✨ New Features\n\n* **aurora:** add integrated Aurora Glass experience ([#20](https://github.com/happymanv-1/samsung-music-custom-patches/issues/20)) ([e273fe1](https://github.com/happymanv-1/samsung-music-custom-patches/commit/e273fe1cf997bbdc1f6b911d729e8659812d016e))",
-  "download_url": "https://github.com/happymanv-1/samsung-music-custom-patches/releases/download/v1.0.0-dev.35/patches-1.0.0-dev.35.mpp",
+  "created_at": "2026-12-22T06:20:33",
+  "description": "## [1.0.0-dev.36](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.35...v1.0.0-dev.36) (2026-12-22)\n\n### 🐛 Bug Fixes\n\n* **aurora:** correct Library and Full Player surfaces ([#21](https://github.com/happymanv-1/samsung-music-custom-patches/issues/21)) ([bcb92a6](https://github.com/happymanv-1/samsung-music-custom-patches/commit/bcb92a64eca1313b7ac9495a506ae4ba62b5191e))",
+  "download_url": "https://github.com/happymanv-1/samsung-music-custom-patches/releases/download/v1.0.0-dev.36/patches-1.0.0-dev.36.mpp",
   "signature_download_url": "",
-  "version": "1.0.0-dev.35"
+  "version": "1.0.0-dev.36"
 }
