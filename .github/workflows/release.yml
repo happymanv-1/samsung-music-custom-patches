@@ -92,8 +92,16 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
-      - name: Verify project compiles
-        run: ./gradlew :patches:buildAndroid clean --no-daemon
+      - name: Build candidate Morphe bundle
+        run: ./gradlew -Pversion=1.0.0-dev.47 :patches:buildAndroid --no-daemon
+
+      - name: Upload Dev47 candidate bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: dev47-candidate-mpp
+          path: patches/build/libs/patches-1.0.0-dev.47.mpp
+          if-no-files-found: error
+          retention-days: 7
 
   # Keeps dev in sync with every change to main, with or without a release.
   # This must run after the release job, because release commits do not trigger workflows.
