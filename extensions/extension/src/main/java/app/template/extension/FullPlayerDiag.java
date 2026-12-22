@@ -282,6 +282,31 @@ public final class FullPlayerDiag {
         }
     }
 
+    /**
+     * Shared correlation token used by the existing InlineLyrics motion probe.
+     * A zero sessionId means the diagnostic patch is not active for this root.
+     */
+    public static String correlationToken(ViewGroup root) {
+        try {
+            Session match = null;
+            synchronized (SESSIONS) {
+                for (Session candidate : SESSIONS.values()) {
+                    if (candidate != null && candidate.active && rootOf(candidate) == root) {
+                        match = candidate;
+                        break;
+                    }
+                }
+            }
+            return "uptimeMs=" + SystemClock.uptimeMillis()
+                + " sessionId=" + (match == null ? 0L : match.id)
+                + " controllerId=" + identity(match == null ? null : match.controller.get())
+                + " rootId=" + identity(root);
+        } catch (Throwable ignored) {
+            return "uptimeMs=" + SystemClock.uptimeMillis()
+                + " sessionId=0 controllerId=0 rootId=" + identity(root);
+        }
+    }
+
     private static String identity(Object value) {
         return value == null ? "0" : "0x" + Integer.toHexString(System.identityHashCode(value));
     }
