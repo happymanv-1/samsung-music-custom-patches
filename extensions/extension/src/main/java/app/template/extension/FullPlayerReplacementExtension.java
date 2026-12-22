@@ -425,7 +425,7 @@ public final class FullPlayerReplacementExtension {
         state.lyricsText.setTextColor(Color.WHITE);
         state.lyricsText.setTextSize(13.0f);
         state.lyricsText.setLineSpacing(dp(context, 2), 1.0f);
-        state.lyricsText.setMaxLines(3);
+        state.lyricsText.setMaxLines(4);
         state.lyricsText.setPadding(dp(context, 16), dp(context, 7), dp(context, 16), dp(context, 7));
         state.lyricsText.setClickable(true);
         state.lyricsText.setOnClickListener(v ->
@@ -436,7 +436,7 @@ public final class FullPlayerReplacementExtension {
             FrameLayout.LayoutParams.MATCH_PARENT
         ));
         LinearLayout.LayoutParams lyricsParams = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 76)
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 84)
         );
         lyricsParams.topMargin = dp(context, 11);
         column.addView(state.lyricsCard, lyricsParams);
