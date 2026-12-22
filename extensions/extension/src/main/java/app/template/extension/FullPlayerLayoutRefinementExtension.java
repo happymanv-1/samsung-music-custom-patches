@@ -7,6 +7,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -265,7 +266,7 @@ public final class FullPlayerLayoutRefinementExtension {
                 ? (ViewGroup) buttons[0].getParent()
                 : null;
         if (currentTransportParent != null) {
-            styleTransportSurface(state, currentTransportParent, root);
+            styleTransportSurface(state, currentTransportParent, root, buttons);
         }
 
         if (parent != null) {
@@ -319,8 +320,13 @@ public final class FullPlayerLayoutRefinementExtension {
      * The controls remain in Samsung's original parent with their own listeners,
      * icons, accessibility and hit regions.
      */
+    /**
+     * Draw the glass capsule only behind the five measured transport buttons.
+     * The merge layout also owns queue/favourite actions and the seek bar, so an
+     * inset background is essential: those controls remain outside the capsule.
+     */
     private static void styleTransportSurface(
-        PlayerState state, ViewGroup parent, View root
+        PlayerState state, ViewGroup parent, View root, View[] buttons
     ) {
         if (state.transportParent != parent) {
             if (state.transportParent != null && state.transportBackgroundCaptured) {
@@ -333,12 +339,41 @@ public final class FullPlayerLayoutRefinementExtension {
             state.transportBackgroundCaptured = true;
         }
 
+        int[] parentPosition = new int[2];
+        parent.getLocationInWindow(parentPosition);
+        int rowTop = Integer.MAX_VALUE;
+        int rowBottom = Integer.MIN_VALUE;
+        for (View button : buttons) {
+            if (button == null || button.getVisibility() != View.VISIBLE) continue;
+            int[] buttonPosition = new int[2];
+            button.getLocationInWindow(buttonPosition);
+            int top = buttonPosition[1] - parentPosition[1];
+            rowTop = Math.min(rowTop, top);
+            rowBottom = Math.max(rowBottom, top + button.getHeight());
+        }
+        if (rowTop == Integer.MAX_VALUE || rowBottom <= rowTop || parent.getHeight() <= 0) return;
+
+        int verticalInset = dp(parent, 5);
+        int topInset = Math.max(0, rowTop - verticalInset);
+        int bottomInset = Math.max(
+            0, parent.getHeight() - rowBottom - verticalInset
+        );
+        int horizontalInset = dp(parent, 12);
+
         GradientDrawable capsule = new GradientDrawable();
         capsule.setShape(GradientDrawable.RECTANGLE);
         capsule.setColor(Color.argb(42, 238, 244, 255));
         capsule.setCornerRadius(dp(root, 48));
         capsule.setStroke(dp(root, 1), Color.argb(56, 255, 255, 255));
-        parent.setBackground(capsule);
+
+        InsetDrawable rowOnlyCapsule = new InsetDrawable(
+            capsule,
+            horizontalInset,
+            topInset,
+            horizontalInset,
+            bottomInset
+        );
+        parent.setBackground(rowOnlyCapsule);
         parent.setElevation(dp(root, 2));
     }
 
