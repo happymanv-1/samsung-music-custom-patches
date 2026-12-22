@@ -421,7 +421,7 @@ public final class InlineLyricsExtension {
             int cardHeight = card.getHeight() > 0
                 ? card.getHeight()
                 : card.getMeasuredHeight();
-            if (cardHeight <= 0) cardHeight = dp(playerRoot.getContext(), 84);
+            if (cardHeight <= 0) cardHeight = dp(playerRoot.getContext(), 72);
 
             // The metadata must be measured from the real Full Player root, not
             // the smaller FrameLayout used only as the overlay drawing host.
@@ -433,7 +433,7 @@ public final class InlineLyricsExtension {
                 playerRoot, playerRoot.findViewById(ARTIST_VIEW_ID), rootPosition
             ));
 
-            int gap = dp(playerRoot.getContext(), 14);
+            int gap = dp(playerRoot.getContext(), 8);
             int safeTop = Math.round(height * 0.12f);
             int safeBottom = Math.round(height * 0.88f);
             int minimumCardTop = safeTop;
@@ -1201,13 +1201,13 @@ public final class InlineLyricsExtension {
 
         TextView textView = new TextView(context);
         textView.setTextColor(Color.WHITE);
-        textView.setTextSize(15.0f);
+        textView.setTextSize(13.0f);
         textView.setGravity(Gravity.CENTER);
         textView.setMaxLines(4);
         textView.setMinLines(4);
         textView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        textView.setLineSpacing(dp(context, 3), 1.02f);
-        textView.setPadding(dp(context, 18), dp(context, 10), dp(context, 18), dp(context, 10));
+        textView.setLineSpacing(dp(context, 2), 1.02f);
+        textView.setPadding(dp(context, 18), dp(context, 4), dp(context, 18), dp(context, 4));
         textView.setClickable(true);
         textView.setFocusable(true);
         textView.setContentDescription("Three-line lyrics preview. Tap to open full lyrics.");
