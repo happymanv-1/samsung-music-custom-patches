@@ -873,7 +873,8 @@ public final class InlineLyricsExtension {
                 stateDescription = stateDescription.substring(0, 180);
             }
 
-            Log.i(TAG, "motion-probe playback-state callback=" + stateDescription);
+            Log.i(TAG, "motion-probe playback-state callback=" + stateDescription
+                + " " + FullPlayerDiag.correlationToken(root));
             final String capturedState = stateDescription;
             final long generation = ++motionProbeGeneration;
             final long[] sampleDelays = {0L, 90L, 220L, 430L};
@@ -902,7 +903,8 @@ public final class InlineLyricsExtension {
         StringBuilder snapshot = new StringBuilder(512);
         snapshot.append("motion-probe sample=").append(sampleDelayMs)
             .append("ms state=").append(playbackState)
-            .append(" root=").append(root.getWidth()).append("x").append(root.getHeight())
+            .append(' ').append(FullPlayerDiag.correlationToken(root))
+            .append(" rootSize=").append(root.getWidth()).append("x").append(root.getHeight())
             .append(" rootWindow=(").append(rootLocation[0]).append(',')
             .append(rootLocation[1]).append(") ");
         appendMotionView(snapshot, "albumPager",
