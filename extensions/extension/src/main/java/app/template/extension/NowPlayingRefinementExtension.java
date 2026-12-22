@@ -420,8 +420,6 @@ public final class NowPlayingRefinementExtension {
         if (state.auroraBackground != null) {
             state.auroraBackground.setArtwork(currentArtwork);
         }
-        AuroraMeshDrawable.updateAllArtwork(currentArtwork);
-
         ColorStateList accentList = ColorStateList.valueOf(state.accent);
         ColorStateList trackList = ColorStateList.valueOf(Color.argb(66, 255, 255, 255));
 
