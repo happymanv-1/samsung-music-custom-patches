@@ -6,12 +6,15 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.ClipDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.View;
+import android.view.Gravity;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.ViewTreeObserver;
@@ -68,6 +71,9 @@ public final class NowPlayingRefinementExtension {
         final ColorStateList background;
         final ColorStateList thumb;
         final Drawable originalThumb;
+        final Drawable originalProgressDrawable;
+        Drawable roundedProgressDrawable;
+        Drawable circularThumb;
 
         SeekBarState(SeekBar seekBar) {
             view = new WeakReference<>(seekBar);
@@ -75,6 +81,7 @@ public final class NowPlayingRefinementExtension {
             background = seekBar.getProgressBackgroundTintList();
             thumb = seekBar.getThumbTintList();
             originalThumb = seekBar.getThumb();
+            originalProgressDrawable = seekBar.getProgressDrawable();
         }
     }
 
@@ -284,6 +291,7 @@ public final class NowPlayingRefinementExtension {
         rememberButton(state, root.findViewById(NEXT_ID));
 
         refreshArtworkAccent(state);
+        applyRoundedSeekBar(state);
     }
 
     private static void ensureAuroraBackground(PlayerState state, ViewGroup root) {
@@ -422,32 +430,6 @@ public final class NowPlayingRefinementExtension {
         }
         LibraryThemeRefinementExtension.updateActiveArtwork(currentArtwork);
 
-        ColorStateList accentList = ColorStateList.valueOf(state.accent);
-        ColorStateList trackList = ColorStateList.valueOf(Color.argb(66, 255, 255, 255));
-
-        SeekBarState savedSeek = state.seekBarState;
-        if (savedSeek != null) {
-            SeekBar seekBar = savedSeek.view.get();
-            if (seekBar != null) {
-                seekBar.setProgressTintList(accentList);
-                seekBar.setProgressBackgroundTintList(trackList);
-
-                GradientDrawable circularThumb = new GradientDrawable();
-                circularThumb.setShape(GradientDrawable.OVAL);
-                circularThumb.setColor(Color.argb(244, 246, 248, 255));
-                circularThumb.setStroke(
-                    Math.round(dp(seekBar, 1.0f)),
-                    Color.argb(112,
-                        Color.red(state.accent),
-                        Color.green(state.accent),
-                        Color.blue(state.accent))
-                );
-                int thumbSize = Math.round(dp(seekBar, 18.0f));
-                circularThumb.setSize(thumbSize, thumbSize);
-                seekBar.setThumb(circularThumb);
-                seekBar.setThumbTintList(null);
-            }
-        }
 
         int rippleColor = Color.argb(
             48,
@@ -466,6 +448,84 @@ public final class NowPlayingRefinementExtension {
                 button.setForeground(new RippleDrawable(rippleList, null, mask));
             }
         }
+    }
+
+    /**
+     * Replaces only the SeekBar drawing layers. The native SeekBar instance,
+     * progress values, listeners, accessibility actions and touch handling remain intact.
+     */
+    private static void applyRoundedSeekBar(PlayerState state) {
+        SeekBarState saved = state.seekBarState;
+        if (saved == null) return;
+
+        SeekBar seekBar = saved.view.get();
+        if (seekBar == null) return;
+
+        if (saved.roundedProgressDrawable == null) {
+            int trackHeight = Math.max(1, Math.round(dp(seekBar, 4.0f)));
+            float cornerRadius = trackHeight * 0.5f;
+
+            GradientDrawable track = new GradientDrawable();
+            track.setShape(GradientDrawable.RECTANGLE);
+            track.setColor(Color.argb(70, 255, 255, 255));
+            track.setCornerRadius(cornerRadius);
+
+            GradientDrawable secondary = new GradientDrawable();
+            secondary.setShape(GradientDrawable.RECTANGLE);
+            secondary.setColor(Color.argb(118, 244, 247, 255));
+            secondary.setCornerRadius(cornerRadius);
+
+            GradientDrawable progress = new GradientDrawable();
+            progress.setShape(GradientDrawable.RECTANGLE);
+            progress.setColor(Color.argb(238, 248, 250, 255));
+            progress.setCornerRadius(cornerRadius);
+
+            LayerDrawable rounded = new LayerDrawable(new Drawable[] {
+                track,
+                new ClipDrawable(secondary, Gravity.START, ClipDrawable.HORIZONTAL),
+                new ClipDrawable(progress, Gravity.START, ClipDrawable.HORIZONTAL)
+            });
+            rounded.setId(0, android.R.id.background);
+            rounded.setId(1, android.R.id.secondaryProgress);
+            rounded.setId(2, android.R.id.progress);
+
+            for (int i = 0; i < 3; i++) {
+                rounded.setLayerWidth(i, -1);
+                rounded.setLayerHeight(i, trackHeight);
+                rounded.setLayerGravity(
+                    i, Gravity.CENTER_VERTICAL | Gravity.FILL_HORIZONTAL
+                );
+            }
+            saved.roundedProgressDrawable = rounded;
+        }
+
+        if (seekBar.getProgressDrawable() != saved.roundedProgressDrawable) {
+            seekBar.setProgressDrawable(saved.roundedProgressDrawable);
+        }
+        seekBar.setProgressTintList(null);
+        seekBar.setProgressBackgroundTintList(null);
+        seekBar.setSecondaryProgressTintList(null);
+
+        if (saved.circularThumb == null) {
+            GradientDrawable thumb = new GradientDrawable();
+            thumb.setShape(GradientDrawable.OVAL);
+            thumb.setColor(Color.argb(244, 246, 248, 255));
+            thumb.setStroke(
+                Math.max(1, Math.round(dp(seekBar, 1.0f))),
+                Color.argb(112,
+                    Color.red(state.accent),
+                    Color.green(state.accent),
+                    Color.blue(state.accent))
+            );
+            int thumbSize = Math.round(dp(seekBar, 18.0f));
+            thumb.setSize(thumbSize, thumbSize);
+            saved.circularThumb = thumb;
+        }
+
+        if (seekBar.getThumb() != saved.circularThumb) {
+            seekBar.setThumb(saved.circularThumb);
+        }
+        seekBar.setThumbTintList(null);
     }
 
     private static ImageView findLargestArtwork(View view, long[] largestArea) {
@@ -585,6 +645,7 @@ public final class NowPlayingRefinementExtension {
         if (savedSeek != null) {
             SeekBar seekBar = savedSeek.view.get();
             if (seekBar != null) {
+                seekBar.setProgressDrawable(savedSeek.originalProgressDrawable);
                 seekBar.setProgressTintList(savedSeek.progress);
                 seekBar.setProgressBackgroundTintList(savedSeek.background);
                 seekBar.setThumb(savedSeek.originalThumb);
