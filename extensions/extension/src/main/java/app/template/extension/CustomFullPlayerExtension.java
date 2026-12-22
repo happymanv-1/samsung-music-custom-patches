@@ -79,10 +79,12 @@ public final class CustomFullPlayerExtension {
     private static final class HiddenView {
         final WeakReference<View> view;
         final float alpha;
+        final int accessibilityImportance;
 
         HiddenView(View target) {
             view = new WeakReference<>(target);
             alpha = target.getAlpha();
+            accessibilityImportance = target.getImportantForAccessibility();
         }
     }
 
@@ -628,12 +630,16 @@ public final class CustomFullPlayerExtension {
         }
         state.hiddenViews.add(new HiddenView(view));
         view.setAlpha(0.0f);
+        view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
 
     private static void restoreNative(PlayerState state) {
         for (HiddenView hidden : state.hiddenViews) {
             View view = hidden.view.get();
-            if (view != null) view.setAlpha(hidden.alpha);
+            if (view != null) {
+                view.setAlpha(hidden.alpha);
+                view.setImportantForAccessibility(hidden.accessibilityImportance);
+            }
         }
         state.hiddenViews.clear();
     }
@@ -813,7 +819,6 @@ public final class CustomFullPlayerExtension {
 
             updateButtonBindings(state, forceArtwork);
             updateSeekAndTime(state);
-            InlineLyricsExtension.setExternalLyricsTarget(root, state.lyricsText);
         } catch (RuntimeException error) {
             Log.w(TAG, "Could not refresh Custom Full Player surface", error);
         } finally {
@@ -915,9 +920,12 @@ public final class CustomFullPlayerExtension {
     }
 
     private static void scheduleRefresh(PlayerState state, long delayMs) {
-        Runnable task = () -> {
-            state.pending.removeIf(pending -> pending == null);
-            if (state.active && activeState == state) refresh(state, true);
+        Runnable task = new Runnable() {
+            @Override
+            public void run() {
+                state.pending.remove(this);
+                if (state.active && activeState == state) refresh(state, true);
+            }
         };
         state.pending.add(task);
         MAIN.postDelayed(task, delayMs);
