@@ -39,6 +39,7 @@ public final class FullPlayerDiag {
             }
         };
 
+    private static final int FULL_PLAYER_CONTENT_ROOT_ID = 0x7f0b01b7;
     private static final int MAX_TREE_DEPTH = 6;
     private static final int MAX_TREE_NODES = 300;
 
@@ -291,7 +292,9 @@ public final class FullPlayerDiag {
             Session match = null;
             synchronized (SESSIONS) {
                 for (Session candidate : SESSIONS.values()) {
-                    if (candidate != null && candidate.active && rootOf(candidate) == root) {
+                    ViewGroup sceneRoot = rootOf(candidate);
+                    if (candidate != null && candidate.active && sceneRoot != null
+                        && (sceneRoot == root || isDescendantOf(root, sceneRoot))) {
                         match = candidate;
                         break;
                     }
@@ -590,6 +593,24 @@ public final class FullPlayerDiag {
         }
     }
 
+    private static ViewGroup findPlayerContentRoot(ViewGroup sceneRoot) {
+        if (sceneRoot == null) return null;
+        View candidate = sceneRoot.getId() == FULL_PLAYER_CONTENT_ROOT_ID
+            ? sceneRoot
+            : sceneRoot.findViewById(FULL_PLAYER_CONTENT_ROOT_ID);
+        return candidate instanceof ViewGroup ? (ViewGroup) candidate : null;
+    }
+
+    private static boolean isDescendantOf(View child, View ancestor) {
+        View current = child;
+        while (current != null) {
+            if (current == ancestor) return true;
+            if (!(current.getParent() instanceof View)) return false;
+            current = (View) current.getParent();
+        }
+        return false;
+    }
+
     private static String resourceEntryName(View view) {
         try {
             int id = view.getId();
@@ -604,7 +625,14 @@ public final class FullPlayerDiag {
         Session session, ViewGroup root, String reason, long uptime
     ) {
         try {
-            logViewGeometry(session, "root", root, uptime, reason);
+            logViewGeometry(session, "sceneRoot", root, uptime, reason);
+            ViewGroup playerRoot = findPlayerContentRoot(root);
+            if (playerRoot != null && playerRoot != root) {
+                logViewGeometry(session, "controllerRoot", playerRoot, uptime, reason);
+            } else if (playerRoot == null) {
+                Log.i(TAG, "controllerRoot missing sessionId=" + session.id
+                    + " event=" + reason + " uptimeMs=" + uptime);
+            }
             Object parentObject = root.getParent();
             if (parentObject instanceof View) {
                 View parent = (View) parentObject;
@@ -740,8 +768,19 @@ public final class FullPlayerDiag {
         Session session, ViewGroup root, String reason, long uptime
     ) {
         try {
+            ViewGroup playerRoot = findPlayerContentRoot(root);
+            if (playerRoot == null) {
+                Log.i(TAG, "controls skipped: controller_root not found"
+                    + " sessionId=" + session.id + " event=" + reason
+                    + " uptimeMs=" + uptime);
+                return;
+            }
+            Log.i(TAG, "controls scope=controller_root"
+                + " rootId=0x" + Integer.toHexString(playerRoot.getId())
+                + " size=" + playerRoot.getWidth() + "x" + playerRoot.getHeight()
+                + " sessionId=" + session.id + " event=" + reason);
             for (Control control : CONTROLS) {
-                View view = root.findViewById(control.id);
+                View view = playerRoot.findViewById(control.id);
                 if (view == null) {
                     Log.i(TAG, "control name=" + control.name
                         + " id=0x" + Integer.toHexString(control.id)
