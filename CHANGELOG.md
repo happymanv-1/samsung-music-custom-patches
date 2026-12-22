@@ -1,3 +1,10 @@
+## [1.0.0-dev.48](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.47...v1.0.0-dev.48) (2026-12-22)
+
+### 🐛 Bug Fixes
+
+* keep inline lyrics overlay on fullscreen scene host ([cd5a688](https://github.com/happymanv-1/samsung-music-custom-patches/commit/cd5a688f305bd2b0b97ff63bbe704d5bd27a094b))
+* reposition lyrics card on player layout changes ([0b0b90c](https://github.com/happymanv-1/samsung-music-custom-patches/commit/0b0b90cb1d9adf52c0e8ecc1211f97069c488947))
+
 ## [1.0.0-dev.47](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.46...v1.0.0-dev.47) (2026-12-22)
 
 ### 🐛 Bug Fixes

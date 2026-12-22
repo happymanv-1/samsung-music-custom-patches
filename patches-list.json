@@ -1,11 +1,38 @@
 {
   "NOTE": "Do NOT manually edit this file. This file is automatically updated when semantic release (release.yml) runs. Manually editing this file can break your releases and break third party tools that use this file. If you are not using semantic release, then on every release regenerate this file by running \"./gradlew generatePatchesList\" and commit patches-list.json with patches-bundle.json",
-  "version": "1.0.0-dev.47",
+  "version": "1.0.0-dev.48",
   "patches": [
     {
       "name": "Aurora Glass experience",
       "description": "Applies the static blurred album-art background, floating Library actions, refined My Music tabs, native album-art layout, circular seek thumb, glass transport capsule, expandable lyrics capsule, Mini Player glass and optional slow movement (off by default).",
       "default": true,
+      "category": null,
+      "compatiblePackages": [
+        {
+          "packageName": "com.sec.android.app.music",
+          "name": "Samsung Music",
+          "description": null,
+          "apkFileType": "APK",
+          "appIconColor": "#202020",
+          "signatures": null,
+          "formFactor": "MOBILE",
+          "targets": [
+            {
+              "version": "16.2.46.0",
+              "versionCodes": null,
+              "isExperimental": false,
+              "minSdk": null,
+              "description": null
+            }
+          ]
+        }
+      ],
+      "options": []
+    },
+    {
+      "name": "Full Player diagnostics (read-only)",
+      "description": "Read-only diagnostics for Samsung Music 16.2.46.0. Records entry/exit of the native Full Player create, metadata, detach and release methods and correlates them with the album/title/artist/lyrics motion probe using a shared session ID, controller identity and uptime clock. Distinguishes the outer ContentFrameLayout scene host from the native controller_root (resource ID 0x7f0b01b7), logs the geometry and insets of both, and checks queue, favorite, playlist, shuffle, previous, play/pause, next, repeat and seek controls only inside controller_root so duplicate Mini Player IDs cannot contaminate the results. Captures a bounded native View-tree dump (maximum depth 6 and 300 nodes) only when its class/ID/visibility/child-count structure changes. Does not install inset or layout listeners, replace native listeners, create/hide/reparent views, synthesize clicks or touches, or alter playback, seeking, queue, lyrics, favorites or playlists. Use to validate the controller_root lifecycle and measurements before implementing the Full Player content replacement.",
+      "default": false,
       "category": null,
       "compatiblePackages": [
         {
