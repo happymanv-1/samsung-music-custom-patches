@@ -36,7 +36,7 @@ val fullPlayerDiagnosticsPatch = patch(
         createReturns.asReversed().forEach { index ->
             FullPlayerCreateUiFingerprint.method.addInstructions(
                 index,
-                "invoke-static { }, $FULL_PLAYER_DIAG_CLASS->onCreateExit()V"
+                "invoke-static {}, $FULL_PLAYER_DIAG_CLASS->onCreateExit()V"
             )
         }
 
@@ -52,7 +52,7 @@ val fullPlayerDiagnosticsPatch = patch(
         metadataReturns.asReversed().forEach { index ->
             FullPlayerMetadataChangedFingerprint.method.addInstructions(
                 index,
-                "invoke-static { }, $FULL_PLAYER_DIAG_CLASS->onMetadataExit()V"
+                "invoke-static {}, $FULL_PLAYER_DIAG_CLASS->onMetadataExit()V"
             )
         }
 
@@ -68,7 +68,7 @@ val fullPlayerDiagnosticsPatch = patch(
         detachReturns.asReversed().forEach { index ->
             FullPlayerDetachFingerprint.method.addInstructions(
                 index,
-                "invoke-static { }, $FULL_PLAYER_DIAG_CLASS->onDetachExit()V"
+                "invoke-static {}, $FULL_PLAYER_DIAG_CLASS->onDetachExit()V"
             )
         }
 
@@ -84,7 +84,7 @@ val fullPlayerDiagnosticsPatch = patch(
         releaseReturns.asReversed().forEach { index ->
             FullPlayerReleaseFingerprint.method.addInstructions(
                 index,
-                "invoke-static { }, $FULL_PLAYER_DIAG_CLASS->onReleaseExit()V"
+                "invoke-static {}, $FULL_PLAYER_DIAG_CLASS->onReleaseExit()V"
             )
         }
     }
