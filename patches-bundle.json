@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-22T13:00:13",
-  "description": "## [1.0.0-dev.47](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.46...v1.0.0-dev.47) (2026-12-22)\n\n### 🐛 Bug Fixes\n\n* **lyrics:** publish Dev47 experimental candidate ([17c2ae2](https://github.com/happymanv-1/samsung-music-custom-patches/commit/17c2ae2a3140297c69d7ca8052493a7eaec5307d))",
-  "download_url": "https://github.com/happymanv-1/samsung-music-custom-patches/releases/download/v1.0.0-dev.47/patches-1.0.0-dev.47.mpp",
+  "created_at": "2026-12-22T18:29:58",
+  "description": "## [1.0.0-dev.48](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.47...v1.0.0-dev.48) (2026-12-22)\n\n### 🐛 Bug Fixes\n\n* keep inline lyrics overlay on fullscreen scene host ([cd5a688](https://github.com/happymanv-1/samsung-music-custom-patches/commit/cd5a688f305bd2b0b97ff63bbe704d5bd27a094b))\n* reposition lyrics card on player layout changes ([0b0b90c](https://github.com/happymanv-1/samsung-music-custom-patches/commit/0b0b90cb1d9adf52c0e8ecc1211f97069c488947))",
+  "download_url": "https://github.com/happymanv-1/samsung-music-custom-patches/releases/download/v1.0.0-dev.48/patches-1.0.0-dev.48.mpp",
   "signature_download_url": "",
-  "version": "1.0.0-dev.47"
+  "version": "1.0.0-dev.48"
 }
