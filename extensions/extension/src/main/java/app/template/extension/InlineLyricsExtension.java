@@ -30,6 +30,7 @@ import android.view.ViewOutlineProvider;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
+import android.widget.Switch;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
