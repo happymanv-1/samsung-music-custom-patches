@@ -243,6 +243,10 @@ public final class CustomFullPlayerExtension {
         if (state.overlay == null || state.overlay.getParent() != host) {
             createSurface(state, root, host);
         }
+        // The default Aurora aggregate may also install the legacy native transport
+        // capsule. Restore it before presenting the replacement surface so the two
+        // independent decorations never stack or alter the replacement backdrop.
+        FullPlayerLayoutRefinementExtension.restoreForRoot(root);
         captureAndHideNativeContent(state, root);
         registerLayoutListeners(state, root);
         InlineLyricsExtension.setExternalLyricsTarget(root, state.lyricsText);
@@ -276,6 +280,13 @@ public final class CustomFullPlayerExtension {
         overlay.setClipToPadding(false);
         overlay.setClickable(false);
         overlay.setFocusable(false);
+        // Child controls consume their own touches. Anywhere else in the player
+        // body is shielded from invisible native hit targets; the top OEM toolbar
+        // remains interactive above this safe boundary.
+        final int toolbarSafeBottom = dp(root, 96);
+        overlay.setOnTouchListener((view, event) ->
+            event.getY() >= toolbarSafeBottom
+        );
         state.overlay = overlay;
 
         state.artworkCard = new FrameLayout(root.getContext());
@@ -461,6 +472,9 @@ public final class CustomFullPlayerExtension {
         }
 
         if (nativeView != null) {
+            slot.setContentDescription(nativeView.getContentDescription());
+            slot.setSelected(nativeView.isSelected());
+            slot.setActivated(nativeView.isActivated());
             slot.setOnClickListener(v -> {
                 View target = nativeView;
                 if (target.isEnabled()) target.performClick();
@@ -468,6 +482,9 @@ public final class CustomFullPlayerExtension {
                 if (binding != null) {
                     binding.lastNativeDrawable = null;
                     updateButtonIcon(binding, context, true);
+                    binding.slot.setSelected(target.isSelected());
+                    binding.slot.setActivated(target.isActivated());
+                    binding.slot.setContentDescription(target.getContentDescription());
                 }
                 scheduleRefresh(state, 110L);
             });
