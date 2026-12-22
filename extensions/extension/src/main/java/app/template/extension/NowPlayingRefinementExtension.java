@@ -95,6 +95,11 @@ public final class NowPlayingRefinementExtension {
         AuroraMeshDrawable auroraBackground;
         boolean rootBackgroundCaptured;
         View.OnAttachStateChangeListener rootAttachListener;
+        View.OnLayoutChangeListener rootLayoutListener;
+        ViewTreeObserver.OnGlobalLayoutListener globalLayoutListener;
+        Drawable lastArtworkDrawable;
+        boolean artworkSampled;
+        boolean missingPlayerViewsLogged;
 
         int accent = FALLBACK_ACCENT;
         boolean active = true;
@@ -135,11 +140,26 @@ public final class NowPlayingRefinementExtension {
         }
         activeState = state;
 
-        ensureAuroraBackground(state, root);
-        ensureRootAttachObserver(state, root);
+        if (state.rootLayoutListener == null) {
+            PlayerState attachedState = state;
+            state.rootLayoutListener = (view, left, top, right, bottom,
+                oldLeft, oldTop, oldRight, oldBottom) ->
+                applyNativeViewStyling(attachedState);
+            root.addOnLayoutChangeListener(state.rootLayoutListener);
+        }
+        if (state.globalLayoutListener == null) {
+            state.globalLayoutListener = () -> applyNativeViewStyling(state);
+            root.getViewTreeObserver().addOnGlobalLayoutListener(state.globalLayoutListener);
+        }
+
+        // Samsung may attach the actual player scene after createUi returns.
+        // Never paint a possibly empty scene host; wait until native player anchors exist.
         applyNativeViewStyling(state);
-        scheduleRefresh(state, 220L);
-        scheduleRefresh(state, 620L);
+        scheduleRefresh(state, 280L);
+        scheduleRefresh(state, 680L);
+        scheduleRefresh(state, 1250L);
+        scheduleRefresh(state, 1900L);
+        scheduleRefresh(state, 2600L);
     }
 
     /** Called before Samsung processes metadata for the next track. */
@@ -147,9 +167,12 @@ public final class NowPlayingRefinementExtension {
         MAIN.post(() -> {
             PlayerState state = activeState;
             if (state == null || !state.active || state.controller.get() != controller) return;
+            state.lastArtworkDrawable = null;
+            state.artworkSampled = false;
             scheduleRefresh(state, 260L);
             scheduleRefresh(state, 700L);
             scheduleRefresh(state, 1250L);
+            scheduleRefresh(state, 1900L);
         });
     }
 
@@ -171,6 +194,27 @@ public final class NowPlayingRefinementExtension {
         if (root == null || !state.active) return;
 
         View pager = root.findViewById(ALBUM_PAGER_ID);
+        View titleAnchor = root.findViewById(TITLE_ID);
+        View seekAnchor = root.findViewById(SEEK_BAR_ID);
+        View playbackAnchor = root.findViewById(PLAY_PAUSE_ID);
+        View artworkAnchor = pager != null ? pager : root.findViewById(ALBUM_TRANSITION_ID);
+        boolean hasNativePlayerTree = artworkAnchor != null
+            && (titleAnchor != null || seekAnchor != null)
+            && playbackAnchor != null;
+        if (!hasNativePlayerTree) {
+            if (!state.missingPlayerViewsLogged) {
+                Log.i(TAG, "Waiting for native Full Player anchors before applying Aurora; "
+                    + "artwork=" + (artworkAnchor != null)
+                    + ", title=" + (titleAnchor != null)
+                    + ", seek=" + (seekAnchor != null)
+                    + ", play=" + (playbackAnchor != null));
+                state.missingPlayerViewsLogged = true;
+            }
+            return;
+        }
+
+        ensureAuroraBackground(state, root);
+        ensureRootAttachObserver(state, root);
         if (pager != null) {
             // Keep Samsung's native album artwork ImageView and ScaleType untouched.
             // Only the existing pager viewport receives a reversible soft outline.
@@ -284,23 +328,27 @@ public final class NowPlayingRefinementExtension {
         ImageView artwork = null;
         View pager = root.findViewById(ALBUM_PAGER_ID);
         if (pager != null) artwork = findLargestArtwork(pager, new long[] {0L});
+        if (artwork == null) artwork = findLargestArtwork(root, new long[] {0L});
 
         if (artwork == null) {
             View transition = root.findViewById(ALBUM_TRANSITION_ID);
             if (transition instanceof ImageView) artwork = (ImageView) transition;
         }
 
-        int nextAccent = artwork == null || artwork.getDrawable() == null
+        Drawable currentArtwork = artwork == null ? null : artwork.getDrawable();
+        if (state.artworkSampled && state.lastArtworkDrawable == currentArtwork) return;
+        state.lastArtworkDrawable = currentArtwork;
+        state.artworkSampled = true;
+
+        int nextAccent = currentArtwork == null
             ? FALLBACK_ACCENT
-            : sampleArtworkColor(artwork.getDrawable());
+            : sampleArtworkColor(currentArtwork);
 
         state.accent = muteAccent(nextAccent);
         if (state.auroraBackground != null) {
-            state.auroraBackground.setArtwork(artwork == null ? null : artwork.getDrawable());
+            state.auroraBackground.setArtwork(currentArtwork);
         }
-        if (artwork != null && artwork.getDrawable() != null) {
-            AuroraMeshDrawable.updateAllArtwork(artwork.getDrawable());
-        }
+        AuroraMeshDrawable.updateAllArtwork(currentArtwork);
 
         ColorStateList accentList = ColorStateList.valueOf(state.accent);
         ColorStateList trackList = ColorStateList.valueOf(Color.argb(66, 255, 255, 255));
@@ -478,10 +526,17 @@ public final class NowPlayingRefinementExtension {
             if (state.rootAttachListener != null) {
                 root.removeOnAttachStateChangeListener(state.rootAttachListener);
             }
-            if (state.auroraBackground != null) {
-                state.auroraBackground.setMotionEnabled(false);
+            if (state.rootLayoutListener != null) {
+                root.removeOnLayoutChangeListener(state.rootLayoutListener);
             }
-            if (state.rootBackgroundCaptured) {
+            if (state.globalLayoutListener != null) {
+                ViewTreeObserver observer = root.getViewTreeObserver();
+                if (observer.isAlive()) {
+                    observer.removeOnGlobalLayoutListener(state.globalLayoutListener);
+                }
+            }
+            if (state.rootBackgroundCaptured
+                && root.getBackground() == state.auroraBackground) {
                 root.setBackground(state.originalRootBackground);
             }
             STATES.remove(root);
