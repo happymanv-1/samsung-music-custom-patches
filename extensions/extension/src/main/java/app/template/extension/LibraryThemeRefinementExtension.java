@@ -648,7 +648,7 @@ public final class LibraryThemeRefinementExtension {
         animator.setDuration(190L);
         animator.setInterpolator(new DecelerateInterpolator());
         animator.addUpdateListener(valueAnimator -> {
-            float fraction = (float) valueAnimator.getAnimatedValue();
+            float fraction = ((Float) valueAnimator.getAnimatedValue()).floatValue();
             int[] current = new int[4];
             for (int i = 0; i < 4; i++) {
                 current[i] = Math.round(start[i] + (end[i] - start[i]) * fraction);
