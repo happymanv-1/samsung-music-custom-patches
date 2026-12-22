@@ -85,10 +85,15 @@ public final class FullPlayerLayoutRefinementExtension {
             ? sceneHost
             : sceneHost.findViewById(FULL_PLAYER_CONTENT_ROOT_ID);
         if (candidate instanceof ViewGroup) {
-            attachOnMain(controller, (ViewGroup) candidate);
-            return;
+            ViewGroup playerRoot = (ViewGroup) candidate;
+            int sceneHeight = sceneHost.getHeight();
+            boolean expanded = sceneHeight > 0 && playerRoot.getHeight() >= sceneHeight * 0.60f;
+            if (expanded) {
+                attachOnMain(controller, playerRoot);
+                return;
+            }
         }
-        if (attempt < 8) {
+        if (attempt < 24) {
             MAIN.postDelayed(
                 () -> resolveAndAttach(controller, sceneHost, attempt + 1), 120L
             );
