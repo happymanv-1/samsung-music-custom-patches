@@ -166,13 +166,7 @@ public final class FullPlayerDiag {
             boolean firstMetadata = !session.firstMetadataSeen;
             session.firstMetadataSeen = true;
             if (firstMetadata) {
-                runOnMain(() -> {
-                    if (isCurrent(session) && root.isAttachedToWindow()) {
-                        sample(session, root, "m.first", true);
-                    } else {
-                        sample(session, root, "m.first", true);
-                    }
-                });
+                runOnMain(() -> sample(session, root, "m.first", true));
             }
         } catch (Throwable ignored) {
             // Diagnostics must never escape into Samsung Music.
