@@ -395,21 +395,21 @@ public final class LibraryThemeRefinementExtension {
         }
 
         int[] parentPosition = new int[2];
-        int[] searchPosition = new int[2];
-        int[] settingsPosition = new int[2];
+        int[] searchBounds = new int[4];
+        int[] settingsBounds = new int[4];
         surface.getLocationInWindow(parentPosition);
-        searchGlyph.getLocationInWindow(searchPosition);
-        settingsGlyph.getLocationInWindow(settingsPosition);
+        getToolbarGlyphBounds(searchGlyph, searchBounds);
+        getToolbarGlyphBounds(settingsGlyph, settingsBounds);
 
-        int left = Math.min(searchPosition[0], settingsPosition[0]) - parentPosition[0];
+        int left = Math.min(searchBounds[0], settingsBounds[0]) - parentPosition[0];
         int right = Math.max(
-            searchPosition[0] + searchGlyph.getWidth(),
-            settingsPosition[0] + settingsGlyph.getWidth()
+            searchBounds[0] + searchBounds[2],
+            settingsBounds[0] + settingsBounds[2]
         ) - parentPosition[0];
-        int top = Math.min(searchPosition[1], settingsPosition[1]) - parentPosition[1];
+        int top = Math.min(searchBounds[1], settingsBounds[1]) - parentPosition[1];
         int bottom = Math.max(
-            searchPosition[1] + searchGlyph.getHeight(),
-            settingsPosition[1] + settingsGlyph.getHeight()
+            searchBounds[1] + searchBounds[3],
+            settingsBounds[1] + settingsBounds[3]
         ) - parentPosition[1];
 
         // Compact but breathable margins around the two glyphs.
@@ -452,6 +452,39 @@ public final class LibraryThemeRefinementExtension {
         // Do not elevate the individual buttons; the common capsule is the only
         // new surface and sits at the toolbar's existing elevation.
         surface.setElevation(state.originalToolbarSurfaceElevation);
+    }
+
+    /**
+     * Returns the centered visual icon box, not the ImageView's full touch target.
+     * Samsung's native toolbar actions stay at their original size and remain clickable.
+     */
+    private static void getToolbarGlyphBounds(View glyph, int[] output) {
+        int[] location = new int[2];
+        glyph.getLocationInWindow(location);
+        int width = glyph.getWidth();
+        int height = glyph.getHeight();
+
+        if (glyph instanceof ImageView) {
+            ImageView image = (ImageView) glyph;
+            int contentWidth = Math.max(0,
+                width - image.getPaddingLeft() - image.getPaddingRight());
+            int contentHeight = Math.max(0,
+                height - image.getPaddingTop() - image.getPaddingBottom());
+            int visualWidth = Math.min(contentWidth, dp(glyph, 24));
+            int visualHeight = Math.min(contentHeight, dp(glyph, 24));
+            output[0] = location[0] + image.getPaddingLeft()
+                + Math.max(0, (contentWidth - visualWidth) / 2);
+            output[1] = location[1] + image.getPaddingTop()
+                + Math.max(0, (contentHeight - visualHeight) / 2);
+            output[2] = visualWidth;
+            output[3] = visualHeight;
+            return;
+        }
+
+        output[0] = location[0];
+        output[1] = location[1];
+        output[2] = width;
+        output[3] = height;
     }
 
     private static View findToolbarGlyph(View action) {
