@@ -91,13 +91,13 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
       - name: Build candidate Morphe bundle
-        run: ./gradlew -Pversion=1.0.0-dev.62 :patches:buildAndroid --no-daemon
+        run: ./gradlew -Pversion=1.0.0-dev.63 :patches:buildAndroid --no-daemon
 
-      - name: Upload Dev62 retained native controls candidate bundle
+      - name: Upload Dev63 Full Player surface diagnostics candidate bundle
         uses: actions/upload-artifact@v4
         with:
-          name: dev62-retained-native-controls-mpp
-          path: patches/build/libs/patches-1.0.0-dev.62.mpp
+          name: dev63-fullplayer-surface-diagnostics-mpp
+          path: patches/build/libs/patches-1.0.0-dev.63.mpp
           if-no-files-found: error
           retention-days: 7
 
