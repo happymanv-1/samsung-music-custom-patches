@@ -91,20 +91,20 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
       - name: Build candidate Morphe bundle
-        run: ./gradlew -Pversion=1.0.0-dev.71 :patches:buildAndroid --no-daemon
+        run: ./gradlew -Pversion=1.0.0-dev.72 :patches:buildAndroid --no-daemon
 
       - name: Generate MPP SHA-256
         run: |
           cd patches/build/libs
-          sha256sum patches-1.0.0-dev.71.mpp | tee patches-1.0.0-dev.71.mpp.sha256
+          sha256sum patches-1.0.0-dev.72.mpp | tee patches-1.0.0-dev.72.mpp.sha256
 
-      - name: Upload Dev71 shared-chrome Full Player bundle and checksum
+      - name: Upload Dev72 Library matte themes bundle and checksum
         uses: actions/upload-artifact@v4
         with:
-          name: dev71-edge-to-edge-full-player-mpp
+          name: dev72-library-matte-themes-mpp
           path: |
-            patches/build/libs/patches-1.0.0-dev.71.mpp
-            patches/build/libs/patches-1.0.0-dev.71.mpp.sha256
+            patches/build/libs/patches-1.0.0-dev.72.mpp
+            patches/build/libs/patches-1.0.0-dev.72.mpp.sha256
           if-no-files-found: error
           retention-days: 7
 
