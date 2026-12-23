@@ -198,6 +198,7 @@ public final class FullPlayerReplacementExtension {
         Drawable originalRootBackground;
         Drawable originalBackgroundContainerBackground;
         Window originalWindow;
+        Drawable originalWindowBackground;
         int originalStatusBarColor;
         int originalNavigationBarColor;
         int originalSystemUiVisibility;
@@ -802,16 +803,15 @@ public final class FullPlayerReplacementExtension {
         state.nativeSeekBar = seek;
         state.nativeArtworkRoot = new WeakReference<>(albumPager);
         state.backgroundContainer = backgroundContainer;
-        state.backgroundRecords.add(new BackgroundRecord(root));
-        if (root.getBackground() != null) root.setBackgroundColor(Color.TRANSPARENT);
+        setRecordedBackground(state, root, Color.TRANSPARENT);
         ViewGroup outerScene = state.sceneHost.get();
-        if (outerScene != null && outerScene != root && outerScene.getBackground() != null) {
-            state.backgroundRecords.add(new BackgroundRecord(outerScene));
-            outerScene.setBackgroundColor(Color.TRANSPARENT);
+        if (outerScene != null && outerScene != root) {
+            setRecordedBackground(state, outerScene,
+                makeBackdropScrim(state.artworkAccentColor, state.artworkMutedColor));
         }
         if (backgroundContainer != null) {
-            state.backgroundRecords.add(new BackgroundRecord(backgroundContainer));
-            backgroundContainer.setBackgroundColor(Color.TRANSPARENT);
+            setRecordedBackground(state, backgroundContainer,
+                makeBackdropScrim(state.artworkAccentColor, state.artworkMutedColor));
         }
         applyTransparentSystemBars(state);
         state.isPlaying = readIsPlayingFromView(root.findViewById(PLAY_PAUSE_ID));
@@ -2282,6 +2282,21 @@ public final class FullPlayerReplacementExtension {
             || text.equals("choose playlist");
     }
 
+    private static void setRecordedBackground(
+        PlayerState state, View view, Drawable background
+    ) {
+        if (state == null || view == null) return;
+        boolean alreadyRecorded = false;
+        for (BackgroundRecord record : state.backgroundRecords) {
+            if (record.view == view) {
+                alreadyRecorded = true;
+                break;
+            }
+        }
+        if (!alreadyRecorded) state.backgroundRecords.add(new BackgroundRecord(view));
+        view.setBackground(background);
+    }
+
     private static void applyTransparentSystemBars(PlayerState state) {
         if (state == null) return;
         Activity activity = findActivity(state.root.get() == null
@@ -2293,6 +2308,7 @@ public final class FullPlayerReplacementExtension {
         Window window = activity.getWindow();
         View decor = window.getDecorView();
         state.originalWindow = window;
+        state.originalWindowBackground = window.getBackgroundDrawable();
         state.originalStatusBarColor = window.getStatusBarColor();
         state.originalNavigationBarColor = window.getNavigationBarColor();
         state.originalSystemUiVisibility = decor.getSystemUiVisibility();
@@ -2301,6 +2317,7 @@ public final class FullPlayerReplacementExtension {
         window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
         window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
         window.setStatusBarColor(Color.TRANSPARENT);
+        window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         int flags = state.originalSystemUiVisibility
             | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
             | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN;
@@ -2318,7 +2335,21 @@ public final class FullPlayerReplacementExtension {
             Window window = state.originalWindow;
             window.setStatusBarColor(state.originalStatusBarColor);
             window.setNavigationBarColor(state.originalNavigationBarColor);
-            window.setFlags(state.originalWindowFlags, -1);
+            int barFlagMask = WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS
+                | WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS;
+            if ((state.originalWindowFlags
+                & WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS) != 0) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            }
+            if ((state.originalWindowFlags
+                & WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS) != 0) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
+            }
+            window.setBackgroundDrawable(state.originalWindowBackground);
             window.getDecorView().setSystemUiVisibility(state.originalSystemUiVisibility);
             Log.i("SMusicFP", "EDGE_TO_EDGE_STATUS_BAR restored");
         } catch (Throwable error) {
@@ -3343,6 +3374,13 @@ public final class FullPlayerReplacementExtension {
         state.artworkMutedColor = muted;
         if (state.backdropScrim != null) {
             state.backdropScrim.setBackground(makeBackdropScrim(accent, muted));
+        }
+        ViewGroup sceneHost = state.sceneHost.get();
+        if (sceneHost != null) {
+            sceneHost.setBackground(makeBackdropScrim(accent, muted));
+        }
+        if (state.backgroundContainer != null) {
+            state.backgroundContainer.setBackground(makeBackdropScrim(accent, muted));
         }
         if (state.artworkCard != null) {
             state.artworkCard.setBackgroundColor(Color.TRANSPARENT);
