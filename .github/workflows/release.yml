@@ -90,6 +90,7 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
+      # Resolver cancellation is scoped to the matching controller in the Dev58 extension.
       - name: Build candidate Morphe bundle
         run: ./gradlew -Pversion=1.0.0-dev.58 :patches:buildAndroid --no-daemon
 
