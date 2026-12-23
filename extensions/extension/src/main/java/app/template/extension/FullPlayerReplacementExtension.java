@@ -20,6 +20,7 @@ import android.graphics.Shader;
 import android.graphics.drawable.ClipDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.os.Build;
 import android.os.Handler;
@@ -822,6 +823,7 @@ public final class FullPlayerReplacementExtension {
         if (knownMetadata != null) bindArtworkFromMetadata(state, knownMetadata);
 
         LinkedHashSet<View> contentBranches = collectContentBranches(nativeContentRoot, anchors);
+        makeToolbarBandTransparent(state, nativeContentRoot, contentBranches);
         int nativeTopInsetPx = findToolbarBottom(nativeContentRoot, contentBranches);
         state.nativeContentRoot = new WeakReference<>(nativeContentRoot);
         state.nativeTopInsetPx = nativeTopInsetPx;
@@ -2996,6 +2998,39 @@ public final class FullPlayerReplacementExtension {
             current = parent instanceof View ? (View) parent : null;
         }
         return false;
+    }
+
+    /**
+     * The opaque black strip is the background of Samsung's toolbar-band siblings,
+     * not the status-bar color alone. Clear only the same top-band children used by
+     * findToolbarBottom(), preserving their descendants/listeners and restoring each
+     * original Drawable on Full Player detach.
+     */
+    private static void makeToolbarBandTransparent(
+        PlayerState state,
+        ViewGroup contentRoot,
+        LinkedHashSet<View> contentBranches
+    ) {
+        if (state == null || contentRoot == null) return;
+        int toolbarLimit = dp(contentRoot.getContext(), 112);
+        int maxToolbarHeight = dp(contentRoot.getContext(), 104);
+        int maxToolbarBottom = dp(contentRoot.getContext(), 152);
+        int changed = 0;
+        for (int i = 0; i < contentRoot.getChildCount(); i++) {
+            View child = contentRoot.getChildAt(i);
+            if (contentBranches.contains(child) || child.getVisibility() != View.VISIBLE) continue;
+            if (child.getTop() <= toolbarLimit
+                && child.getHeight() > 0
+                && child.getHeight() <= maxToolbarHeight
+                && child.getBottom() <= maxToolbarBottom
+                && child.getBackground() != null) {
+                setRecordedBackground(state, child, new ColorDrawable(Color.TRANSPARENT));
+                changed++;
+                Log.i("SMusicFP", "TOOLBAR_BACKGROUND_TRANSPARENT view="
+                    + describeView(child));
+            }
+        }
+        Log.i("SMusicFP", "TOOLBAR_BACKGROUND_TRANSPARENT_COMPLETE changed=" + changed);
     }
 
     private static int findToolbarBottom(
