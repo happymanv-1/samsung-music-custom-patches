@@ -606,7 +606,7 @@ public final class FullPlayerReplacementExtension {
         }
 
         ImageView overlay = new ImageView(card.getContext());
-        overlay.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        overlay.setScaleType(ImageView.ScaleType.FIT_CENTER);
         overlay.setAdjustViewBounds(false);
         overlay.setImageBitmap(next);
         overlay.setAlpha(0.0f);
@@ -632,7 +632,7 @@ public final class FullPlayerReplacementExtension {
             state.backdropImage.animate().cancel();
             state.backdropImage.setAlpha(0.48f);
             state.backdropImage.setImageBitmap(next);
-            state.backdropImage.animate().alpha(0.76f).setDuration(300L).start();
+            state.backdropImage.animate().alpha(0.42f).setDuration(300L).start();
         }
 
         Bitmap recycleAfterTransition = visiblePrevious;
@@ -1421,7 +1421,7 @@ public final class FullPlayerReplacementExtension {
         backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
         backdrop.setClickable(false);
         backdrop.setFocusable(false);
-        backdrop.setAlpha(0.76f);
+        backdrop.setAlpha(0.42f);
         applyBlurEffectCompat(backdrop, dp(context, 54));
         state.backdropImage = backdrop;
         surface.addView(backdrop, new FrameLayout.LayoutParams(
@@ -1468,7 +1468,7 @@ public final class FullPlayerReplacementExtension {
         column.setClipToPadding(false);
         column.setPadding(
             dp(context, 18),
-            state.topInsetPx + dp(context, 10),
+            dp(context, 10),
             dp(context, 18),
             dp(context, 22)
         );
@@ -1478,19 +1478,46 @@ public final class FullPlayerReplacementExtension {
         ));
         state.contentColumn = column;
 
-        // One outer rounded frame only. The old second ImageView created an empty
-        // inset rectangle when Samsung's hidden album pager had no drawable yet.
+        // A separate halo frame keeps the 28dp artwork corners clean while allowing
+        // the dominant-color glow to extend beyond the clipped image surface.
+        FrameLayout artworkFrame = new FrameLayout(context);
+        artworkFrame.setClipChildren(false);
+        artworkFrame.setClipToPadding(false);
+        state.artworkFrame = artworkFrame;
+
+        ArtworkGlowView artworkGlow = new ArtworkGlowView(context);
+        artworkGlow.setColor(state.artworkAccentColor);
+        state.artworkGlow = artworkGlow;
+        artworkFrame.addView(artworkGlow, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ));
+
         FrameLayout artworkCard = new FrameLayout(context);
         artworkCard.setClipChildren(true);
         artworkCard.setClipToOutline(true);
-        artworkCard.setOutlineProvider(roundOutline(dp(context, 30)));
-        artworkCard.setElevation(dp(context, 15));
+        artworkCard.setOutlineProvider(roundOutline(dp(context, 28)));
+        artworkCard.setElevation(dp(context, 16));
         artworkCard.setBackgroundColor(Color.TRANSPARENT);
         state.artworkCard = artworkCard;
-        state.artworkBackdropImage = null;
+
+        // Landscape artwork uses a softly blurred fill behind a full-frame foreground;
+        // the source image itself is FIT_CENTER and is never cropped.
+        ImageView artBackdrop = new ImageView(context);
+        artBackdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        artBackdrop.setAdjustViewBounds(false);
+        artBackdrop.setAlpha(0.58f);
+        artBackdrop.setClickable(false);
+        artBackdrop.setFocusable(false);
+        applyBlurEffectCompat(artBackdrop, dp(context, 26));
+        artworkCard.addView(artBackdrop, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ));
+        state.artworkBackdropImage = artBackdrop;
 
         ImageView art = new ImageView(context);
-        art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        art.setScaleType(ImageView.ScaleType.FIT_CENTER);
         art.setAdjustViewBounds(false);
         art.setBackgroundColor(Color.TRANSPARENT);
         art.setVisibility(View.INVISIBLE);
@@ -1501,16 +1528,27 @@ public final class FullPlayerReplacementExtension {
         ));
         state.artworkImage = art;
         if (state.lastArtworkBitmap != null && !state.lastArtworkBitmap.isRecycled()) {
+            artBackdrop.setImageBitmap(state.lastArtworkBitmap);
             art.setImageBitmap(state.lastArtworkBitmap);
             art.setVisibility(View.VISIBLE);
         } else if (state.artworkMissing) {
+            artBackdrop.setBackground(makeNeutralArtworkBackground());
             art.setImageDrawable(new MusicNotePlaceholderDrawable());
             art.setVisibility(View.VISIBLE);
             artworkCard.setBackground(makeNeutralArtworkBackground());
             backdrop.setBackground(makeNeutralArtworkBackground());
         }
-        column.addView(artworkCard, new LinearLayout.LayoutParams(
-            dp(context, 292), dp(context, 292)
+
+        FrameLayout.LayoutParams cardParams = new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            Gravity.CENTER
+        );
+        cardParams.setMargins(dp(context, 12), dp(context, 12),
+            dp(context, 12), dp(context, 12));
+        artworkFrame.addView(artworkCard, cardParams);
+        column.addView(artworkFrame, new LinearLayout.LayoutParams(
+            dp(context, 324), dp(context, 324)
         ));
 
         // Bidi-aware centered title and artist.
@@ -2800,17 +2838,22 @@ public final class FullPlayerReplacementExtension {
         float density = context.getResources().getDisplayMetrics().density;
         int widthDp = Math.round(width / density);
         int heightDp = Math.round(height / density);
-        int availableByWidth = Math.round(widthDp * 0.78f);
-        int availableByHeight = Math.max(184, heightDp - 540);
-        int artDp = Math.max(184, Math.min(300,
+        int availableByWidth = Math.round(widthDp * 0.76f);
+        int availableByHeight = Math.max(220, heightDp - 410);
+        int artDp = Math.max(220, Math.min(310,
             Math.min(availableByWidth, availableByHeight)));
-        ViewGroup.LayoutParams params = state.artworkCard.getLayoutParams();
-        if (params != null && (params.width != dp(context, artDp)
-            || params.height != dp(context, artDp))) {
-            params.width = dp(context, artDp);
-            params.height = dp(context, artDp);
-            state.artworkCard.setLayoutParams(params);
+        int frameDp = artDp + 24;
+        ViewGroup.LayoutParams frameParams = state.artworkFrame == null
+            ? null : state.artworkFrame.getLayoutParams();
+        if (frameParams != null && (frameParams.width != dp(context, frameDp)
+            || frameParams.height != dp(context, frameDp))) {
+            frameParams.width = dp(context, frameDp);
+            frameParams.height = dp(context, frameDp);
+            state.artworkFrame.setLayoutParams(frameParams);
         }
+        Log.i("SMusicFP", "ARTWORK_LAYOUT sizeDp=" + artDp
+            + " screenWidthDp=" + widthDp
+            + " widthPercent=" + (100.0f * artDp / widthDp));
     }
 
     /**
