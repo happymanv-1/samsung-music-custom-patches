@@ -91,13 +91,13 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
       - name: Build candidate Morphe bundle
-        run: ./gradlew -Pversion=1.0.0-dev.60 :patches:buildAndroid --no-daemon
+        run: ./gradlew -Pversion=1.0.0-dev.61 :patches:buildAndroid --no-daemon
 
-      - name: Upload Dev60 Full Player tap/readiness candidate bundle
+      - name: Upload Dev61 reference Full Player replacement bundle
         uses: actions/upload-artifact@v4
         with:
-          name: dev60-fullplayer-tap-readiness-mpp
-          path: patches/build/libs/patches-1.0.0-dev.60.mpp
+          name: dev61-reference-fullplayer-mpp
+          path: patches/build/libs/patches-1.0.0-dev.61.mpp
           if-no-files-found: error
           retention-days: 7
 
