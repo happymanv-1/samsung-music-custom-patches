@@ -216,6 +216,8 @@ public final class FullPlayerReplacementExtension {
         int originalWindowFlags;
         boolean windowBarsChanged;
         Runnable ticker;
+        long lastUiRefreshUptimeMs;
+        long lastQueueCheckUptimeMs;
         boolean active = true;
         boolean refreshing;
         boolean restoring;
@@ -2738,10 +2740,21 @@ public final class FullPlayerReplacementExtension {
             @Override
             public void run() {
                 if (!state.active || activeState != state) return;
+                long now = SystemClock.uptimeMillis();
+                // Geometry follows Samsung's transition frame at display cadence.
                 updateSurfaceStackGeometry(state);
-                updateQueueLayerVisibility(state);
-                refresh(state, false);
-                MAIN.postDelayed(this, 32L);
+                enforceNativeHidden(state);
+                if (now - state.lastQueueCheckUptimeMs >= 80L) {
+                    updateQueueLayerVisibility(state);
+                    state.lastQueueCheckUptimeMs = now;
+                }
+                // Metadata, playback and lyric observers already update independently;
+                // refresh more slowly to avoid doing reflection and artwork work every frame.
+                if (now - state.lastUiRefreshUptimeMs >= 140L) {
+                    refresh(state, false);
+                    state.lastUiRefreshUptimeMs = now;
+                }
+                MAIN.postDelayed(this, 16L);
             }
         };
         MAIN.post(state.ticker);
