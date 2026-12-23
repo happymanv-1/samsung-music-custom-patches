@@ -1505,6 +1505,9 @@ public final class FullPlayerReplacementExtension {
         // It spans controller_root from y=0, below player_toolbar and above the OEM
         // background_container/background_view layers; it never receives touches.
         FrameLayout backdropLayer = new FrameLayout(context);
+        // ConstraintSet transitions require every dynamically inserted child to
+        // carry a stable generated id, even though this layer is visually inert.
+        backdropLayer.setId(View.generateViewId());
         backdropLayer.setClipChildren(false);
         backdropLayer.setClipToPadding(false);
         // This is the actual full-screen paint surface: it is inserted above
@@ -1516,8 +1519,11 @@ public final class FullPlayerReplacementExtension {
         backdropLayer.setClickable(false);
         backdropLayer.setFocusable(false);
         backdropLayer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        backdropLayer.setElevation(0.0f);
-        backdropLayer.setTranslationZ(0.0f);
+        View nativeBackgroundForZ = root.findViewById(BACKGROUND_VIEW_ID);
+        backdropLayer.setElevation(nativeBackgroundForZ == null
+            ? 0.0f : nativeBackgroundForZ.getElevation());
+        backdropLayer.setTranslationZ(nativeBackgroundForZ == null
+            ? 0.0f : nativeBackgroundForZ.getTranslationZ());
         state.backdropLayer = backdropLayer;
 
         ImageView backdrop = new ImageView(context);
@@ -1925,6 +1931,7 @@ public final class FullPlayerReplacementExtension {
             && attachedBackdropIndex > attachedBackgroundIndex;
         Log.i(TAG, "BACKDROP_LAYER_ATTACHED parent=" + describeView(stackHost)
             + " layer=" + describeView(backdropLayer)
+            + " generatedId=true"
             + " index=" + attachedBackdropIndex
             + " lp=" + describeLayoutParams(backdropLayer)
             + " backgroundViewIndex=" + attachedBackgroundIndex
