@@ -1640,7 +1640,7 @@ public final class FullPlayerReplacementExtension {
                 state.isUserSeeking = false;
                 state.hasPendingSeek = true;
                 state.pendingSeekProgress = targetMs;
-                state.seekSyncHoldUntilUptimeMs = SystemClock.uptimeMillis() + 3200L;
+                state.seekSyncHoldUntilUptimeMs = SystemClock.uptimeMillis() + 5200L;
                 boolean dispatched = InlineLyricsExtension.seekFromCustomPlayer(targetMs);
                 Log.i("SMusicFP", "SEEK_COMMIT targetMs=" + targetMs
                     + " dispatchedToSamsungPlayerSource=" + dispatched
@@ -1836,8 +1836,7 @@ public final class FullPlayerReplacementExtension {
         }
         SeekBar seek = state.nativeSeekBar;
         if (seek != null) {
-            int progress = (state.isUserSeeking || state.hasPendingSeek)
-                ? state.pendingSeekProgress : seek.getProgress();
+            int progress = seek.getProgress();
             state.elapsedText.setText(formatTime(progress));
             state.durationText.setText(formatTime(seek.getMax()));
         }
@@ -1861,6 +1860,10 @@ public final class FullPlayerReplacementExtension {
             PlayerState state = activeState;
             if (state == null || !state.active || state.controller.get() != controller) return;
             state.trackGeneration++;
+            state.isUserSeeking = false;
+            state.hasPendingSeek = false;
+            state.pendingSeekProgress = 0;
+            state.seekSyncHoldUntilUptimeMs = 0L;
             state.lastArtworkDrawable = null;
             state.lastArtworkTrackGeneration = -1;
             if (state.lastArtworkBitmap != null && !state.lastArtworkBitmap.isRecycled()) {
