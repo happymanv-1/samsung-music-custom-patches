@@ -744,10 +744,25 @@ public final class FullPlayerReplacementExtension {
         PlayerState state = new PlayerState(controller, sceneHost, root, surfaceHost);
         state.nativeSeekBar = seek;
         state.nativeArtworkRoot = new WeakReference<>(albumPager);
+        state.backgroundContainer = backgroundContainer;
+        state.backgroundRecords.add(new BackgroundRecord(root));
+        if (root.getBackground() != null) root.setBackgroundColor(Color.TRANSPARENT);
+        ViewGroup outerScene = state.sceneHost.get();
+        if (outerScene != null && outerScene != root && outerScene.getBackground() != null) {
+            state.backgroundRecords.add(new BackgroundRecord(outerScene));
+            outerScene.setBackgroundColor(Color.TRANSPARENT);
+        }
+        if (backgroundContainer != null) {
+            state.backgroundRecords.add(new BackgroundRecord(backgroundContainer));
+            backgroundContainer.setBackground(makeBackdropScrim(state.artworkAccentColor));
+        }
+        applyTransparentSystemBars(state);
         state.isPlaying = readIsPlayingFromView(root.findViewById(PLAY_PAUSE_ID));
         state.playbackStateKnown = state.isPlaying != null;
         STATES.put(root, state);
         activeState = state;
+        Object knownMetadata = LATEST_METADATA_BY_CONTROLLER.get(controller);
+        if (knownMetadata != null) bindArtworkFromMetadata(state, knownMetadata);
 
         LinkedHashSet<View> contentBranches = collectContentBranches(nativeContentRoot, anchors);
         int nativeTopInsetPx = findToolbarBottom(nativeContentRoot, contentBranches);
@@ -833,6 +848,13 @@ public final class FullPlayerReplacementExtension {
         tintNativeToolbarIconsWhite(state, root, surfaceHost);
         updateExpandedVisibility(state);
 
+        ViewGroup scene = state.sceneHost.get();
+        if (scene != null) {
+            state.sceneLayoutListener = () -> updateQueueLayerVisibility(state);
+            ViewTreeObserver observer = scene.getViewTreeObserver();
+            if (observer.isAlive()) observer.addOnGlobalLayoutListener(state.sceneLayoutListener);
+        }
+        updateQueueLayerVisibility(state);
         InlineLyricsExtension.setExternalLyricsTarget(root, state.lyricsText);
         refresh(state, true);
         // Samsung may populate the current ViewPager2 page just after scene attach.
@@ -910,6 +932,14 @@ public final class FullPlayerReplacementExtension {
             FrameLayout.LayoutParams.MATCH_PARENT
         ));
 
+        AmbientGlowView ambient = new AmbientGlowView(context);
+        ambient.setPalette(state.artworkAccentColor, state.artworkMutedColor);
+        state.ambientGlow = ambient;
+        surface.addView(ambient, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ));
+
         ScrollView scroll = new ScrollView(context);
         scroll.setFillViewport(true);
         scroll.setClipChildren(false);
@@ -939,34 +969,22 @@ public final class FullPlayerReplacementExtension {
         ));
         state.contentColumn = column;
 
-        // Centered square. FIT_CENTER preserves the full frame of landscape and portrait covers.
+        // One outer rounded frame only. The old second ImageView created an empty
+        // inset rectangle when Samsung's hidden album pager had no drawable yet.
         FrameLayout artworkCard = new FrameLayout(context);
         artworkCard.setClipChildren(true);
         artworkCard.setClipToOutline(true);
         artworkCard.setOutlineProvider(roundOutline(dp(context, 30)));
         artworkCard.setElevation(dp(context, 15));
-        artworkCard.setBackground(makeArtworkCardBackground(state.artworkAccentColor));
+        artworkCard.setBackgroundColor(Color.TRANSPARENT);
         state.artworkCard = artworkCard;
-
-        // A blurred cover fills the square behind the complete, uncropped foreground image.
-        ImageView artBackdrop = new ImageView(context);
-        artBackdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        artBackdrop.setAlpha(0.82f);
-        artBackdrop.setClickable(false);
-        artBackdrop.setFocusable(false);
-        applyBlurEffectCompat(artBackdrop, dp(context, 26));
-        artworkCard.addView(artBackdrop, new FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT
-        ));
-        state.artworkBackdropImage = artBackdrop;
+        state.artworkBackdropImage = null;
 
         ImageView art = new ImageView(context);
-        art.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        art.setScaleType(ImageView.ScaleType.CENTER_CROP);
         art.setAdjustViewBounds(false);
-        art.setClipToOutline(true);
-        art.setOutlineProvider(roundOutline(dp(context, 24)));
         art.setBackgroundColor(Color.TRANSPARENT);
+        art.setVisibility(View.INVISIBLE);
         art.setPadding(0, 0, 0, 0);
         artworkCard.addView(art, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
