@@ -292,6 +292,186 @@ public final class FullPlayerReplacementExtension {
         }
     }
 
+    /**
+     * FullPlayer.k.m(MediaMetadataModel) receives the exact active metadata object.
+     * Its model.a field is MediaMetadata and model.a() is the current audio id.
+     */
+    public static void onMetadata(Object controller, Object metadataModel) {
+        if (controller == null || metadataModel == null) return;
+        MAIN.post(() -> {
+            LATEST_METADATA_BY_CONTROLLER.put(controller, metadataModel);
+            PlayerState state = activeState;
+            if (state != null && state.active && state.controller.get() == controller) {
+                bindArtworkFromMetadata(state, metadataModel);
+            }
+        });
+    }
+
+    private static void bindArtworkFromMetadata(PlayerState state, Object metadataModel) {
+        if (state == null || !state.active || metadataModel == null) return;
+        try {
+            Object value = readField(metadataModel, "a");
+            if (!(value instanceof MediaMetadata)) {
+                Log.w("SMusicFP", "METADATA_ARTWORK_ABORT media field is not MediaMetadata: "
+                    + (value == null ? "null" : value.getClass().getName()));
+                return;
+            }
+            MediaMetadata metadata = (MediaMetadata) value;
+            Object idValue = invoke(metadataModel, "a", new Class<?>[] {});
+            long audioId = idValue instanceof Number ? ((Number) idValue).longValue() : -1L;
+            int cpAttrs = (int) metadata.getLong(
+                "com.samsung.android.app.music.metadata.CP_ATTRS"
+            );
+            long albumId = metadata.getLong(
+                "com.samsung.android.app.music.metadata.ALBUM_ID"
+            );
+            String artworkUri = resolveSamsungArtworkUri(cpAttrs, audioId, albumId);
+            if (TextUtils.isEmpty(artworkUri)) {
+                Log.w("SMusicFP", "METADATA_ARTWORK_URI_EMPTY audioId=" + audioId
+                    + " cpAttrs=" + cpAttrs + " albumId=" + albumId);
+                artworkUri = "";
+            }
+
+            state.currentAudioId = audioId;
+            state.requestedArtworkUri = artworkUri;
+            state.hasRealArtwork = false;
+            final String requestedUri = artworkUri;
+            final int generation = state.trackGeneration;
+            final Context context = state.surface == null
+                ? state.root.get().getContext() : state.surface.getContext();
+            Log.i("SMusicFP", "METADATA_ARTWORK_REQUEST audioId=" + audioId
+                + " albumId=" + albumId + " cpAttrs=" + cpAttrs
+                + " uri=" + requestedUri + " generation=" + generation);
+
+            ARTWORK_EXECUTOR.execute(() -> {
+                Bitmap bitmap = null;
+                if (!TextUtils.isEmpty(requestedUri)) {
+                    bitmap = decodeArtworkUri(context, requestedUri);
+                }
+                if (bitmap == null) {
+                    try {
+                        Bitmap embedded = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
+                        if (embedded == null) {
+                            embedded = metadata.getBitmap("android.media.metadata.ART");
+                        }
+                        if (embedded != null && !embedded.isRecycled()) {
+                            bitmap = scaleArtworkBitmap(embedded);
+                        }
+                    } catch (Throwable fallbackError) {
+                        Log.w("SMusicFP", "METADATA_EMBEDDED_ARTWORK_UNAVAILABLE", fallbackError);
+                    }
+                }
+                final Bitmap loaded = bitmap;
+                MAIN.post(() -> {
+                    if (loaded == null || loaded.isRecycled()) {
+                        Log.w("SMusicFP", "METADATA_ARTWORK_DECODE_FAILED audioId="
+                            + audioId + " uri=" + requestedUri);
+                        return;
+                    }
+                    if (!state.active || activeState != state
+                        || state.trackGeneration != generation
+                        || state.currentAudioId != audioId
+                        || !TextUtils.equals(state.requestedArtworkUri, requestedUri)) {
+                        loaded.recycle();
+                        Log.i("SMusicFP", "METADATA_ARTWORK_STALE_DISCARDED audioId="
+                            + audioId + " generation=" + generation);
+                        return;
+                    }
+
+                    Bitmap previous = state.lastArtworkBitmap;
+                    state.lastArtworkBitmap = loaded;
+                    state.lastArtworkDrawable = null;
+                    state.lastArtworkTrackGeneration = generation;
+                    state.hasRealArtwork = true;
+                    if (state.artworkImage != null) {
+                        state.artworkImage.setImageBitmap(loaded);
+                        state.artworkImage.setVisibility(View.VISIBLE);
+                    }
+                    if (state.artworkBackdropImage != null) {
+                        state.artworkBackdropImage.setImageBitmap(loaded);
+                    }
+                    if (state.backdropImage != null) state.backdropImage.setImageBitmap(loaded);
+                    applyArtworkPalette(state, loaded);
+                    if (previous != null && previous != loaded && !previous.isRecycled()) {
+                        previous.recycle();
+                    }
+                    Log.i("SMusicFP", "METADATA_ARTWORK_BOUND audioId=" + audioId
+                        + " source=SamsungMediaMetadataUri bitmap="
+                        + loaded.getWidth() + "x" + loaded.getHeight());
+                });
+            });
+        } catch (Throwable error) {
+            Log.e("SMusicFP", "METADATA_ARTWORK_RESOLVE_FAILED", error);
+        }
+    }
+
+    private static String resolveSamsungArtworkUri(int cpAttrs, long audioId, long albumId) {
+        try {
+            Class<?> loader = Class.forName(
+                "com.samsung.android.app.musiclibrary.ui.imageloader.a"
+            );
+            Method method = loader.getDeclaredMethod(
+                "d", int.class, long.class, long.class
+            );
+            method.setAccessible(true);
+            Object result = method.invoke(null, cpAttrs, audioId, albumId);
+            return result instanceof String ? (String) result : null;
+        } catch (Throwable error) {
+            Log.e("SMusicFP", "Samsung imageloader.a.d(cpAttrs,audioId,albumId) failed",
+                error);
+            return null;
+        }
+    }
+
+    private static Bitmap decodeArtworkUri(Context context, String artworkUri) {
+        if (context == null || TextUtils.isEmpty(artworkUri)) return null;
+        Uri uri;
+        try {
+            uri = Uri.parse(artworkUri);
+        } catch (RuntimeException error) {
+            Log.w("SMusicFP", "Invalid Samsung artwork URI: " + artworkUri, error);
+            return null;
+        }
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        try (InputStream input = context.getContentResolver().openInputStream(uri)) {
+            if (input == null) return null;
+            BitmapFactory.decodeStream(input, null, bounds);
+        } catch (Throwable error) {
+            Log.w("SMusicFP", "Artwork bounds read failed for " + artworkUri, error);
+            return null;
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+        int sample = 1;
+        int maxDimension = Math.max(bounds.outWidth, bounds.outHeight);
+        while (maxDimension / sample > 1200) sample *= 2;
+
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = sample;
+        options.inPreferredConfig = Bitmap.Config.ARGB_8888;
+        try (InputStream input = context.getContentResolver().openInputStream(uri)) {
+            if (input == null) return null;
+            Bitmap decoded = BitmapFactory.decodeStream(input, null, options);
+            if (decoded == null) return null;
+            return scaleArtworkBitmap(decoded);
+        } catch (Throwable error) {
+            Log.e("SMusicFP", "Samsung artwork decode failed for " + artworkUri, error);
+            return null;
+        }
+    }
+
+    private static Bitmap scaleArtworkBitmap(Bitmap source) {
+        if (source == null || source.isRecycled()) return null;
+        int largest = Math.max(source.getWidth(), source.getHeight());
+        if (largest <= 1200) {
+            return source.copy(Bitmap.Config.ARGB_8888, false);
+        }
+        float scale = 1200.0f / largest;
+        int width = Math.max(1, Math.round(source.getWidth() * scale));
+        int height = Math.max(1, Math.round(source.getHeight() * scale));
+        return Bitmap.createScaledBitmap(source, width, height, true);
+    }
+
     private static void resolveRoot(
         Object controller, ViewGroup sceneHost, long generation, int attempt
     ) {
