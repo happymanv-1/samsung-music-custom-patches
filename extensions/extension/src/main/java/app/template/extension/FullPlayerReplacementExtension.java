@@ -172,6 +172,8 @@ public final class FullPlayerReplacementExtension {
         Bitmap artworkCrossfadeBitmap;
         ValueAnimator paletteAnimator;
         long lastPositionReadFailureUptimeMs;
+        int lastLivePositionProgress;
+        boolean hasLastLivePositionProgress;
         AmbientGlowView ambientGlow;
         TextView title;
         TextView artist;
@@ -2668,7 +2670,10 @@ public final class FullPlayerReplacementExtension {
             long positionMs = InlineLyricsExtension.readPlayerPositionMs();
             if (positionMs >= 0L) {
                 state.lastPositionReadFailureUptimeMs = 0L;
-                return (int) Math.max(0L, Math.min((long) maximum, positionMs));
+                int progress = (int) Math.max(0L, Math.min((long) maximum, positionMs));
+                state.lastLivePositionProgress = progress;
+                state.hasLastLivePositionProgress = true;
+                return progress;
             }
         } catch (Throwable error) {
             long now = SystemClock.uptimeMillis();
@@ -2677,6 +2682,9 @@ public final class FullPlayerReplacementExtension {
                 Log.e("SMusicFP", "SEEK_POSITION_READ_FAILED; falling back to OEM SeekBar progress",
                     error);
             }
+        }
+        if (state.hasLastLivePositionProgress) {
+            return Math.max(0, Math.min(maximum, state.lastLivePositionProgress));
         }
         return state.nativeSeekBar == null ? 0
             : Math.max(0, Math.min(maximum, state.nativeSeekBar.getProgress()));
@@ -2773,6 +2781,8 @@ public final class FullPlayerReplacementExtension {
             state.isUserSeeking = false;
             state.hasPendingSeek = false;
             state.pendingSeekProgress = 0;
+            state.hasLastLivePositionProgress = false;
+            state.lastLivePositionProgress = 0;
             state.seekSyncHoldUntilUptimeMs = 0L;
             state.seekSyncDeadlineUptimeMs = 0L;
             state.lastArtworkDrawable = null;
