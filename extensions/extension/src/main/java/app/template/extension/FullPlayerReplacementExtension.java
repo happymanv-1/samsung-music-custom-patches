@@ -2304,14 +2304,14 @@ public final class FullPlayerReplacementExtension {
                 cx - size * 0.50f + barWidth, cy + barHeight / 2.0f
             ), barRadius, barRadius, paint);
             drawRoundedTriangle(canvas, paint,
-                cx - size * 0.355f, cy,
+                cx - size * 0.425f, cy,
                 cx + size * 0.315f, cy - size * 0.425f,
                 cx + size * 0.315f, cy + size * 0.425f,
                 roundedCorner);
         } else {
             // Mirror geometry: the right-facing point sits just before the right pill.
             drawRoundedTriangle(canvas, paint,
-                cx + size * 0.355f, cy,
+                cx + size * 0.425f, cy,
                 cx - size * 0.315f, cy - size * 0.425f,
                 cx - size * 0.315f, cy + size * 0.425f,
                 roundedCorner);
