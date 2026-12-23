@@ -1142,11 +1142,21 @@ public final class FullPlayerReplacementExtension {
             + Integer.toHexString(System.identityHashCode(value));
     }
 
+    private static String resourceName(View view) {
+        if (view == null || view.getId() == View.NO_ID) return "<no-id>";
+        try {
+            return view.getResources().getResourceEntryName(view.getId());
+        } catch (Throwable ignored) {
+            return "<unresolved>";
+        }
+    }
+
     private static String describeView(View view) {
         if (view == null) return "null";
         ViewParent parent = view.getParent();
         return view.getClass().getName()
             + "@id=0x" + Integer.toHexString(view.getId())
+            + ",name=" + resourceName(view)
             + ",vis=" + view.getVisibility()
             + ",size=" + view.getWidth() + "x" + view.getHeight()
             + ",measured=" + view.getMeasuredWidth() + "x" + view.getMeasuredHeight()
@@ -1155,6 +1165,55 @@ public final class FullPlayerReplacementExtension {
             + ",z=" + view.getZ()
             + ",attached=" + view.isAttachedToWindow()
             + ",parent=" + (parent == null ? "null" : parent.getClass().getName());
+    }
+
+    /**
+     * Dumps the actual runtime chain, including window coordinates, clipping,
+     * fitsSystemWindows, padding, backgrounds and layout margins. This is emitted
+     * for the toolbar, both Samsung background views and controller_root so that
+     * OEM hierarchy changes are visible in one ADB log.
+     */
+    private static void logViewAncestry(String label, View start) {
+        View current = start;
+        int depth = 0;
+        while (current != null && depth < 12) {
+            int[] location = new int[2];
+            current.getLocationInWindow(location);
+            String clipping = "clip=n/a";
+            if (current instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) current;
+                clipping = "clipChildren=" + group.getClipChildren()
+                    + ",clipToPadding=" + group.getClipToPadding();
+            }
+            Drawable background = current.getBackground();
+            String backgroundName = background == null ? "null"
+                : background.getClass().getName();
+            Log.i("SMusicFP", "VIEW_HIERARCHY label=" + label
+                + " depth=" + depth
+                + " view=" + describeView(current)
+                + " windowXY=" + location[0] + "," + location[1]
+                + " size=" + current.getWidth() + "x" + current.getHeight()
+                + " padding=" + current.getPaddingLeft() + ","
+                    + current.getPaddingTop() + "," + current.getPaddingRight()
+                    + "," + current.getPaddingBottom()
+                + " fitsSystemWindows=" + current.getFitsSystemWindows()
+                + " " + clipping
+                + " background=" + backgroundName
+                + " lp=" + describeLayoutParams(current));
+            ViewParent parent = current.getParent();
+            current = parent instanceof View ? (View) parent : null;
+            depth++;
+        }
+    }
+
+    private static void logDirectChildOrder(String label, ViewGroup parent) {
+        if (parent == null) return;
+        for (int i = 0; i < parent.getChildCount(); i++) {
+            View child = parent.getChildAt(i);
+            Log.i("SMusicFP", "VIEW_CHILD_ORDER parent=" + label
+                + " index=" + i + " child=" + describeView(child)
+                + " lp=" + describeLayoutParams(child));
+        }
     }
 
     private static void attach(
@@ -3552,7 +3611,7 @@ public final class FullPlayerReplacementExtension {
      */
     private static ViewGroup findSurfaceStackHost(
         ViewGroup sceneHost, ViewGroup root, ViewGroup nativeContentRoot,
-        ArrayList<View> anchors, View backgroundContainer
+        ArrayList<View> anchors, View backgroundContainer, View toolbarView
     ) {
         if (backgroundContainer != null && backgroundContainer != sceneHost) {
             ViewParent parent = backgroundContainer.getParent();
@@ -3561,10 +3620,12 @@ public final class FullPlayerReplacementExtension {
                 boolean insideScene = candidate == sceneHost
                     || isDescendant(sceneHost, candidate);
                 if (insideScene && isSupportedSurfaceHost(candidate)
-                    && containsAllAnchors(candidate, anchors)) {
-                    Log.i("SMusicFP", "SURFACE_STACK_HOST selectedFromBackgroundParent="
+                    && containsAllAnchors(candidate, anchors)
+                    && toolbarView != null && isDescendant(candidate, toolbarView)) {
+                    Log.i("SMusicFP", "SURFACE_STACK_HOST selectedSharedChromeParent="
                         + describeView(candidate)
-                        + " background=" + describeView(backgroundContainer));
+                        + " toolbar=" + describeView(toolbarView)
+                        + " backgroundContainer=" + describeView(backgroundContainer));
                     return candidate;
                 }
                 if (candidate == sceneHost) break;
@@ -3578,17 +3639,28 @@ public final class FullPlayerReplacementExtension {
             boolean insideScene = candidate == sceneHost
                 || isDescendant(sceneHost, candidate);
             if (insideScene && isSupportedSurfaceHost(candidate)
-                && containsAllAnchors(candidate, anchors)) {
+                && containsAllAnchors(candidate, anchors)
+                && toolbarView != null && isDescendant(candidate, toolbarView)) {
                 Log.i("SMusicFP", "SURFACE_STACK_HOST selectedFromControllerRootParent="
                     + describeView(candidate));
                 return candidate;
             }
         }
 
-        Log.w("SMusicFP", "SURFACE_STACK_HOST fallbackToNativeContentRoot="
-            + describeView(nativeContentRoot)
+        if (root != null && isSupportedSurfaceHost(root)
+            && containsAllAnchors(root, anchors)
+            && toolbarView != null && isDescendant(root, toolbarView)) {
+            Log.i("SMusicFP", "SURFACE_STACK_HOST selectedControllerRoot="
+                + describeView(root));
+            return root;
+        }
+
+        Log.e("SMusicFP", "SURFACE_STACK_HOST_NO_SHARED_CHROME_PARENT"
+            + " controllerRoot=" + describeView(root)
+            + " nativeContentRoot=" + describeView(nativeContentRoot)
+            + " toolbar=" + describeView(toolbarView)
             + " background=" + describeView(backgroundContainer));
-        return nativeContentRoot;
+        return null;
     }
 
     private static boolean isSupportedSurfaceHost(ViewGroup candidate) {
@@ -3926,26 +3998,28 @@ public final class FullPlayerReplacementExtension {
         }
     }
 
-    private static int findToolbarBottom(
-        ViewGroup contentRoot, LinkedHashSet<View> contentBranches
-    ) {
-        int bottom = 0;
-        int toolbarLimit = dp(contentRoot.getContext(), 112);
-        int maxToolbarHeight = dp(contentRoot.getContext(), 104);
-        for (int i = 0; i < contentRoot.getChildCount(); i++) {
-            View child = contentRoot.getChildAt(i);
-            if (contentBranches.contains(child) || child.getVisibility() != View.VISIBLE) continue;
-            if (child.getTop() <= toolbarLimit && child.getHeight() <= maxToolbarHeight
-                && child.getBottom() <= dp(contentRoot.getContext(), 152)) {
-                bottom = Math.max(bottom, child.getBottom());
-            }
+    private static int findToolbarBottom(ViewGroup chromeRoot, View toolbar) {
+        if (chromeRoot == null || toolbar == null
+            || !isDescendant(chromeRoot, toolbar)) {
+            Log.e("SMusicFP", "TOOLBAR_BOTTOM_UNAVAILABLE root="
+                + describeView(chromeRoot) + " toolbar=" + describeView(toolbar));
+            return 0;
         }
-        if (bottom == 0) {
-            bottom = contentRoot.getId() == CONTROLLER_ROOT_ID
-                ? dp(contentRoot.getContext(), 68)
-                : dp(contentRoot.getContext(), 8);
-        }
-        return bottom + dp(contentRoot.getContext(), 6);
+        int[] rootLocation = new int[2];
+        int[] toolbarLocation = new int[2];
+        chromeRoot.getLocationInWindow(rootLocation);
+        toolbar.getLocationInWindow(toolbarLocation);
+        int bottom = toolbarLocation[1] + toolbar.getHeight() - rootLocation[1];
+        bottom = Math.max(0, bottom);
+        Log.i("SMusicFP", "TOOLBAR_BOTTOM_MEASURED idName="
+            + resourceName(toolbar)
+            + " id=0x" + Integer.toHexString(toolbar.getId())
+            + " rootTop=" + rootLocation[1]
+            + " toolbarTop=" + toolbarLocation[1]
+            + " toolbarHeight=" + toolbar.getHeight()
+            + " bottomInChromeRootPx=" + bottom
+            + " noExtraMargin=true");
+        return bottom;
     }
 
     private static void findNativeTimeLabels(
