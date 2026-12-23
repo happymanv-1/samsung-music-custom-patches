@@ -19,7 +19,7 @@ private const val FULL_PLAYER_REPLACEMENT_EXTENSION =
 val fullPlayerReplacementPatch = patch(
     name = "Full Player replacement",
     description = "Replaces the Full Player content area with a clean artwork, metadata, synced-lyrics, actions, seek and transport layout. Keeps Samsung's native top toolbar, actual action Views, SeekBar listeners, playback controller, queue and lyrics lifecycle.",
-    default = false
+    default = true
 ) {
     compatibleWith(SAMSUNG_MUSIC)
     dependsOn(inlineSyncedLyricsPatch)
