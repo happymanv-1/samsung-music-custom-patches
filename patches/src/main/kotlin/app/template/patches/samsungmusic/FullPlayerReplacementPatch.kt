@@ -11,14 +11,14 @@ private const val FULL_PLAYER_REPLACEMENT_EXTENSION =
  * Replaces the native Full Player content area while preserving Samsung's real
  * action views, SeekBar, controller, playback engine, media session and lyrics.
  *
- * The native top toolbar is not replaced. The extension moves the original
- * queue/favorite/playlist/transport controls and SeekBar into the new layout,
- * so their original listeners and state remain authoritative.
+ * The native top toolbar and all original control/SeekBar parent relationships
+ * remain unchanged. Independent custom mirrors forward clicks and seeking to the
+ * OEM views so Samsung's own listeners and playback state remain authoritative.
  */
 @Suppress("unused")
 val fullPlayerReplacementPatch = patch(
     name = "Full Player replacement",
-    description = "Replaces the Full Player content area with a clean artwork, metadata, synced-lyrics, actions, seek and transport layout. Keeps Samsung's native top toolbar, actual action Views, SeekBar listeners, playback controller, queue and lyrics lifecycle.",
+    description = "Replaces the Full Player content area with a clean artwork, metadata, synced-lyrics, actions, seek and transport layout. Keeps Samsung's native top toolbar, every original action View and the OEM SeekBar in their original parents; independent controls mirror state and forward clicks/seeks to the native views.",
     default = true
 ) {
     compatibleWith(SAMSUNG_MUSIC)
