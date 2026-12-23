@@ -177,6 +177,7 @@ public final class FullPlayerReplacementExtension {
         boolean artworkLookupInFlight;
         boolean artworkLookupComplete;
         boolean artworkMissing;
+        boolean artworkMetadataAuthoritative;
         long lastTransitionSuppressionUptimeMs;
         int lastLivePositionProgress;
         boolean hasLastLivePositionProgress;
@@ -381,6 +382,7 @@ public final class FullPlayerReplacementExtension {
             }
 
             state.currentAudioId = audioId;
+            state.artworkMetadataAuthoritative = true;
             state.requestedArtworkUri = artworkUri;
             state.hasRealArtwork = false;
             state.artworkLookupInFlight = true;
@@ -2876,8 +2878,9 @@ public final class FullPlayerReplacementExtension {
             if (artistSource != null) crossfadeText(state, state.artist, artistSource.getText());
 
             boolean artworkPending = state.artworkLookupInFlight
-                || (state.currentAudioId >= 0L && !state.artworkLookupComplete);
+                || (state.artworkMetadataAuthoritative && !state.artworkLookupComplete);
             ImageView source = artworkPending || state.artworkMissing
+                || state.artworkMetadataAuthoritative
                 ? null : findAlbumArtwork(state);
             Drawable drawable = source == null ? null : source.getDrawable();
             if (source != null && drawable != null
@@ -3050,6 +3053,7 @@ public final class FullPlayerReplacementExtension {
             state.artworkLookupInFlight = false;
             state.artworkLookupComplete = false;
             state.artworkMissing = false;
+            state.artworkMetadataAuthoritative = false;
             state.hasLastLivePositionProgress = false;
             state.lastLivePositionProgress = 0;
             state.seekSyncHoldUntilUptimeMs = 0L;
