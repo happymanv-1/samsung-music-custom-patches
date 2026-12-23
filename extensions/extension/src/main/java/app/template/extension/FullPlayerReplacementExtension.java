@@ -49,9 +49,9 @@ import java.util.regex.Pattern;
  * Replaces the native Full Player content area while preserving Samsung's real
  * controller-owned action views, SeekBar, media session and lyrics lifecycle.
  *
- * The native toolbar is left in its original hierarchy. Only the old artwork/metadata
- * views are hidden after real controller-owned actions and the SeekBar are moved.
- * Duplicate queue access is forwarded to the existing native Queue view.
+ * Every Samsung action and the native SeekBar remain inside their original parents.
+ * Independent mirror controls render the OEM state and forward clicks/progress back
+ * to those original views; no Samsung control is detached or reparented.
  */
 @SuppressWarnings({"unused", "WeakerAccess"})
 public final class FullPlayerReplacementExtension {
@@ -525,8 +525,7 @@ public final class FullPlayerReplacementExtension {
         lyricsParams.bottomMargin = dp(context, 18);
         column.addView(lyricsCard, lyricsParams);
 
-        // Four quick actions. Samsung Music exposes only three distinct native quick-action views
-        // in this build, so the final plus forwards to the genuine Add-to-Playlist view.
+        // Four independent quick-action mirrors forward to the corresponding OEM actions.
         LinearLayout actions = new LinearLayout(context);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setGravity(Gravity.CENTER);
@@ -546,7 +545,7 @@ public final class FullPlayerReplacementExtension {
         addNativeButton(state, actions, root.findViewById(REPEAT_ID), 48,
             Color.WHITE, false);
 
-        // Original seek listener and progress value are retained; only the drawable and placement change.
+        // The OEM SeekBar and its listener stay untouched; a styled mirror forwards user scrubs.
         LinearLayout seekColumn = new LinearLayout(context);
         seekColumn.setOrientation(LinearLayout.VERTICAL);
         seekColumn.setGravity(Gravity.CENTER_VERTICAL);
@@ -576,7 +575,7 @@ public final class FullPlayerReplacementExtension {
         timeRow.addView(state.durationText, new LinearLayout.LayoutParams(0,
             LinearLayout.LayoutParams.MATCH_PARENT, 1.0f));
 
-        // Frostered dock uses Samsung's real transport controls; final Queue glyph forwards to list_button.
+        // Frosted dock mirrors Samsung's real transport controls and forwards each click.
         FrameLayout dock = new FrameLayout(context);
         dock.setClipToOutline(true);
         dock.setOutlineProvider(roundOutline(dp(context, 38)));
