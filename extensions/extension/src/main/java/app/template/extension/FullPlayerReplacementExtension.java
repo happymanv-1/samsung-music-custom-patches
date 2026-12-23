@@ -433,20 +433,34 @@ public final class FullPlayerReplacementExtension {
         );
 
         ViewGroup commonRoot = findLowestCommonContainer(root, anchors);
-        ViewGroup contentRoot = findSafeContentContainer(root, commonRoot);
+        ViewGroup nativeContentRoot = findSafeContentContainer(root, commonRoot);
+        View backgroundContainer = sceneHost.getId() == BACKGROUND_CONTAINER_ID
+            ? sceneHost : sceneHost.findViewById(BACKGROUND_CONTAINER_ID);
+        if (backgroundContainer == null) {
+            backgroundContainer = root.findViewById(BACKGROUND_CONTAINER_ID);
+        }
+        ViewGroup surfaceHost = findSurfaceStackHost(
+            sceneHost, root, nativeContentRoot, anchors, backgroundContainer
+        );
         Log.i("SMusicFP", "CONTENT_ROOT common=" + describeView(commonRoot)
-            + " selected=" + describeView(contentRoot));
-        if (contentRoot == null || contentRoot.getWidth() <= 0
-            || contentRoot.getHeight() <= 0) {
-            Log.e("SMusicFP", "CONTENT_ROOT_NOT_READY selected=" + describeView(contentRoot)
+            + " nativeSelected=" + describeView(nativeContentRoot)
+            + " stackHost=" + describeView(surfaceHost)
+            + " background=" + describeView(backgroundContainer));
+        if (nativeContentRoot == null || nativeContentRoot.getWidth() <= 0
+            || nativeContentRoot.getHeight() <= 0
+            || surfaceHost == null || surfaceHost.getWidth() <= 0
+            || surfaceHost.getHeight() <= 0) {
+            Log.e("SMusicFP", "CONTENT_ROOT_NOT_READY native="
+                + describeView(nativeContentRoot)
+                + " stackHost=" + describeView(surfaceHost)
                 + " common=" + describeView(commonRoot)
                 + "; will retry without hiding Samsung views");
             retryResolve(controller, sceneHost, generation, attempt,
-                "contentRoot lookup returned null or has zero dimensions");
+                "native content root or layer-aware stack host is not measured");
             return;
         }
 
-        PlayerState state = new PlayerState(controller, sceneHost, root, contentRoot);
+        PlayerState state = new PlayerState(controller, sceneHost, root, surfaceHost);
         state.nativeSeekBar = seek;
         state.nativeArtworkRoot = new WeakReference<>(albumPager);
         state.isPlaying = readIsPlayingFromView(root.findViewById(PLAY_PAUSE_ID));
@@ -454,17 +468,25 @@ public final class FullPlayerReplacementExtension {
         STATES.put(root, state);
         activeState = state;
 
-        LinkedHashSet<View> contentBranches = collectContentBranches(contentRoot, anchors);
-        state.topInsetPx = findToolbarBottom(contentRoot, contentBranches);
-        Log.i("SMusicFP", "CONTENT_GEOMETRY contentRoot=" + describeView(contentRoot)
-            + " rootChildCount=" + contentRoot.getChildCount()
+        LinkedHashSet<View> contentBranches = collectContentBranches(nativeContentRoot, anchors);
+        int nativeTopInsetPx = findToolbarBottom(nativeContentRoot, contentBranches);
+        state.topInsetPx = offsetInsetToStackHost(
+            nativeContentRoot, surfaceHost, nativeTopInsetPx
+        );
+        Log.i("SMusicFP", "CONTENT_GEOMETRY nativeContentRoot="
+            + describeView(nativeContentRoot)
+            + " stackHost=" + describeView(surfaceHost)
+            + " rootChildCount=" + nativeContentRoot.getChildCount()
             + " anchorBranches=" + contentBranches.size()
-            + " topInsetPx=" + state.topInsetPx);
+            + " nativeTopInsetPx=" + nativeTopInsetPx
+            + " stackTopInsetPx=" + state.topInsetPx);
 
         findNativeTimeLabels(root, seek, state.nativeTimeLabels);
 
         try {
-            if (!buildReplacementSurface(state, root, contentRoot)) {
+            if (!buildReplacementSurface(
+                state, root, surfaceHost, anchors, backgroundContainer
+            )) {
                 Log.e("SMusicFP", "SURFACE_BUILD_RETURNED_FALSE; clear state and retry");
                 clearState(state);
                 retryResolve(controller, sceneHost, generation, attempt,
@@ -477,7 +499,7 @@ public final class FullPlayerReplacementExtension {
             return;
         }
 
-        Log.i("SMusicFP", "SURFACE_CREATED parent=" + describeView(contentRoot)
+        Log.i("SMusicFP", "SURFACE_CREATED parent=" + describeView(surfaceHost)
             + " surface=" + describeView(state.surface)
             + " lp=" + describeLayoutParams(state.surface));
 
@@ -498,20 +520,18 @@ public final class FullPlayerReplacementExtension {
         hideNative(state, titleSource);
         hideNative(state, artistSource);
 
-        View backgroundContainer = root.findViewById(BACKGROUND_CONTAINER_ID);
-        boolean backgroundIsAncestorOfContent =
-            backgroundContainer instanceof ViewGroup
-                && isDescendant((ViewGroup) backgroundContainer, contentRoot);
-        if (backgroundContainer != null && backgroundContainer != contentRoot
-            && !backgroundIsAncestorOfContent) {
-            hideNative(state, backgroundContainer);
-            Log.i("SMusicFP", "STOCK_BACKGROUND_HIDDEN " + describeView(backgroundContainer));
-        } else {
-            Log.i("SMusicFP", "STOCK_BACKGROUND_PRESERVED view="
-                + describeView(backgroundContainer)
-                + " isContentRoot=" + (backgroundContainer == contentRoot)
-                + " isAncestorOfContent=" + backgroundIsAncestorOfContent);
-        }
+        boolean backgroundContainsRoot = backgroundContainer instanceof ViewGroup
+            && isDescendant((ViewGroup) backgroundContainer, root);
+        boolean backgroundInsideStack = backgroundContainer != null
+            && isDescendant(surfaceHost, backgroundContainer);
+        Log.i("SMusicFP", "STOCK_BACKGROUND_PRESERVED view="
+            + describeView(backgroundContainer)
+            + " parent=" + describeView(backgroundContainer == null
+                || !(backgroundContainer.getParent() instanceof View)
+                    ? null : (View) backgroundContainer.getParent())
+            + " containsControllerRoot=" + backgroundContainsRoot
+            + " insideStackHost=" + backgroundInsideStack
+            + "; custom surface is inserted above its entire stack branch");
         for (WeakReference<TextView> timeLabel : state.nativeTimeLabels) {
             hideNative(state, timeLabel.get());
         }
@@ -529,11 +549,16 @@ public final class FullPlayerReplacementExtension {
 
         InlineLyricsExtension.setExternalLyricsTarget(root, state.lyricsText);
         refresh(state, true);
+        // Samsung may populate the current ViewPager2 page just after scene attach.
+        // Re-capture the exact current item while keeping the replacement surface visible.
+        for (long delay : new long[] {80L, 190L, 360L}) {
+            scheduleArtworkRefresh(state, state.trackGeneration, delay);
+        }
         layoutArtwork(state);
         startTicker(state);
 
         Log.i("SMusicFP", "ATTACH_COMPLETE surface=" + describeView(state.surface)
-            + " parent=" + describeView(contentRoot)
+            + " parent=" + describeView(surfaceHost)
             + " lyricsCard=" + describeView(state.lyricsCard)
             + " topInsetPx=" + state.topInsetPx);
     }
@@ -553,12 +578,14 @@ public final class FullPlayerReplacementExtension {
     }
 
     private static boolean buildReplacementSurface(
-        PlayerState state, ViewGroup root, ViewGroup contentRoot
+        PlayerState state, ViewGroup root, ViewGroup stackHost,
+        ArrayList<View> anchors, View backgroundContainer
     ) {
         Log.i("SMusicFP", "SURFACE_BUILD_BEGIN root=" + describeView(root)
-            + " contentRoot=" + describeView(contentRoot)
+            + " stackHost=" + describeView(stackHost)
+            + " background=" + describeView(backgroundContainer)
             + " topInsetPx=" + state.topInsetPx
-            + " childCount=" + contentRoot.getChildCount());
+            + " childCount=" + stackHost.getChildCount());
         Context context = root.getContext();
         FrameLayout surface = new FrameLayout(context);
         // Samsung applies ConstraintSet to controller_root during scene transitions.
@@ -853,10 +880,10 @@ public final class FullPlayerReplacementExtension {
         // A full-size surface is required; any unresolved params abort before
         // OEM views are hidden so the stock player remains recoverable.
         ViewGroup.LayoutParams surfaceParams =
-            createSurfaceLayoutParams(context, contentRoot, state.topInsetPx);
+            createSurfaceLayoutParams(context, stackHost, state.topInsetPx);
         if (surfaceParams == null) {
             Log.e("SMusicFP", "SURFACE_ADD_ABORT layoutParams=null parent="
-                + describeView(contentRoot));
+                + describeView(stackHost));
             return false;
         }
         surface.setVisibility(View.VISIBLE);
@@ -872,34 +899,48 @@ public final class FullPlayerReplacementExtension {
                         + " parent=" + describeView((View) view.getParent()));
                 }
             });
-        Log.i("SMusicFP", "SURFACE_ADD_REQUEST parent=" + describeView(contentRoot)
+        int insertionIndex = findSurfaceInsertionIndex(
+            stackHost, anchors, backgroundContainer
+        );
+        float bodyLayerZ = findBodyLayerZ(stackHost, anchors, backgroundContainer);
+        surface.setElevation(bodyLayerZ);
+        surface.setTranslationZ(0.0f);
+        Log.i("SMusicFP", "SURFACE_STACK_PLACEMENT host=" + describeView(stackHost)
+            + " background=" + describeView(backgroundContainer)
+            + " insertionIndex=" + insertionIndex
+            + " baseBodyZ=" + bodyLayerZ
+            + " childrenBefore=" + stackHost.getChildCount()
+            + " higherSiblingsPreserved=" + Math.max(0,
+                stackHost.getChildCount() - insertionIndex));
+        Log.i("SMusicFP", "SURFACE_ADD_REQUEST parent=" + describeView(stackHost)
             + " paramsClass=" + surfaceParams.getClass().getName()
             + " params=" + surfaceParams.width + "x" + surfaceParams.height
             + " topInsetPx=" + state.topInsetPx
             + " requestedVisibility=" + surface.getVisibility());
         try {
-            // Index 0 puts the replacement behind Samsung's toolbar and popup/menu
-            // siblings. Individual legacy content views are hidden after insertion.
-            contentRoot.addView(surface, 0, surfaceParams);
+            // Place the custom surface above both the native body branch and the
+            // Samsung background branch, but before existing overlay/menu siblings.
+            // New PopupWindow/dialog roots remain above the activity content naturally.
+            stackHost.addView(surface, insertionIndex, surfaceParams);
         } catch (Throwable addError) {
             Log.e("SMusicFP", "SURFACE_ADD_EXCEPTION parent="
-                + describeView(contentRoot) + " params=" + describeLayoutParams(surface),
+                + describeView(stackHost) + " params=" + describeLayoutParams(surface),
                 addError);
             throw addError;
         }
-        if (surface.getParent() != contentRoot) {
+        if (surface.getParent() != stackHost) {
             Log.e("SMusicFP", "SURFACE_ADD_FAILED actualParent="
                 + describeView((View) surface.getParent())
-                + " intendedParent=" + describeView(contentRoot));
+                + " intendedParent=" + describeView(stackHost));
             return false;
         }
-        Log.i("SMusicFP", "SURFACE_ADD_OK parentChildCount=" + contentRoot.getChildCount()
-            + " childIndex=" + contentRoot.indexOfChild(surface)
+        Log.i("SMusicFP", "SURFACE_ADD_OK parentChildCount=" + stackHost.getChildCount()
+            + " childIndex=" + stackHost.indexOfChild(surface)
             + " surface=" + describeView(surface)
             + " lp=" + describeLayoutParams(surface));
         surface.post(() -> Log.i("SMusicFP", "SURFACE_POST_LAYOUT surface="
             + describeView(surface) + " lp=" + describeLayoutParams(surface)
-            + " parent=" + describeView(contentRoot)));
+            + " parent=" + describeView(stackHost)));
         return true;
     }
 
@@ -2048,6 +2089,130 @@ public final class FullPlayerReplacementExtension {
         return branches;
     }
 
+    /**
+     * Selects the nearest supported parent above Samsung's background view that also
+     * contains every native Full Player anchor. This lets the replacement cover the
+     * opaque OEM backdrop instead of being trapped below it inside controller_root.
+     */
+    private static ViewGroup findSurfaceStackHost(
+        ViewGroup sceneHost, ViewGroup root, ViewGroup nativeContentRoot,
+        ArrayList<View> anchors, View backgroundContainer
+    ) {
+        if (backgroundContainer != null && backgroundContainer != sceneHost) {
+            ViewParent parent = backgroundContainer.getParent();
+            while (parent instanceof ViewGroup) {
+                ViewGroup candidate = (ViewGroup) parent;
+                boolean insideScene = candidate == sceneHost
+                    || isDescendant(sceneHost, candidate);
+                if (insideScene && isSupportedSurfaceHost(candidate)
+                    && containsAllAnchors(candidate, anchors)) {
+                    Log.i("SMusicFP", "SURFACE_STACK_HOST selectedFromBackgroundParent="
+                        + describeView(candidate)
+                        + " background=" + describeView(backgroundContainer));
+                    return candidate;
+                }
+                if (candidate == sceneHost) break;
+                parent = candidate.getParent();
+            }
+        }
+
+        ViewParent rootParent = root.getParent();
+        if (rootParent instanceof ViewGroup) {
+            ViewGroup candidate = (ViewGroup) rootParent;
+            boolean insideScene = candidate == sceneHost
+                || isDescendant(sceneHost, candidate);
+            if (insideScene && isSupportedSurfaceHost(candidate)
+                && containsAllAnchors(candidate, anchors)) {
+                Log.i("SMusicFP", "SURFACE_STACK_HOST selectedFromControllerRootParent="
+                    + describeView(candidate));
+                return candidate;
+            }
+        }
+
+        Log.w("SMusicFP", "SURFACE_STACK_HOST fallbackToNativeContentRoot="
+            + describeView(nativeContentRoot)
+            + " background=" + describeView(backgroundContainer));
+        return nativeContentRoot;
+    }
+
+    private static boolean isSupportedSurfaceHost(ViewGroup candidate) {
+        return candidate instanceof FrameLayout || isConstraintLayoutContainer(candidate);
+    }
+
+    private static boolean containsAllAnchors(ViewGroup candidate, ArrayList<View> anchors) {
+        if (candidate == null || anchors == null || anchors.isEmpty()) return false;
+        for (View anchor : anchors) {
+            if (anchor == null || !isDescendant(candidate, anchor)) return false;
+        }
+        return true;
+    }
+
+    private static int offsetInsetToStackHost(
+        ViewGroup nativeContentRoot, ViewGroup stackHost, int nativeInsetPx
+    ) {
+        if (nativeContentRoot == null || stackHost == null
+            || nativeContentRoot == stackHost) return nativeInsetPx;
+        int[] nativeLocation = new int[2];
+        int[] hostLocation = new int[2];
+        nativeContentRoot.getLocationInWindow(nativeLocation);
+        stackHost.getLocationInWindow(hostLocation);
+        int result = nativeInsetPx + nativeLocation[1] - hostLocation[1];
+        Log.i("SMusicFP", "SURFACE_TOP_INSET_CONVERT nativeTop=" + nativeLocation[1]
+            + " hostTop=" + hostLocation[1]
+            + " nativeInset=" + nativeInsetPx + " hostInset=" + Math.max(0, result));
+        return Math.max(0, result);
+    }
+
+    private static View directChildUnder(ViewGroup host, View descendant) {
+        if (host == null || descendant == null || descendant == host
+            || !isDescendant(host, descendant)) return null;
+        View current = descendant;
+        while (current.getParent() instanceof ViewGroup
+            && current.getParent() != host) {
+            current = (View) current.getParent();
+        }
+        return current.getParent() == host ? current : null;
+    }
+
+    private static int findSurfaceInsertionIndex(
+        ViewGroup host, ArrayList<View> anchors, View backgroundContainer
+    ) {
+        if (host == null) return 0;
+        int highestBodyIndex = -1;
+        if (anchors != null) {
+            for (View anchor : anchors) {
+                View branch = directChildUnder(host, anchor);
+                if (branch != null) {
+                    highestBodyIndex = Math.max(highestBodyIndex, host.indexOfChild(branch));
+                }
+            }
+        }
+        View backgroundBranch = directChildUnder(host, backgroundContainer);
+        if (backgroundBranch != null) {
+            highestBodyIndex = Math.max(
+                highestBodyIndex, host.indexOfChild(backgroundBranch)
+            );
+        }
+        if (highestBodyIndex < 0) return host.getChildCount();
+        return Math.min(host.getChildCount(), highestBodyIndex + 1);
+    }
+
+    private static float findBodyLayerZ(
+        ViewGroup host, ArrayList<View> anchors, View backgroundContainer
+    ) {
+        if (host == null) return 0.0f;
+        float z = 0.0f;
+        if (anchors != null) {
+            for (View anchor : anchors) {
+                View branch = directChildUnder(host, anchor);
+                if (branch != null) z = Math.max(z, branch.getZ());
+            }
+        }
+        View backgroundBranch = directChildUnder(host, backgroundContainer);
+        if (backgroundBranch != null) z = Math.max(z, backgroundBranch.getZ());
+        return z;
+    }
+
     private static ViewGroup findLowestCommonContainer(
         ViewGroup root, ArrayList<View> anchors
     ) {
@@ -2296,7 +2461,7 @@ public final class FullPlayerReplacementExtension {
         if (view instanceof ImageView) {
             ImageView image = (ImageView) view;
             long candidateArea = (long) image.getWidth() * (long) image.getHeight();
-            if (image.isShown() && image.isAttachedToWindow()
+            if (image.getVisibility() == View.VISIBLE && image.isAttachedToWindow()
                 && image.getAlpha() > 0.1f && image.getDrawable() != null
                 && image.getWidth() > 0 && image.getHeight() > 0
                 && candidateArea > area[0]) {
