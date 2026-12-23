@@ -811,7 +811,7 @@ public final class FullPlayerReplacementExtension {
         }
         if (backgroundContainer != null) {
             state.backgroundRecords.add(new BackgroundRecord(backgroundContainer));
-            backgroundContainer.setBackground(makeBackdropScrim(state.artworkAccentColor));
+            backgroundContainer.setBackgroundColor(Color.TRANSPARENT);
         }
         applyTransparentSystemBars(state);
         state.isPlaying = readIsPlayingFromView(root.findViewById(PLAY_PAUSE_ID));
@@ -1048,6 +1048,10 @@ public final class FullPlayerReplacementExtension {
             FrameLayout.LayoutParams.MATCH_PARENT
         ));
         state.artworkImage = art;
+        if (state.lastArtworkBitmap != null && !state.lastArtworkBitmap.isRecycled()) {
+            art.setImageBitmap(state.lastArtworkBitmap);
+            art.setVisibility(View.VISIBLE);
+        }
         column.addView(artworkCard, new LinearLayout.LayoutParams(
             dp(context, 292), dp(context, 292)
         ));
@@ -2270,6 +2274,7 @@ public final class FullPlayerReplacementExtension {
 
             synchronizeSeekMirror(state);
             updateTimeLabels(state);
+            updateFavoriteState(state);
             for (NativeActionMirror mirror : state.actionMirrors) {
                 mirror.syncFromNative(false);
             }
@@ -2377,6 +2382,10 @@ public final class FullPlayerReplacementExtension {
             state.seekSyncHoldUntilUptimeMs = 0L;
             state.lastArtworkDrawable = null;
             state.lastArtworkTrackGeneration = -1;
+            state.requestedArtworkUri = null;
+            state.currentAudioId = -1L;
+            state.hasRealArtwork = false;
+            if (state.artworkImage != null) state.artworkImage.setVisibility(View.INVISIBLE);
             if (state.lastArtworkBitmap != null && !state.lastArtworkBitmap.isRecycled()) {
                 state.lastArtworkBitmap.recycle();
             }
@@ -2387,7 +2396,9 @@ public final class FullPlayerReplacementExtension {
             }
             if (state.backdropImage != null) state.backdropImage.setImageDrawable(null);
             Log.i("SMusicFP", "TRACK_CHANGED generation=" + state.trackGeneration
-                + "; cleared old cover pending current ViewPager2 item");
+                + "; cleared old cover and waiting for active MediaMetadata");
+            Object metadata = LATEST_METADATA_BY_CONTROLLER.get(controller);
+            if (metadata != null) bindArtworkFromMetadata(state, metadata);
             for (long delay : new long[] {70L, 180L, 340L, 620L, 980L}) {
                 scheduleArtworkRefresh(state, state.trackGeneration, delay);
             }
