@@ -2353,8 +2353,8 @@ public final class FullPlayerReplacementExtension {
             && root.getPaddingTop() == 0
             && screenHeight > 0
             && root.getHeight() > screenHeight * 0.60f;
-        boolean queueLayerActive = state.queueLayerActive
-            || containsQueueOrPlaylistLayer(state.sceneHost.get(), state.surface);
+        boolean queueLayerActive =
+            containsQueueOrPlaylistLayer(state.sceneHost.get(), state.surface);
         state.queueLayerActive = queueLayerActive;
         int wanted = queueLayerActive ? View.GONE
             : expanded ? View.VISIBLE : View.INVISIBLE;
