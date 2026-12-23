@@ -982,7 +982,9 @@ public final class FullPlayerReplacementExtension {
         View scrim = new View(context);
         scrim.setClickable(false);
         scrim.setFocusable(false);
-        scrim.setBackground(makeBackdropScrim(state.artworkAccentColor));
+        scrim.setBackground(makeBackdropScrim(
+            state.artworkAccentColor, state.artworkMutedColor
+        ));
         state.backdropScrim = scrim;
         surface.addView(scrim, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
@@ -3269,14 +3271,52 @@ public final class FullPlayerReplacementExtension {
         return best;
     }
 
-    private static Drawable makeBackdropScrim(int accent) {
-        int cool = mixColor(accent, Color.rgb(13, 42, 59), 0.42f);
-        int warm = mixColor(accent, Color.rgb(121, 82, 72), 0.48f);
+    private static int extractMutedColor(Bitmap bitmap, int accentFallback) {
+        if (bitmap == null || bitmap.isRecycled()) {
+            return mixColor(accentFallback, Color.BLACK, 0.36f);
+        }
+        int width = bitmap.getWidth();
+        int height = bitmap.getHeight();
+        int stepX = Math.max(1, width / 24);
+        int stepY = Math.max(1, height / 24);
+        long red = 0L;
+        long green = 0L;
+        long blue = 0L;
+        long count = 0L;
+        float[] hsv = new float[3];
+        for (int y = stepY / 2; y < height; y += stepY) {
+            for (int x = stepX / 2; x < width; x += stepX) {
+                int pixel = bitmap.getPixel(x, y);
+                if (Color.alpha(pixel) < 80) continue;
+                Color.colorToHSV(pixel, hsv);
+                if (hsv[2] < 0.12f || hsv[2] > 0.86f) continue;
+                // Muted palette sample: keep low-to-mid saturation pixels and
+                // avoid pure black/white highlights skewing the ambient gradient.
+                if (hsv[1] > 0.62f) continue;
+                red += Color.red(pixel);
+                green += Color.green(pixel);
+                blue += Color.blue(pixel);
+                count++;
+            }
+        }
+        if (count == 0L) return mixColor(accentFallback, Color.BLACK, 0.36f);
+        int average = Color.rgb((int) (red / count), (int) (green / count),
+            (int) (blue / count));
+        float[] result = new float[3];
+        Color.colorToHSV(average, result);
+        result[1] = Math.min(0.52f, result[1]);
+        result[2] = Math.max(0.18f, Math.min(0.46f, result[2] * 0.82f));
+        return Color.HSVToColor(result);
+    }
+
+    private static Drawable makeBackdropScrim(int accent, int muted) {
+        int shadow = mixColor(muted, Color.rgb(9, 14, 24), 0.46f);
+        int warm = mixColor(accent, muted, 0.34f);
         return new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] {
-            Color.argb(232, 8, 15, 29),
-            Color.argb(156, Color.red(cool), Color.green(cool), Color.blue(cool)),
-            Color.argb(138, Color.red(warm), Color.green(warm), Color.blue(warm)),
-            Color.argb(226, 7, 18, 33)
+            Color.argb(232, Color.red(shadow), Color.green(shadow), Color.blue(shadow)),
+            Color.argb(168, Color.red(muted), Color.green(muted), Color.blue(muted)),
+            Color.argb(142, Color.red(warm), Color.green(warm), Color.blue(warm)),
+            Color.argb(224, 7, 12, 21)
         });
     }
 
@@ -3298,17 +3338,20 @@ public final class FullPlayerReplacementExtension {
     private static void applyArtworkPalette(PlayerState state, Bitmap bitmap) {
         if (state == null || bitmap == null || bitmap.isRecycled()) return;
         int accent = extractAccentColor(bitmap);
+        int muted = extractMutedColor(bitmap, accent);
         state.artworkAccentColor = accent;
+        state.artworkMutedColor = muted;
         if (state.backdropScrim != null) {
-            state.backdropScrim.setBackground(makeBackdropScrim(accent));
+            state.backdropScrim.setBackground(makeBackdropScrim(accent, muted));
         }
         if (state.artworkCard != null) {
             state.artworkCard.setBackgroundColor(Color.TRANSPARENT);
         }
         if (state.ambientGlow != null) {
-            int muted = mixColor(accent, Color.BLACK, 0.38f);
             state.ambientGlow.setPalette(accent, muted);
         }
+        View background = state.backgroundContainer;
+        if (background != null) background.setBackgroundColor(Color.TRANSPARENT);
     }
 
     private static TextView makeTimeLabel(Context context, int gravity) {
