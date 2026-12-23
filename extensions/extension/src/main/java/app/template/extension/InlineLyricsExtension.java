@@ -963,7 +963,7 @@ public final class InlineLyricsExtension {
     private static Object defaultCallbackReturn(Class<?> type) {
         if (!type.isPrimitive() || type == void.class) return null;
         if (type == boolean.class) return false;
-        if (type == char.class) return '\\0';
+        if (type == char.class) return (char) 0;
         if (type == byte.class) return (byte) 0;
         if (type == short.class) return (short) 0;
         if (type == int.class) return 0;
@@ -1185,11 +1185,7 @@ public final class InlineLyricsExtension {
                     + retained.getClass().getName() + ", track=" + currentTrackId);
                 return;
             }
-            lyricsModel = null;
-            latestCardLyric = "";
-            latestCardLineIndex = Integer.MIN_VALUE;
-            lastRenderedLineIndex = Integer.MIN_VALUE;
-            lastRenderFailureSignature = null;
+            clearLyrics();
             Log.i(TAG, "setLyrics called with null model and no pending model");
             return;
         }
