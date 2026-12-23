@@ -2755,8 +2755,10 @@ public final class FullPlayerReplacementExtension {
         int[] rootLocation = new int[2];
         sceneHost.getLocationInWindow(hostLocation);
         controllerRoot.getLocationInWindow(rootLocation);
-        int left = rootLocation[0] - hostLocation[0] - sceneHost.getPaddingLeft();
-        int top = rootLocation[1] - hostLocation[1] - sceneHost.getPaddingTop()
+        int left = sceneHost == controllerRoot ? 0
+            : rootLocation[0] - hostLocation[0] - sceneHost.getPaddingLeft();
+        int top = (sceneHost == controllerRoot ? 0
+            : rootLocation[1] - hostLocation[1] - sceneHost.getPaddingTop())
             + Math.max(0, topInsetPx);
         int bottomSpace = dp(context, 6);
         int availableWidth = sceneHost.getWidth() - sceneHost.getPaddingLeft()
