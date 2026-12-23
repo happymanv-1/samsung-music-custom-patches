@@ -40,6 +40,8 @@ public final class FullPlayerDiag {
         };
 
     private static final int FULL_PLAYER_CONTENT_ROOT_ID = 0x7f0b01b7;
+    private static final int GESTURE_VIEW_ID = 0x7f0b02b3;
+    private static final int ALBUM_TRANSITION_VIEW_ID = 0x7f0b007e;
     private static final int MAX_TREE_DEPTH = 6;
     private static final int MAX_TREE_NODES = 300;
 
@@ -779,6 +781,7 @@ public final class FullPlayerDiag {
                 + " rootId=0x" + Integer.toHexString(playerRoot.getId())
                 + " size=" + playerRoot.getWidth() + "x" + playerRoot.getHeight()
                 + " sessionId=" + session.id + " event=" + reason);
+            logAlbumTapTargets(session, playerRoot, reason, uptime);
             for (Control control : CONTROLS) {
                 View view = playerRoot.findViewById(control.id);
                 if (view == null) {
@@ -805,6 +808,128 @@ public final class FullPlayerDiag {
             }
         } catch (Throwable ignored) {
         }
+    }
+
+
+    /**
+     * Read-only audit of the two native album-art touch surfaces. We deliberately
+     * do not install listeners or call performClick(): the user's tap path must
+     * remain completely owned by Samsung while this diagnostic patch is active.
+     */
+    private static void logAlbumTapTargets(
+        Session session, ViewGroup playerRoot, String reason, long uptime
+    ) {
+        logAlbumTapTarget(session, playerRoot, "gesture_view", GESTURE_VIEW_ID, reason, uptime);
+        logAlbumTapTarget(
+            session, playerRoot, "album_transition_view",
+            ALBUM_TRANSITION_VIEW_ID, reason, uptime
+        );
+    }
+
+    private static void logAlbumTapTarget(
+        Session session, ViewGroup playerRoot, String name, int id,
+        String reason, long uptime
+    ) {
+        View target = playerRoot.findViewById(id);
+        if (target == null) {
+            Log.i(TAG, "albumTapTarget name=" + name
+                + " present=false id=0x" + Integer.toHexString(id)
+                + " scope=controller_root"
+                + " rootId=0x" + Integer.toHexString(playerRoot.getId())
+                + " event=" + reason + " uptimeMs=" + uptime
+                + " sessionId=" + session.id);
+            return;
+        }
+
+        int[] screen = new int[2];
+        target.getLocationOnScreen(screen);
+        Log.i(TAG, "albumTapTarget name=" + name
+            + " present=true"
+            + " scope=controller_root"
+            + " rootId=0x" + Integer.toHexString(playerRoot.getId())
+            + " id=0x" + Integer.toHexString(target.getId())
+            + " idName=" + resourceEntryName(target)
+            + " class=" + target.getClass().getName()
+            + " visibility=" + target.getVisibility()
+            + " clickable=" + target.isClickable()
+            + " hasOnClickListeners=" + target.hasOnClickListeners()
+            + " clickListener=" + listenerClass(target, "mOnClickListener")
+            + " longClickable=" + target.isLongClickable()
+            + " touchListener=" + listenerClass(target, "mOnTouchListener")
+            + " size=" + target.getWidth() + "x" + target.getHeight()
+            + " screen=(" + screen[0] + "," + screen[1] + ")"
+            + " event=" + reason + " uptimeMs=" + uptime
+            + " sessionId=" + session.id);
+
+        if (target instanceof ViewGroup) {
+            int[] visited = {0};
+            logAlbumTapDescendants(
+                session, name, (ViewGroup) target, 0, visited, reason, uptime
+            );
+        }
+    }
+
+    private static void logAlbumTapDescendants(
+        Session session, String targetName, ViewGroup group, int depth,
+        int[] visited, String reason, long uptime
+    ) {
+        if (depth >= 7 || visited[0] >= 80) return;
+        for (int i = 0; i < group.getChildCount() && visited[0] < 80; i++) {
+            View child = group.getChildAt(i);
+            visited[0]++;
+            if (child.isClickable() || child.hasOnClickListeners() || child.isLongClickable()) {
+                Log.i(TAG, "albumTapDescendant target=" + targetName
+                    + " depth=" + (depth + 1)
+                    + " id=0x" + Integer.toHexString(child.getId())
+                    + " idName=" + resourceEntryName(child)
+                    + " class=" + child.getClass().getName()
+                    + " visibility=" + child.getVisibility()
+                    + " clickable=" + child.isClickable()
+                    + " hasOnClickListeners=" + child.hasOnClickListeners()
+                    + " clickListener=" + listenerClass(child, "mOnClickListener")
+                    + " longClickable=" + child.isLongClickable()
+                    + " touchListener=" + listenerClass(child, "mOnTouchListener")
+                    + " size=" + child.getWidth() + "x" + child.getHeight()
+                    + " event=" + reason + " uptimeMs=" + uptime
+                    + " sessionId=" + session.id);
+            }
+            if (child instanceof ViewGroup) {
+                logAlbumTapDescendants(
+                    session, targetName, (ViewGroup) child, depth + 1,
+                    visited, reason, uptime
+                );
+            }
+        }
+    }
+
+    /** Reflects listener identity without replacing or invoking the listener. */
+    private static String listenerClass(View view, String listenerFieldName) {
+        try {
+            Field listenerInfoField = findFieldInHierarchy(View.class, "mListenerInfo");
+            listenerInfoField.setAccessible(true);
+            Object listenerInfo = listenerInfoField.get(view);
+            if (listenerInfo == null) return "none";
+
+            Field listenerField = findFieldInHierarchy(
+                listenerInfo.getClass(), listenerFieldName
+            );
+            listenerField.setAccessible(true);
+            Object listener = listenerField.get(listenerInfo);
+            return listener == null ? "none" : listener.getClass().getName();
+        } catch (Throwable error) {
+            return "unavailable:" + error.getClass().getSimpleName();
+        }
+    }
+
+    private static Field findFieldInHierarchy(Class<?> type, String fieldName)
+        throws NoSuchFieldException {
+        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+            try {
+                return current.getDeclaredField(fieldName);
+            } catch (NoSuchFieldException ignored) {
+            }
+        }
+        throw new NoSuchFieldException(type.getName() + "." + fieldName);
     }
 
     private static void removeObservers(Session session) {
