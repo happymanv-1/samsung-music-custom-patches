@@ -1507,7 +1507,12 @@ public final class FullPlayerReplacementExtension {
         FrameLayout backdropLayer = new FrameLayout(context);
         backdropLayer.setClipChildren(false);
         backdropLayer.setClipToPadding(false);
-        backdropLayer.setBackgroundColor(Color.TRANSPARENT);
+        // This is the actual full-screen paint surface: it is inserted above
+        // background_container/background_view and immediately below player_toolbar.
+        // Paint the palette gradient here, not only on ancestors behind OEM siblings.
+        backdropLayer.setBackground(makeEdgeToEdgeBackdrop(
+            state.artworkAccentColor, state.artworkMutedColor
+        ));
         backdropLayer.setClickable(false);
         backdropLayer.setFocusable(false);
         backdropLayer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -1561,18 +1566,22 @@ public final class FullPlayerReplacementExtension {
 
         LinearLayout column = new LinearLayout(context);
         column.setOrientation(LinearLayout.VERTICAL);
-        column.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL);
+        // Top-align the content. The previous CENTER_VERTICAL gravity centered an
+        // over-height column above the toolbar-inset viewport, cutting the rounded
+        // top corners of the artwork. The 4dp column + 10dp card inset keeps exactly
+        // 14dp of clean space below the toolbar; WRAP_CONTENT preserves scroll fallback.
+        column.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         column.setClipChildren(false);
         column.setClipToPadding(false);
         column.setPadding(
             dp(context, 18),
             dp(context, 4),
             dp(context, 18),
-            dp(context, 22)
+            dp(context, 6)
         );
         scroll.addView(column, new ScrollView.LayoutParams(
             ScrollView.LayoutParams.MATCH_PARENT,
-            ScrollView.LayoutParams.MATCH_PARENT
+            ScrollView.LayoutParams.WRAP_CONTENT
         ));
         state.contentColumn = column;
 
@@ -1667,7 +1676,7 @@ public final class FullPlayerReplacementExtension {
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 30)
         );
-        titleParams.topMargin = dp(context, 14);
+        titleParams.topMargin = dp(context, 10);
         column.addView(title, titleParams);
         state.title = title;
 
@@ -1684,7 +1693,7 @@ public final class FullPlayerReplacementExtension {
             LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 23)
         );
         artistParams.topMargin = dp(context, 2);
-        artistParams.bottomMargin = dp(context, 22);
+        artistParams.bottomMargin = dp(context, 16);
         column.addView(artist, artistParams);
         state.artist = artist;
 
@@ -1747,7 +1756,7 @@ public final class FullPlayerReplacementExtension {
         LinearLayout.LayoutParams lyricsParams = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 86)
         );
-        lyricsParams.bottomMargin = dp(context, 18);
+        lyricsParams.bottomMargin = dp(context, 12);
         column.addView(lyricsCard, lyricsParams);
 
         // Four independent quick-action mirrors forward to the corresponding OEM actions.
@@ -1758,7 +1767,7 @@ public final class FullPlayerReplacementExtension {
         LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 50)
         );
-        actionParams.bottomMargin = dp(context, 12);
+        actionParams.bottomMargin = dp(context, 8);
         column.addView(actions, actionParams);
 
         View queueButton = root.findViewById(QUEUE_ID);
@@ -1777,7 +1786,7 @@ public final class FullPlayerReplacementExtension {
         LinearLayout.LayoutParams seekColumnParams = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 52)
         );
-        seekColumnParams.bottomMargin = dp(context, 14);
+        seekColumnParams.bottomMargin = dp(context, 8);
         column.addView(seekColumn, seekColumnParams);
 
         createMirrorSeekBar(state, seekColumn);
@@ -1904,14 +1913,50 @@ public final class FullPlayerReplacementExtension {
                 + " intendedParent=" + describeView(stackHost));
             return false;
         }
+        int attachedBackdropIndex = stackHost.indexOfChild(backdropLayer);
+        View attachedToolbarBranch = directChildUnder(stackHost, toolbar);
+        View attachedBackgroundBranch = directChildUnder(stackHost, nativeBackgroundView);
+        int attachedToolbarIndex = attachedToolbarBranch == null ? -1
+            : stackHost.indexOfChild(attachedToolbarBranch);
+        int attachedBackgroundIndex = attachedBackgroundBranch == null ? -1
+            : stackHost.indexOfChild(attachedBackgroundBranch);
+        boolean backdropIsBetweenChromeLayers = attachedBackgroundIndex >= 0
+            && attachedToolbarIndex > attachedBackdropIndex
+            && attachedBackdropIndex > attachedBackgroundIndex;
         Log.i(TAG, "BACKDROP_LAYER_ATTACHED parent=" + describeView(stackHost)
             + " layer=" + describeView(backdropLayer)
-            + " index=" + stackHost.indexOfChild(backdropLayer)
+            + " index=" + attachedBackdropIndex
             + " lp=" + describeLayoutParams(backdropLayer)
+            + " backgroundViewIndex=" + attachedBackgroundIndex
+            + " toolbarIndex=" + attachedToolbarIndex
+            + " behindToolbar=" + (attachedToolbarIndex > attachedBackdropIndex)
+            + " aboveOEMBackground=" + (attachedBackdropIndex > attachedBackgroundIndex)
+            + " z(background,layer,toolbar)="
+                + (nativeBackgroundView == null ? -1.0f : nativeBackgroundView.getZ())
+                + "," + backdropLayer.getZ() + ","
+                + (toolbar == null ? -1.0f : toolbar.getZ())
             + " toolbar=" + describeView(toolbar)
             + " toolbarParent=" + describeView(
                 toolbar == null || !(toolbar.getParent() instanceof View)
                     ? null : (View) toolbar.getParent()));
+        if (!backdropIsBetweenChromeLayers) {
+            Log.e(TAG, "BACKDROP_LAYER_ORDER_VERIFY_FAILED; top band may remain covered");
+        }
+        backdropLayer.post(() -> {
+            int[] layerLocation = new int[2];
+            int[] hostLocation = new int[2];
+            backdropLayer.getLocationInWindow(layerLocation);
+            stackHost.getLocationInWindow(hostLocation);
+            Log.i(TAG, "BACKDROP_LAYER_GEOMETRY layerXY=" + layerLocation[0] + ","
+                + layerLocation[1] + " hostXY=" + hostLocation[0] + "," + hostLocation[1]
+                + " layerSize=" + backdropLayer.getWidth() + "x" + backdropLayer.getHeight()
+                + " hostSize=" + stackHost.getWidth() + "x" + stackHost.getHeight()
+                + " startsAtParentOrigin="
+                + (layerLocation[0] == hostLocation[0] && layerLocation[1] == hostLocation[1])
+                + " fillsHost="
+                + (backdropLayer.getWidth() == stackHost.getWidth()
+                    && backdropLayer.getHeight() >= stackHost.getHeight() - dp(context, 8)));
+        });
 
         int insertionIndex = findSurfaceInsertionIndex(
             stackHost, anchors, backgroundContainer
@@ -4489,6 +4534,9 @@ public final class FullPlayerReplacementExtension {
 
         Drawable rootGradient = makeEdgeToEdgeBackdrop(accent, muted);
         setRecordedBackground(state, root, rootGradient);
+        if (state.backdropLayer != null) {
+            state.backdropLayer.setBackground(makeEdgeToEdgeBackdrop(accent, muted));
+        }
 
         // The OEM hierarchy is controller_root -> ContentFrameLayout ->
         // FitWindowsFrameLayout -> DecorView. The two content hosts cover the
