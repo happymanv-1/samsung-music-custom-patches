@@ -98,6 +98,15 @@ public final class FullPlayerReplacementExtension {
         }
     }
 
+    private static final class ImageTintRecord {
+        final ImageView view;
+        final android.graphics.ColorFilter original;
+        ImageTintRecord(ImageView view) {
+            this.view = view;
+            this.original = view.getColorFilter();
+        }
+    }
+
     private static final class HiddenViewRecord {
         final View view;
         final int visibility;
@@ -120,6 +129,7 @@ public final class FullPlayerReplacementExtension {
         final ArrayList<HiddenViewRecord> hiddenViews = new ArrayList<>();
         final ArrayList<Runnable> pending = new ArrayList<>();
         final ArrayList<WeakReference<TextView>> nativeTimeLabels = new ArrayList<>();
+        final ArrayList<ImageTintRecord> tintedImages = new ArrayList<>();
 
         FrameLayout surface;
         ImageView backdropImage;
@@ -648,9 +658,7 @@ public final class FullPlayerReplacementExtension {
             playCircle.setColor(Color.WHITE);
             playCircle.setStroke(dp(context, 1), Color.argb(135, 255, 255, 255));
             slot.setBackground(playCircle);
-            if (nativeView instanceof ImageView) {
-                ((ImageView) nativeView).setColorFilter(Color.rgb(25, 39, 52));
-            }
+            tintNativeImages(nativeView, state, Color.rgb(25, 39, 52));
         }
         LinearLayout.LayoutParams slotParams = new LinearLayout.LayoutParams(0, size, 1.0f);
         slotParams.leftMargin = dp(context, 2);
@@ -672,6 +680,27 @@ public final class FullPlayerReplacementExtension {
         nativeView.setTranslationY(0.0f);
         nativeView.setScaleX(1.0f);
         nativeView.setScaleY(1.0f);
+    }
+
+    private static void tintNativeImages(View view, PlayerState state, int color) {
+        if (view instanceof ImageView) {
+            ImageView image = (ImageView) view;
+            state.tintedImages.add(new ImageTintRecord(image));
+            image.setColorFilter(color);
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                tintNativeImages(group.getChildAt(i), state, color);
+            }
+        }
+    }
+
+    private static void restoreImageTints(PlayerState state) {
+        for (ImageTintRecord record : state.tintedImages) {
+            if (record.view != null) record.view.setColorFilter(record.original);
+        }
+        state.tintedImages.clear();
     }
 
     private static NativeViewRecord findRecord(PlayerState state, View view) {
@@ -909,6 +938,7 @@ public final class FullPlayerReplacementExtension {
         restoreMovedViews(state);
         restoreHiddenViews(state);
         restoreSeekBarAppearance(state);
+        restoreImageTints(state);
         if (root != null) root.setBackground(state.originalRootBackground);
 
         if (state.lastArtworkBitmap != null && !state.lastArtworkBitmap.isRecycled()) {
