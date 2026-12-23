@@ -5,10 +5,18 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Outline;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PorterDuff;
+import android.graphics.ColorFilter;
+import android.graphics.Rect;
+import android.graphics.RenderEffect;
+import android.graphics.Shader;
 import android.graphics.drawable.ClipDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -48,6 +56,7 @@ public final class FullPlayerReplacementExtension {
     private static final String TAG = "FullPlayerReplacement";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final int CONTROLLER_ROOT_ID = 0x7f0b01b7;
+    private static final int BACKGROUND_CONTAINER_ID = 0x7f0b00c7;
 
     private static final int ALBUM_PAGER_ID = 0x7f0b02b3;
     private static final int ALBUM_TRANSITION_ID = 0x7f0b007e;
@@ -80,6 +89,7 @@ public final class FullPlayerReplacementExtension {
         final ViewGroup.LayoutParams layoutParams;
         final int visibility;
         final float alpha;
+        final ArrayList<ImageTintRecord> imageTints = new ArrayList<>();
 
         NativeViewRecord(View view) {
             this.view = view;
@@ -89,6 +99,17 @@ public final class FullPlayerReplacementExtension {
             layoutParams = view.getLayoutParams();
             visibility = view.getVisibility();
             alpha = view.getAlpha();
+            collectImageTintRecords(view, imageTints);
+        }
+    }
+
+    private static final class ImageTintRecord {
+        final ImageView view;
+        final ColorFilter colorFilter;
+
+        ImageTintRecord(ImageView view) {
+            this.view = view;
+            this.colorFilter = view.getColorFilter();
         }
     }
 
@@ -116,6 +137,8 @@ public final class FullPlayerReplacementExtension {
         final ArrayList<WeakReference<TextView>> nativeTimeLabels = new ArrayList<>();
 
         FrameLayout surface;
+        ImageView backdropImage;
+        View backdropScrim;
         LinearLayout contentColumn;
         FrameLayout artworkCard;
         ImageView artworkImage;
@@ -134,6 +157,9 @@ public final class FullPlayerReplacementExtension {
         int originalSeekPaddingBottom;
         Drawable lastArtworkDrawable;
         Bitmap lastArtworkBitmap;
+        int artworkAccentColor = Color.rgb(38, 133, 154);
+        View queueNativeButton;
+        View addPlaylistNativeButton;
         int topInsetPx;
         Runnable ticker;
         boolean active = true;
@@ -280,6 +306,8 @@ public final class FullPlayerReplacementExtension {
 
         PlayerState state = new PlayerState(controller, sceneHost, root, contentRoot);
         state.nativeSeekBar = seek;
+        state.queueNativeButton = root.findViewById(QUEUE_ID);
+        state.addPlaylistNativeButton = root.findViewById(ADD_PLAYLIST_ID);
         // Artwork must come from the Full Player album pager/transition host,
         // never from an unrelated account/avatar image elsewhere in the scene.
         state.nativeArtworkRoot = new WeakReference<>(albumPager);
@@ -313,6 +341,7 @@ public final class FullPlayerReplacementExtension {
         hideNative(state, root.findViewById(ALBUM_TRANSITION_ID));
         hideNative(state, titleSource);
         hideNative(state, artistSource);
+        hideNative(state, root.findViewById(REPEAT_ID));
         for (WeakReference<TextView> timeLabel : state.nativeTimeLabels) {
             hideNative(state, timeLabel.get());
         }
@@ -335,32 +364,49 @@ public final class FullPlayerReplacementExtension {
     ) {
         Context context = root.getContext();
         FrameLayout surface = new FrameLayout(context);
-        // Samsung applies ConstraintSet to controller_root during the scene
-        // transition. Every direct child of a ConstraintLayout must have an ID.
-        // Generate one before insertion; NO_ID here crashes in transition end.
+        // Samsung applies ConstraintSet to controller_root during scene transitions.
         surface.setId(View.generateViewId());
         surface.setClipChildren(false);
         surface.setClipToPadding(false);
-        surface.setBackgroundColor(Color.rgb(12, 16, 22));
-        // The surface itself must not consume taps; only real controls/cards are interactive.
+        surface.setBackgroundColor(Color.TRANSPARENT);
         surface.setClickable(false);
         surface.setFocusable(false);
-        surface.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         state.surface = surface;
 
-        ViewGroup.LayoutParams surfaceParams =
-            createSurfaceLayoutParams(context, contentRoot, state.topInsetPx);
-        if (surfaceParams == null) {
-            Log.w(TAG, "Replacement skipped: could not create safe content-root layout params");
-            return false;
+        // Full-screen blurred cover and tinted scrim render behind the unchanged OEM toolbar.
+        ImageView backdrop = new ImageView(context);
+        backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        backdrop.setClickable(false);
+        backdrop.setFocusable(false);
+        backdrop.setAlpha(0.76f);
+        if (Build.VERSION.SDK_INT >= 31) {
+            backdrop.setRenderEffect(RenderEffect.createBlurEffect(
+                dp(context, 54), dp(context, 54), Shader.TileMode.CLAMP
+            ));
         }
-        contentRoot.addView(surface, surfaceParams);
+        state.backdropImage = backdrop;
+        surface.addView(backdrop, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ));
+
+        View scrim = new View(context);
+        scrim.setClickable(false);
+        scrim.setFocusable(false);
+        scrim.setBackground(makeBackdropScrim(state.artworkAccentColor));
+        state.backdropScrim = scrim;
+        surface.addView(scrim, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ));
 
         ScrollView scroll = new ScrollView(context);
         scroll.setFillViewport(true);
+        scroll.setClipChildren(false);
         scroll.setClipToPadding(false);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scroll.setBackgroundColor(Color.TRANSPARENT);
         surface.addView(scroll, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
@@ -368,125 +414,187 @@ public final class FullPlayerReplacementExtension {
 
         LinearLayout column = new LinearLayout(context);
         column.setOrientation(LinearLayout.VERTICAL);
-        // fillViewport makes the column at least as tall as the visible player
-        // area. Centering vertically prevents the artwork/lyrics/transport stack
-        // from bunching against the top when the full content fits on screen.
         column.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.CENTER_VERTICAL);
         column.setClipChildren(false);
-        column.setPadding(dp(context, 18), dp(context, 8), dp(context, 18), dp(context, 12));
+        column.setClipToPadding(false);
+        column.setPadding(
+            dp(context, 18),
+            state.topInsetPx + dp(context, 10),
+            dp(context, 18),
+            dp(context, 22)
+        );
         scroll.addView(column, new ScrollView.LayoutParams(
             ScrollView.LayoutParams.MATCH_PARENT,
-            ScrollView.LayoutParams.WRAP_CONTENT
+            ScrollView.LayoutParams.MATCH_PARENT
         ));
         state.contentColumn = column;
 
-        state.artworkCard = new FrameLayout(context);
-        state.artworkCard.setClipToOutline(true);
-        state.artworkCard.setOutlineProvider(roundOutline(dp(context, 24)));
-        state.artworkCard.setClickable(true);
-        state.artworkCard.setFocusable(true);
-        state.artworkCard.setContentDescription("Open full synchronized lyrics");
-        state.artworkCard.setOnClickListener(v ->
-            InlineLyricsExtension.openFullLyricsFromCustomPlayer()
-        );
-        state.artworkCard.setBackground(glassBackground(
-            Color.argb(26, 228, 239, 247), Color.argb(45, 255, 255, 255), dp(context, 24)
-        ));
+        // Centered square. FIT_CENTER preserves the full frame of landscape and portrait covers.
+        FrameLayout artworkCard = new FrameLayout(context);
+        artworkCard.setClipChildren(true);
+        artworkCard.setClipToOutline(true);
+        artworkCard.setOutlineProvider(roundOutline(dp(context, 30)));
+        artworkCard.setElevation(dp(context, 15));
+        artworkCard.setBackground(makeArtworkCardBackground(state.artworkAccentColor));
+        state.artworkCard = artworkCard;
+
         ImageView art = new ImageView(context);
-        art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        art.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        art.setAdjustViewBounds(false);
         art.setClipToOutline(true);
-        art.setOutlineProvider(roundOutline(dp(context, 18)));
-        FrameLayout.LayoutParams artImageParams = new FrameLayout.LayoutParams(
+        art.setOutlineProvider(roundOutline(dp(context, 24)));
+        art.setBackgroundColor(Color.TRANSPARENT);
+        artworkCard.addView(art, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
-        );
-        artImageParams.setMargins(dp(context, 7), dp(context, 7), dp(context, 7), dp(context, 7));
-        state.artworkCard.addView(art, artImageParams);
+        ));
         state.artworkImage = art;
-        column.addView(state.artworkCard, new LinearLayout.LayoutParams(
-            dp(context, 260), dp(context, 260)
+        column.addView(artworkCard, new LinearLayout.LayoutParams(
+            dp(context, 292), dp(context, 292)
         ));
 
-        state.title = new TextView(context);
-        state.title.setGravity(Gravity.CENTER);
-        state.title.setTextColor(Color.WHITE);
-        state.title.setTextSize(20.0f);
-        state.title.setTypeface(android.graphics.Typeface.create(
+        // Bidi-aware centered title and artist.
+        TextView title = new TextView(context);
+        title.setGravity(Gravity.CENTER);
+        title.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+        title.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(20.0f);
+        title.setTypeface(android.graphics.Typeface.create(
             "sans-serif-medium", android.graphics.Typeface.NORMAL
         ));
-        state.title.setMaxLines(1);
-        state.title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        title.setSingleLine(true);
+        title.setMaxLines(1);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 28)
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 30)
         );
-        titleParams.topMargin = dp(context, 12);
-        column.addView(state.title, titleParams);
+        titleParams.topMargin = dp(context, 14);
+        column.addView(title, titleParams);
+        state.title = title;
 
-        state.artist = new TextView(context);
-        state.artist.setGravity(Gravity.CENTER);
-        state.artist.setTextColor(Color.argb(220, 226, 234, 241));
-        state.artist.setTextSize(14.0f);
-        state.artist.setMaxLines(1);
-        state.artist.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        TextView artist = new TextView(context);
+        artist.setGravity(Gravity.CENTER);
+        artist.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+        artist.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
+        artist.setTextColor(Color.argb(194, 242, 245, 250));
+        artist.setTextSize(14.5f);
+        artist.setSingleLine(true);
+        artist.setMaxLines(1);
+        artist.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams artistParams = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 22)
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 23)
         );
-        artistParams.topMargin = dp(context, 1);
-        column.addView(state.artist, artistParams);
+        artistParams.topMargin = dp(context, 2);
+        artistParams.bottomMargin = dp(context, 22);
+        column.addView(artist, artistParams);
+        state.artist = artist;
 
-        state.lyricsCard = new FrameLayout(context);
-        state.lyricsCard.setClipToOutline(true);
-        state.lyricsCard.setOutlineProvider(roundOutline(dp(context, 28)));
-        state.lyricsCard.setBackground(glassBackground(
-            Color.argb(35, 86, 132, 151), Color.argb(52, 220, 237, 247), dp(context, 28)
+        // Frosted capsule with floating badge and three synchronized lines.
+        FrameLayout lyricsCard = new FrameLayout(context);
+        lyricsCard.setClipChildren(false);
+        lyricsCard.setClipToPadding(false);
+        lyricsCard.setBackground(glassBackground(
+            Color.argb(62, 92, 136, 155),
+            Color.argb(82, 238, 247, 255),
+            dp(context, 46)
         ));
-        state.lyricsText = new TextView(context);
-        state.lyricsText.setGravity(Gravity.CENTER);
-        state.lyricsText.setTextColor(Color.WHITE);
-        state.lyricsText.setTextSize(13.0f);
-        state.lyricsText.setLineSpacing(dp(context, 2), 1.0f);
-        state.lyricsText.setMaxLines(4);
-        state.lyricsText.setPadding(dp(context, 16), dp(context, 7), dp(context, 16), dp(context, 7));
-        state.lyricsText.setClickable(true);
-        state.lyricsText.setOnClickListener(v ->
+        state.lyricsCard = lyricsCard;
+
+        TextView lyricsText = new TextView(context);
+        lyricsText.setGravity(Gravity.CENTER);
+        lyricsText.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
+        lyricsText.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
+        lyricsText.setTextColor(Color.WHITE);
+        lyricsText.setTextSize(14.2f);
+        lyricsText.setLineSpacing(dp(context, 3), 1.0f);
+        lyricsText.setMaxLines(3);
+        lyricsText.setMinLines(3);
+        lyricsText.setPadding(dp(context, 18), dp(context, 11),
+            dp(context, 18), dp(context, 8));
+        lyricsText.setClickable(true);
+        lyricsText.setFocusable(true);
+        lyricsText.setContentDescription("Open full synchronized lyrics");
+        lyricsText.setOnClickListener(v ->
             InlineLyricsExtension.openFullLyricsFromCustomPlayer()
         );
-        state.lyricsCard.addView(state.lyricsText, new FrameLayout.LayoutParams(
+        lyricsText.setVerticalFadingEdgeEnabled(true);
+        lyricsText.setFadingEdgeLength(dp(context, 12));
+        lyricsCard.addView(lyricsText, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
         ));
-        LinearLayout.LayoutParams lyricsParams = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 84)
-        );
-        lyricsParams.topMargin = dp(context, 11);
-        column.addView(state.lyricsCard, lyricsParams);
+        state.lyricsText = lyricsText;
 
+        TextView badge = new TextView(context);
+        badge.setText("LYRICS  •  متزامن");
+        badge.setTextColor(Color.WHITE);
+        badge.setTextSize(10.5f);
+        badge.setTypeface(android.graphics.Typeface.create(
+            "sans-serif-medium", android.graphics.Typeface.NORMAL
+        ));
+        badge.setGravity(Gravity.CENTER);
+        badge.setPadding(dp(context, 11), dp(context, 2), dp(context, 11), dp(context, 2));
+        badge.setBackground(glassBackground(
+            Color.argb(190, 43, 58, 74),
+            Color.argb(92, 245, 250, 255),
+            dp(context, 18)
+        ));
+        badge.setElevation(dp(context, 5));
+        FrameLayout.LayoutParams badgeParams = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, dp(context, 23),
+            Gravity.TOP | Gravity.CENTER_HORIZONTAL
+        );
+        badgeParams.topMargin = -dp(context, 11);
+        lyricsCard.addView(badge, badgeParams);
+        LinearLayout.LayoutParams lyricsParams = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 86)
+        );
+        lyricsParams.bottomMargin = dp(context, 18);
+        column.addView(lyricsCard, lyricsParams);
+
+        // Four quick actions. Samsung Music exposes only three distinct native quick-action views
+        // in this build, so the final plus forwards to the genuine Add-to-Playlist view.
         LinearLayout actions = new LinearLayout(context);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setGravity(Gravity.CENTER);
+        actions.setClipChildren(false);
         LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 48)
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 50)
         );
-        actionParams.topMargin = dp(context, 10);
+        actionParams.bottomMargin = dp(context, 12);
         column.addView(actions, actionParams);
-        addNativeButton(state, actions, root.findViewById(QUEUE_ID), 48);
-        addNativeButton(state, actions, root.findViewById(FAVORITE_ID), 48);
-        addNativeButton(state, actions, root.findViewById(ADD_PLAYLIST_ID), 48);
 
+        View queueButton = root.findViewById(QUEUE_ID);
+        View favoriteButton = root.findViewById(FAVORITE_ID);
+        View addPlaylistButton = root.findViewById(ADD_PLAYLIST_ID);
+        addNativeButton(state, actions, queueButton, 48, Color.WHITE, false);
+        addNativeButton(state, actions, favoriteButton, 48, Color.rgb(245, 104, 119), false);
+        addNativeButton(state, actions, addPlaylistButton, 48, Color.WHITE, false);
+        addForwardingAction(actions, addPlaylistButton, ActionGlyphView.GLYPH_PLUS,
+            "Add to playlist", 48);
+
+        // Original seek listener and progress value are retained; only the drawable and placement change.
         LinearLayout seekColumn = new LinearLayout(context);
         seekColumn.setOrientation(LinearLayout.VERTICAL);
         seekColumn.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams seekColumnParams = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 46)
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 52)
         );
-        seekColumnParams.topMargin = dp(context, 8);
+        seekColumnParams.bottomMargin = dp(context, 14);
         column.addView(seekColumn, seekColumnParams);
+
+        captureAndMoveSeekBar(state, seekColumn);
+        if (state.nativeSeekBar == null || state.nativeSeekBar.getParent() != seekColumn) {
+            Log.w(TAG, "Replacement skipped: native SeekBar could not be moved");
+            return false;
+        }
 
         LinearLayout timeRow = new LinearLayout(context);
         timeRow.setOrientation(LinearLayout.HORIZONTAL);
         timeRow.setGravity(Gravity.CENTER_VERTICAL);
         seekColumn.addView(timeRow, new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 16)
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 18)
         ));
         state.elapsedText = makeTimeLabel(context, Gravity.START);
         state.durationText = makeTimeLabel(context, Gravity.END);
@@ -495,42 +603,141 @@ public final class FullPlayerReplacementExtension {
         timeRow.addView(state.durationText, new LinearLayout.LayoutParams(0,
             LinearLayout.LayoutParams.MATCH_PARENT, 1.0f));
 
-        captureAndMoveSeekBar(state, seekColumn);
-        if (state.nativeSeekBar == null || state.nativeSeekBar.getParent() != seekColumn) {
-            Log.w(TAG, "Replacement skipped: native SeekBar could not be moved");
-            return false;
-        }
-
-        FrameLayout transportBackground = new FrameLayout(context);
-        transportBackground.setClipToOutline(true);
-        transportBackground.setOutlineProvider(roundOutline(dp(context, 36)));
-        transportBackground.setBackground(glassBackground(
-            Color.argb(31, 220, 232, 241), Color.argb(48, 255, 255, 255), dp(context, 36)
+        // Frostered dock uses Samsung's real transport controls; final Queue glyph forwards to list_button.
+        FrameLayout dock = new FrameLayout(context);
+        dock.setClipToOutline(true);
+        dock.setOutlineProvider(roundOutline(dp(context, 38)));
+        dock.setBackground(glassBackground(
+            Color.argb(70, 196, 216, 233),
+            Color.argb(110, 241, 248, 255),
+            dp(context, 38)
         ));
+        dock.setElevation(dp(context, 5));
         LinearLayout transport = new LinearLayout(context);
         transport.setOrientation(LinearLayout.HORIZONTAL);
         transport.setGravity(Gravity.CENTER);
-        transport.setPadding(dp(context, 5), dp(context, 3), dp(context, 5), dp(context, 3));
-        transportBackground.addView(transport, new FrameLayout.LayoutParams(
+        transport.setPadding(dp(context, 7), dp(context, 3), dp(context, 7), dp(context, 3));
+        dock.addView(transport, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
         ));
-        LinearLayout.LayoutParams transportParams = new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 58)
+        LinearLayout.LayoutParams dockParams = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 62)
         );
-        transportParams.topMargin = dp(context, 10);
-        column.addView(transportBackground, transportParams);
+        dockParams.topMargin = dp(context, 2);
+        column.addView(dock, dockParams);
 
-        addNativeButton(state, transport, root.findViewById(SHUFFLE_ID), 42);
-        addNativeButton(state, transport, root.findViewById(PREVIOUS_ID), 48);
-        addNativeButton(state, transport, root.findViewById(PLAY_PAUSE_ID), 58);
-        addNativeButton(state, transport, root.findViewById(NEXT_ID), 48);
-        addNativeButton(state, transport, root.findViewById(REPEAT_ID), 42);
+        addNativeButton(state, transport, root.findViewById(SHUFFLE_ID), 46,
+            Color.WHITE, false);
+        addNativeButton(state, transport, root.findViewById(PREVIOUS_ID), 46,
+            Color.WHITE, false);
+        addNativeButton(state, transport, root.findViewById(PLAY_PAUSE_ID), 58,
+            Color.rgb(24, 35, 50), true);
+        addNativeButton(state, transport, root.findViewById(NEXT_ID), 46,
+            Color.WHITE, false);
+        addForwardingAction(transport, queueButton, ActionGlyphView.GLYPH_QUEUE,
+            "Queue", 46);
 
-        surface.addOnLayoutChangeListener((v, left, top, right, bottom,
-            oldLeft, oldTop, oldRight, oldBottom) -> layoutArtwork(state));
         state.lyricsCard.setVisibility(View.GONE);
         return true;
+    }
+
+    private static void addForwardingAction(
+        LinearLayout row, View target, int glyph, String description, int sizeDp
+    ) {
+        if (target == null) {
+            throw new IllegalStateException("Native action target unavailable for " + description);
+        }
+        Context context = row.getContext();
+        FrameLayout slot = new FrameLayout(context);
+        slot.setClickable(true);
+        slot.setFocusable(true);
+        slot.setContentDescription(description);
+        LinearLayout.LayoutParams slotParams = new LinearLayout.LayoutParams(
+            0, dp(context, sizeDp), 1.0f
+        );
+        row.addView(slot, slotParams);
+        ActionGlyphView icon = new ActionGlyphView(context, glyph, Color.WHITE);
+        slot.addView(icon, new FrameLayout.LayoutParams(
+            dp(context, 27), dp(context, 27), Gravity.CENTER
+        ));
+        slot.setOnClickListener(v -> {
+            if (target.isEnabled() && target.getVisibility() == View.VISIBLE) {
+                target.performClick();
+            }
+        });
+    }
+
+    private static final class ActionGlyphView extends View {
+        static final int GLYPH_PLUS = 1;
+        static final int GLYPH_QUEUE = 2;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final int glyph;
+        private final int color;
+
+        ActionGlyphView(Context context, int glyph, int color) {
+            super(context);
+            this.glyph = glyph;
+            this.color = color;
+            setClickable(false);
+            setFocusable(false);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float density = getResources().getDisplayMetrics().density;
+            float cx = getWidth() / 2.0f;
+            float cy = getHeight() / 2.0f;
+            paint.setColor(color);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(2.0f * density);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+            if (glyph == GLYPH_PLUS) {
+                float half = 8.0f * density;
+                canvas.drawLine(cx - half, cy, cx + half, cy, paint);
+                canvas.drawLine(cx, cy - half, cx, cy + half, paint);
+                return;
+            }
+            float left = 2.5f * density;
+            float right = getWidth() - 3.0f * density;
+            canvas.drawLine(left, cy - 7.0f * density, right - 5.0f * density,
+                cy - 7.0f * density, paint);
+            canvas.drawLine(left, cy - 0.5f * density, right - 7.0f * density,
+                cy - 0.5f * density, paint);
+            canvas.drawLine(left, cy + 6.0f * density, right - 10.0f * density,
+                cy + 6.0f * density, paint);
+            paint.setStyle(Paint.Style.FILL);
+            float noteX = right - 2.0f * density;
+            float noteY = cy + 5.0f * density;
+            canvas.drawCircle(noteX - 2.0f * density, noteY, 2.3f * density, paint);
+            canvas.drawLine(noteX, noteY, noteX, cy - 8.0f * density, paint);
+            canvas.drawLine(noteX, cy - 8.0f * density,
+                noteX + 4.0f * density, cy - 6.0f * density, paint);
+        }
+    }
+
+    private static void collectImageTintRecords(View view, ArrayList<ImageTintRecord> out) {
+        if (view instanceof ImageView) out.add(new ImageTintRecord((ImageView) view));
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                collectImageTintRecords(group.getChildAt(i), out);
+            }
+        }
+    }
+
+    private static void tintNativeTree(View view, int color) {
+        if (view instanceof ImageView) {
+            ((ImageView) view).setColorFilter(color, PorterDuff.Mode.SRC_IN);
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                tintNativeTree(group.getChildAt(i), color);
+            }
+        }
     }
 
     private static void captureNativeViewPositions(PlayerState state, ViewGroup root) {
@@ -542,7 +749,6 @@ public final class FullPlayerReplacementExtension {
             PREVIOUS_ID,
             PLAY_PAUSE_ID,
             NEXT_ID,
-            REPEAT_ID,
             SEEK_BAR_ID
         };
         for (int id : ids) {
@@ -557,6 +763,13 @@ public final class FullPlayerReplacementExtension {
     private static void addNativeButton(
         PlayerState state, LinearLayout row, View nativeView, int requestedSizeDp
     ) {
+        addNativeButton(state, row, nativeView, requestedSizeDp, Color.WHITE, false);
+    }
+
+    private static void addNativeButton(
+        PlayerState state, LinearLayout row, View nativeView, int requestedSizeDp,
+        int tintColor, boolean primary
+    ) {
         if (nativeView == null || !(nativeView.getParent() instanceof ViewGroup)) {
             throw new IllegalStateException("Required Samsung native button is unavailable");
         }
@@ -566,24 +779,24 @@ public final class FullPlayerReplacementExtension {
             state.movedViews.add(record);
         }
 
-        // Samsung may still be fading/animating these controls when the hook
-        // runs. Cancel the outgoing view animation before detaching, otherwise
-        // the moved control can retain alpha=0 while its click target still works.
         nativeView.animate().cancel();
         nativeView.clearAnimation();
-        ViewGroup parent = (ViewGroup) nativeView.getParent();
-        parent.removeView(nativeView);
+        ((ViewGroup) nativeView.getParent()).removeView(nativeView);
 
         Context context = row.getContext();
-        int measuredWidth = Math.max(nativeView.getMeasuredWidth(), nativeView.getWidth());
-        int measuredHeight = Math.max(nativeView.getMeasuredHeight(), nativeView.getHeight());
-        int size = Math.max(dp(context, requestedSizeDp),
-            Math.max(measuredWidth, measuredHeight));
         FrameLayout slot = new FrameLayout(context);
         slot.setClipChildren(false);
-        LinearLayout.LayoutParams slotParams = new LinearLayout.LayoutParams(size, size);
-        slotParams.leftMargin = dp(context, 3);
-        slotParams.rightMargin = dp(context, 3);
+        if (primary) {
+            GradientDrawable disc = new GradientDrawable();
+            disc.setShape(GradientDrawable.OVAL);
+            disc.setColor(Color.WHITE);
+            disc.setStroke(dp(context, 1), Color.argb(120, 255, 255, 255));
+            slot.setBackground(disc);
+            slot.setElevation(dp(context, 8));
+        }
+        LinearLayout.LayoutParams slotParams = new LinearLayout.LayoutParams(
+            0, dp(context, requestedSizeDp), 1.0f
+        );
         row.addView(slot, slotParams);
 
         FrameLayout.LayoutParams nativeParams = new FrameLayout.LayoutParams(
@@ -592,9 +805,7 @@ public final class FullPlayerReplacementExtension {
             Gravity.CENTER
         );
         slot.addView(nativeView, nativeParams);
-        // These are the visible controls in the replacement player. Preserve
-        // click listeners/state, but do not preserve a transient INVISIBLE/GONE
-        // or alpha=0 scene-transition state captured at reparent time.
+        tintNativeTree(nativeView, tintColor);
         nativeView.setVisibility(View.VISIBLE);
         nativeView.setAlpha(1.0f);
         nativeView.setTranslationX(0.0f);
@@ -631,7 +842,7 @@ public final class FullPlayerReplacementExtension {
         seek.setThumb(createThumb(host.getContext()));
         seek.setPadding(dp(host.getContext(), 7), 0, dp(host.getContext(), 7), 0);
         host.addView(seek, new LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(host.getContext(), 28)
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(host.getContext(), 30)
         ));
     }
 
@@ -646,9 +857,10 @@ public final class FullPlayerReplacementExtension {
         float density = context.getResources().getDisplayMetrics().density;
         int widthDp = Math.round(width / density);
         int heightDp = Math.round(height / density);
-        int reservedDp = 350;
-        int availableArtDp = Math.max(168, heightDp - reservedDp);
-        int artDp = Math.max(168, Math.min(284, Math.min(widthDp - 36, availableArtDp)));
+        int availableByWidth = Math.round(widthDp * 0.78f);
+        int availableByHeight = Math.max(184, heightDp - 540);
+        int artDp = Math.max(184, Math.min(300,
+            Math.min(availableByWidth, availableByHeight)));
         ViewGroup.LayoutParams params = state.artworkCard.getLayoutParams();
         if (params != null && (params.width != dp(context, artDp)
             || params.height != dp(context, artDp))) {
@@ -680,6 +892,8 @@ public final class FullPlayerReplacementExtension {
                     state.lastArtworkBitmap = bitmap;
                     state.lastArtworkDrawable = drawable;
                     state.artworkImage.setImageBitmap(bitmap);
+                    if (state.backdropImage != null) state.backdropImage.setImageBitmap(bitmap);
+                    applyArtworkPalette(state, bitmap);
                     if (previous != null && previous != bitmap && !previous.isRecycled()) {
                         previous.recycle();
                     }
@@ -839,6 +1053,9 @@ public final class FullPlayerReplacementExtension {
                 else record.parent.addView(record.view, index, params);
                 record.view.setVisibility(record.visibility);
                 record.view.setAlpha(record.alpha);
+                for (ImageTintRecord tint : record.imageTints) {
+                    if (tint.view != null) tint.view.setColorFilter(tint.colorFilter);
+                }
             } catch (RuntimeException error) {
                 Log.w(TAG, "Could not restore a native player control", error);
             }
@@ -1047,23 +1264,123 @@ public final class FullPlayerReplacementExtension {
     }
 
     private static Bitmap snapshotArtwork(ImageView source) {
-        int width = source.getWidth();
-        int height = source.getHeight();
-        if (width <= 0 || height <= 0) return null;
-        float scale = Math.min(1.0f, 640.0f / Math.max(width, height));
-        int targetWidth = Math.max(1, Math.round(width * scale));
-        int targetHeight = Math.max(1, Math.round(height * scale));
+        if (source == null || source.getDrawable() == null) return null;
+        Drawable original = source.getDrawable();
+        int intrinsicWidth = original.getIntrinsicWidth();
+        int intrinsicHeight = original.getIntrinsicHeight();
+        if (intrinsicWidth <= 0 || intrinsicHeight <= 0) {
+            intrinsicWidth = Math.max(1, source.getWidth());
+            intrinsicHeight = Math.max(1, source.getHeight());
+        }
+        float scale = Math.min(1.0f, 960.0f / Math.max(intrinsicWidth, intrinsicHeight));
+        int targetWidth = Math.max(1, Math.round(intrinsicWidth * scale));
+        int targetHeight = Math.max(1, Math.round(intrinsicHeight * scale));
         Bitmap bitmap = null;
+        Drawable drawable = original;
+        Rect previousBounds = new Rect(original.getBounds());
         try {
+            Drawable.ConstantState constantState = original.getConstantState();
+            if (constantState != null) {
+                drawable = constantState.newDrawable(source.getResources()).mutate();
+            }
             bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888);
             Canvas canvas = new Canvas(bitmap);
-            canvas.scale(scale, scale);
-            source.draw(canvas);
+            drawable.setBounds(0, 0, targetWidth, targetHeight);
+            drawable.draw(canvas);
             return bitmap;
         } catch (RuntimeException error) {
             if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
-            Log.w(TAG, "Album-art snapshot failed", error);
-            return null;
+            Log.w(TAG, "Album-art drawable snapshot failed; using measured ImageView", error);
+            int width = Math.max(1, source.getWidth());
+            int height = Math.max(1, source.getHeight());
+            try {
+                bitmap = Bitmap.createBitmap(Math.min(width, 960), Math.min(height, 960),
+                    Bitmap.Config.ARGB_8888);
+                Canvas canvas = new Canvas(bitmap);
+                drawable = source.getDrawable();
+                Rect oldBounds = new Rect(drawable.getBounds());
+                drawable.setBounds(0, 0, bitmap.getWidth(), bitmap.getHeight());
+                drawable.draw(canvas);
+                drawable.setBounds(oldBounds);
+                return bitmap;
+            } catch (RuntimeException fallbackError) {
+                if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
+                Log.w(TAG, "Album-art fallback snapshot failed", fallbackError);
+                return null;
+            }
+        } finally {
+            if (drawable == original) original.setBounds(previousBounds);
+        }
+    }
+
+    private static int mixColor(int color, int target, float amount) {
+        float inverse = 1.0f - amount;
+        return Color.rgb(
+            Math.round(Color.red(color) * inverse + Color.red(target) * amount),
+            Math.round(Color.green(color) * inverse + Color.green(target) * amount),
+            Math.round(Color.blue(color) * inverse + Color.blue(target) * amount)
+        );
+    }
+
+    private static int extractAccentColor(Bitmap bitmap) {
+        if (bitmap == null || bitmap.isRecycled()) return Color.rgb(38, 133, 154);
+        int width = bitmap.getWidth();
+        int height = bitmap.getHeight();
+        float bestScore = -1.0f;
+        int best = Color.rgb(38, 133, 154);
+        float[] hsv = new float[3];
+        int stepX = Math.max(1, width / 28);
+        int stepY = Math.max(1, height / 28);
+        for (int y = stepY / 2; y < height; y += stepY) {
+            for (int x = stepX / 2; x < width; x += stepX) {
+                int color = bitmap.getPixel(x, y);
+                Color.colorToHSV(color, hsv);
+                if (hsv[2] < 0.18f || hsv[2] > 0.92f) continue;
+                float score = hsv[1] * (1.0f - Math.abs(hsv[2] - 0.56f));
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = color;
+                }
+            }
+        }
+        return mixColor(best, Color.rgb(62, 111, 130), 0.12f);
+    }
+
+    private static Drawable makeBackdropScrim(int accent) {
+        int cool = mixColor(accent, Color.rgb(13, 42, 59), 0.42f);
+        int warm = mixColor(accent, Color.rgb(121, 82, 72), 0.48f);
+        return new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] {
+            Color.argb(232, 8, 15, 29),
+            Color.argb(156, Color.red(cool), Color.green(cool), Color.blue(cool)),
+            Color.argb(138, Color.red(warm), Color.green(warm), Color.blue(warm)),
+            Color.argb(226, 7, 18, 33)
+        });
+    }
+
+    private static Drawable makeArtworkCardBackground(int accent) {
+        int top = mixColor(accent, Color.rgb(224, 232, 236), 0.58f);
+        int bottom = mixColor(accent, Color.rgb(90, 112, 124), 0.40f);
+        GradientDrawable background = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[] {
+                Color.argb(220, Color.red(top), Color.green(top), Color.blue(top)),
+                Color.argb(190, Color.red(bottom), Color.green(bottom), Color.blue(bottom))
+            }
+        );
+        background.setCornerRadius(30.0f);
+        background.setStroke(1, Color.argb(58, 255, 255, 255));
+        return background;
+    }
+
+    private static void applyArtworkPalette(PlayerState state, Bitmap bitmap) {
+        if (state == null || bitmap == null || bitmap.isRecycled()) return;
+        int accent = extractAccentColor(bitmap);
+        state.artworkAccentColor = accent;
+        if (state.backdropScrim != null) {
+            state.backdropScrim.setBackground(makeBackdropScrim(accent));
+        }
+        if (state.artworkCard != null) {
+            state.artworkCard.setBackground(makeArtworkCardBackground(accent));
         }
     }
 
@@ -1114,11 +1431,11 @@ public final class FullPlayerReplacementExtension {
 
     private static Drawable createThumb(Context context) {
         GradientDrawable thumb = new GradientDrawable();
-        thumb.setShape(GradientDrawable.OVAL);
-        thumb.setColor(Color.WHITE);
-        thumb.setStroke(dp(context, 1), Color.argb(120, 194, 216, 229));
-        int size = dp(context, 14);
-        thumb.setSize(size, size);
+        thumb.setShape(GradientDrawable.RECTANGLE);
+        thumb.setCornerRadius(dp(context, 10));
+        thumb.setColor(Color.argb(232, 237, 244, 250));
+        thumb.setStroke(dp(context, 1), Color.argb(178, 255, 255, 255));
+        thumb.setSize(dp(context, 34), dp(context, 14));
         return thumb;
     }
 
