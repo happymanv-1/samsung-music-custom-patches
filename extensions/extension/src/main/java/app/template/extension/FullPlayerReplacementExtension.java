@@ -1744,8 +1744,9 @@ public final class FullPlayerReplacementExtension {
                 return;
             }
             if (favorite) {
-                drawFavoriteHeart(canvas, cx, cy);
-                drawHeartBurst(canvas, cx, cy);
+                drawFavoriteHeart(canvas, getContext(), cx, cy,
+                    Boolean.TRUE.equals(state.isFavorite), tintColor);
+                drawHeartBurst(canvas, getContext(), cx, cy, heartBurstStartUptimeMs);
                 return;
             }
             if (snapshot == null || snapshot.isRecycled()) return;
@@ -1765,8 +1766,116 @@ public final class FullPlayerReplacementExtension {
         }
     }
 
-    private static void drawFavoriteHeart(Canvas canvas, float cx, float cy) {
-        float size = dp(canvasContext(canvas), 23);
+    private static void drawFavoriteHeart(
+        Canvas canvas, Context context, float cx, float cy, boolean filled, int outlineColor
+    ) {
+        float size = dp(context, 23);
+        Path heart = createHeartPath(cx, cy, size);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(filled ? Color.rgb(246, 103, 124) : outlineColor);
+        paint.setStyle(filled ? Paint.Style.FILL : Paint.Style.STROKE);
+        paint.setStrokeWidth(dp(context, 2.1f));
+        paint.setStrokeJoin(Paint.Join.ROUND);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        canvas.drawPath(heart, paint);
+    }
+
+    private static void drawHeartBurst(
+        Canvas canvas, Context context, float cx, float cy, long startedAt
+    ) {
+        if (startedAt <= 0L) return;
+        long elapsed = SystemClock.uptimeMillis() - startedAt;
+        final long duration = 900L;
+        if (elapsed < 0L || elapsed >= duration) return;
+        float progress = elapsed / (float) duration;
+        int coral = Color.rgb(248, 105, 127);
+        Paint particle = new Paint(Paint.ANTI_ALIAS_FLAG);
+        particle.setStyle(Paint.Style.FILL);
+        for (int i = 0; i < 4; i++) {
+            float phase = i / 3.0f;
+            float drift = (phase - 0.5f) * dp(context, 24)
+                + (float) Math.sin(progress * Math.PI * 2.0 + i) * dp(context, 2);
+            float rise = dp(context, 9 + progress * (25 + i % 2 * 7));
+            float particleSize = dp(context, 5.2f + (i % 2) * 1.2f) * (1.0f - progress * 0.28f);
+            int alpha = Math.max(0, Math.round(220.0f * (1.0f - progress)));
+            particle.setColor(Color.argb(alpha,
+                Color.red(coral), Color.green(coral), Color.blue(coral)));
+            canvas.save();
+            canvas.translate(cx + drift, cy - rise);
+            canvas.scale(particleSize / dp(context, 7), particleSize / dp(context, 7));
+            canvas.drawPath(createHeartPath(0.0f, 0.0f, dp(context, 7)), particle);
+            canvas.restore();
+        }
+        postInvalidateDelayed(28L);
+    }
+
+    private static Path createHeartPath(float cx, float cy, float size) {
+        Path path = new Path();
+        path.moveTo(cx, cy + size * 0.43f);
+        path.cubicTo(
+            cx - size * 0.66f, cy + size * 0.04f,
+            cx - size * 0.54f, cy - size * 0.50f,
+            cx, cy - size * 0.12f
+        );
+        path.cubicTo(
+            cx + size * 0.54f, cy - size * 0.50f,
+            cx + size * 0.66f, cy + size * 0.04f,
+            cx, cy + size * 0.43f
+        );
+        path.close();
+        return path;
+    }
+
+    private static Boolean readFavoriteStateFromNative(View view) {
+        if (view == null) return null;
+        if (view.isSelected()) return Boolean.TRUE;
+        if (view.isActivated()) return Boolean.TRUE;
+        CharSequence description = view.getContentDescription();
+        if (description != null) {
+            String value = description.toString().toLowerCase(java.util.Locale.ROOT);
+            if (value.contains("remove from favorite") || value.contains("unfavorite")
+                || value.contains("in favorites") || value.contains("in favourites")) {
+                return Boolean.TRUE;
+            }
+            if (value.contains("add to favorite") || value.contains("add to favourite")
+                || value.contains("not in favorites") || value.contains("not in favourites")) {
+                return Boolean.FALSE;
+            }
+        }
+        if (view instanceof android.widget.CompoundButton) {
+            return ((android.widget.CompoundButton) view).isChecked();
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                Boolean child = readFavoriteStateFromNative(group.getChildAt(i));
+                if (child != null) return child;
+            }
+        }
+        return null;
+    }
+
+    private static void updateFavoriteState(PlayerState state) {
+        if (state == null) return;
+        ViewGroup root = state.root.get();
+        View nativeButton = root == null ? null : root.findViewById(FAVORITE_ID);
+        Boolean actual = readFavoriteStateFromNative(nativeButton);
+        if (actual == null) return;
+        if (state.favoriteOverridePending) {
+            if (actual == state.favoriteOverrideValue) {
+                state.favoriteOverridePending = false;
+                state.isFavorite = actual;
+            } else if (SystemClock.uptimeMillis() < state.favoriteOverrideUntilUptimeMs) {
+                return;
+            } else {
+                Log.w("SMusicFP", "FAVORITE_NATIVE_STATE_DID_NOT_CONFIRM optimistic="
+                    + state.favoriteOverrideValue + " native=" + actual);
+                state.favoriteOverridePending = false;
+                state.isFavorite = actual;
+            }
+        } else {
+            state.isFavorite = actual;
+        }
     }
 
     private static ImageView findActionIconImage(View view) {
@@ -2413,6 +2522,8 @@ public final class FullPlayerReplacementExtension {
             state.seekSyncHoldUntilUptimeMs = 0L;
             state.lastArtworkDrawable = null;
             state.lastArtworkTrackGeneration = -1;
+            state.isFavorite = null;
+            state.favoriteOverridePending = false;
             state.requestedArtworkUri = null;
             state.currentAudioId = -1L;
             state.hasRealArtwork = false;
