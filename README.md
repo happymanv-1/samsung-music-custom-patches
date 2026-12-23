@@ -70,7 +70,7 @@ See [DESIGN_DIRECTION.md](docs/DESIGN_DIRECTION.md) and [ROADMAP.md](docs/ROADMA
 - The My Music ViewPager and native `OneUiRecyclerView` pages retain Samsung's original layout, row bounds, adapters, selection, Now Playing indicators, More actions, sort / filter actions, popup actions, touch targets, and click listeners.
 - Album / artist artwork keeps soft rounded clipping (8dp in lists, 12dp in grids).
 - The rounded Tracks / Playlists / Albums / Artists list container is now an opaque matte surface. Its original drawable is cloned and recoloured so its corner radii and insets remain intact.
-- Row dividers use a restrained `#222A35`; empty-art thumbnail backing and the Library Shuffle / Play buttons use a matching solid `#1F2733) tone.
+- Row dividers use a restrained `#222A35`; empty-art thumbnail backing and the Library Shuffle / Play buttons use a matching solid `#1F2733` tone.
 - The default **Dynamic Matte** surface blends about 10% of the current track's sampled artwork accent into `#11161E). Static presets are Charcoal Matte, Midnight, Warm Dark, Deep Forest, and AMOLED Black.
 - The existing artwork-driven header glow above the tabs is unchanged. No glass sheen, blur, or neon background is applied to the list card.
 - A **Theme** row is added to the existing Happy Man settings category, beside Appearance. Its live preview shows both the matte Library list and Mini Player. Selection is saved and applied when Samsung Music restarts through **Apply & Restart App**.
