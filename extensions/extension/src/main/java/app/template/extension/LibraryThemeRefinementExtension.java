@@ -1838,9 +1838,12 @@ public final class LibraryThemeRefinementExtension {
             hairline = bottomGap >= -dp(list, 1) && bottomGap <= dp(list, 6);
         }
         if (!(view instanceof ViewGroup) && (namedDivider || hairline)) {
-            if (!state.originalDividerBackgrounds.containsKey(view)) {
-                state.originalDividerBackgrounds.put(view, view.getBackground());
+            Drawable existingApplied = state.appliedDividerBackgrounds.get(view);
+            if (existingApplied != null) {
+                if (view.getBackground() != existingApplied) view.setBackground(existingApplied);
+                return;
             }
+            state.originalDividerBackgrounds.put(view, view.getBackground());
             Drawable applied = new ColorDrawable(MATTE_DIVIDER_COLOR);
             state.appliedDividerBackgrounds.put(view, applied);
             view.setBackground(applied);
@@ -1871,18 +1874,21 @@ public final class LibraryThemeRefinementExtension {
     private static void styleLibraryActionButtonsRecursive(
         LibraryState state, View view, int depth
     ) {
-        if (view == null || depth > 12 || view.getVisibility() != View.VISIBLE) return;
-        if (view instanceof ViewGroup
-            && view.getClass().getName().contains("OneUiRecyclerView")) return;
+        if (view == null || depth > 12 || view.getVisibility() != View.VISIBLE
+            || view.getId() == ITEM_VIEW_ID) return;
 
-        if (isLibraryShuffleOrPlayButton(view)) {
-            if (!state.originalActionButtonBackgrounds.containsKey(view)) {
-                state.originalActionButtonBackgrounds.put(view, view.getBackground());
+        View button = findLibraryActionButtonTarget(view);
+        if (button != null) {
+            Drawable currentApplied = state.appliedActionButtonBackgrounds.get(button);
+            if (currentApplied == null || button.getBackground() != currentApplied) {
+                if (!state.originalActionButtonBackgrounds.containsKey(button)) {
+                    state.originalActionButtonBackgrounds.put(button, button.getBackground());
+                }
+                Drawable applied = createMatteActionBackground(button);
+                state.appliedActionButtonBackgrounds.put(button, applied);
+                button.setBackground(applied);
             }
-            Drawable applied = createMatteActionBackground(view);
-            state.appliedActionButtonBackgrounds.put(view, applied);
-            view.setBackground(applied);
-            return;
+            if (button == view) return;
         }
 
         if (view instanceof ViewGroup) {
@@ -1893,28 +1899,36 @@ public final class LibraryThemeRefinementExtension {
         }
     }
 
-    private static boolean isLibraryShuffleOrPlayButton(View view) {
-        if (view == null || !view.isClickable() || view.getWidth() <= 0
-            || view.getHeight() <= 0) return false;
-        float density = view.getResources().getDisplayMetrics().density;
-        float widthDp = view.getWidth() / density;
-        float heightDp = view.getHeight() / density;
-        if (widthDp < 34.0f || widthDp > 66.0f
-            || heightDp < 34.0f || heightDp > 66.0f
-            || Math.abs(widthDp - heightDp) > 10.0f) return false;
-
+    private static View findLibraryActionButtonTarget(View view) {
+        if (view == null || view.getWidth() <= 0 || view.getHeight() <= 0) return null;
         String identity = (resourceName(view) + " "
             + String.valueOf(view.getContentDescription()) + " "
             + view.getClass().getSimpleName()).toLowerCase(java.util.Locale.ROOT);
         if (identity.contains("toolbar") || identity.contains("mini")
             || identity.contains("previous") || identity.contains("next")
-            || identity.contains("queue")) return false;
-        return identity.contains("shuffle")
-            || identity.contains("play_all")
-            || identity.contains("playall")
-            || identity.contains("play all")
-            || identity.contains("playalltracks")
-            || identity.contains("play_all_tracks");
+            || identity.contains("queue") || identity.contains("play_pause")) return null;
+        boolean actionIdentity = identity.contains("shuffle")
+            || identity.contains("play_all") || identity.contains("playall")
+            || identity.contains("play all") || identity.matches(".*\\bplay\\b.*")
+            || identity.contains("playbutton");
+        if (!actionIdentity) return null;
+
+        View target = view;
+        if (!hasCircularActionBounds(target) && view.getParent() instanceof ViewGroup) {
+            ViewGroup parent = (ViewGroup) view.getParent();
+            if (parent.isClickable() && hasCircularActionBounds(parent)) target = parent;
+        }
+        return target.isClickable() && hasCircularActionBounds(target) ? target : null;
+    }
+
+    private static boolean hasCircularActionBounds(View view) {
+        if (view == null || view.getWidth() <= 0 || view.getHeight() <= 0) return false;
+        float density = view.getResources().getDisplayMetrics().density;
+        float widthDp = view.getWidth() / density;
+        float heightDp = view.getHeight() / density;
+        return widthDp >= 30.0f && widthDp <= 68.0f
+            && heightDp >= 30.0f && heightDp <= 68.0f
+            && Math.abs(widthDp - heightDp) <= 10.0f;
     }
 
     private static Drawable createMatteActionBackground(View view) {
