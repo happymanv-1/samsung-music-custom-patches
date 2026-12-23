@@ -3201,7 +3201,7 @@ public final class InlineLyricsExtension {
      * service.v3.a singleton field a -> its player.x field b -> player.x.a
      * (player.k) -> player.k.b (player.source.v) -> source.position().
      */
-    private static long readPlayerPositionMs() throws Exception {
+    public static long readPlayerPositionMs() throws Exception {
         Object service = readStaticField(
             "com.samsung.android.app.musiclibrary.core.service.v3.a", "a"
         );
