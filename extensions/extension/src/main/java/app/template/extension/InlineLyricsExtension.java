@@ -1898,8 +1898,15 @@ public final class InlineLyricsExtension {
             + ", card={" + cardState + "}");
     }
 
+    private static String stripLeadingLrcTimestamps(String text) {
+        if (text == null || text.isEmpty()) return "";
+        return java.util.regex.Pattern.compile(
+            "(?m)^\\s*(?:\\[\\d{1,2}:\\d{2}(?:\\.\\d{1,3})?\\]\\s*)+"
+        ).matcher(text).replaceAll("");
+    }
+
     private static void showCardText(TextView textView, String lyric, int lineIndex) {
-        latestCardLyric = lyric == null ? "" : lyric;
+        latestCardLyric = stripLeadingLrcTimestamps(lyric);
         latestCardLineIndex = lineIndex;
         CharSequence formatted = buildLyricsCardText(latestCardLyric, latestCardLineIndex);
         if (!android.text.TextUtils.equals(formatted, textView.getText())) {
@@ -3194,6 +3201,56 @@ public final class InlineLyricsExtension {
     /** Opens the original full-lyrics dialog from the replacement capsule. */
     public static void openFullLyricsFromCustomPlayer() {
         MAIN.post(InlineLyricsExtension::openNativeLyrics);
+    }
+
+    /**
+     * Reads active track duration from Samsung's live source when MediaMetadata
+     * does not supply METADATA_KEY_DURATION. Values are in milliseconds.
+     */
+    public static long readPlayerDurationMs() throws Exception {
+        Object service = readStaticField(
+            "com.samsung.android.app.musiclibrary.core.service.v3.a", "a"
+        );
+        Object playerRepository = readField(service, "b");
+        Object player = readField(playerRepository, "a");
+        Object source = readField(player, "b");
+        if (source == null) return -1L;
+
+        for (Method method : source.getClass().getMethods()) {
+            String name = method.getName().toLowerCase(java.util.Locale.ROOT);
+            if (method.getParameterTypes().length != 0 || !name.contains("duration")) continue;
+            try {
+                method.setAccessible(true);
+                Object value = method.invoke(source);
+                if (value instanceof Number && ((Number) value).longValue() > 0L) {
+                    long duration = ((Number) value).longValue();
+                    Log.i(TAG, "readPlayerDurationMs sourceMethod=" + method.getName()
+                        + " durationMs=" + duration);
+                    return duration;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
+        for (Class<?> type = source.getClass(); type != null; type = type.getSuperclass()) {
+            for (Field field : type.getDeclaredFields()) {
+                if (!field.getName().toLowerCase(java.util.Locale.ROOT).contains("duration")) {
+                    continue;
+                }
+                try {
+                    field.setAccessible(true);
+                    Object value = field.get(source);
+                    if (value instanceof Number && ((Number) value).longValue() > 0L) {
+                        long duration = ((Number) value).longValue();
+                        Log.i(TAG, "readPlayerDurationMs sourceField=" + field.getName()
+                            + " durationMs=" + duration);
+                        return duration;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        return -1L;
     }
 
     /**
