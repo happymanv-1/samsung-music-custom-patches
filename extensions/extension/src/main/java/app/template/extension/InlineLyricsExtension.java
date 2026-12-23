@@ -747,7 +747,7 @@ public final class InlineLyricsExtension {
 
         // FullPlayer.k.u() is hooked at its return point as well. This attach-time
         // check is a safe fallback in case Samsung recreates its album controller.
-        installArtworkLyricsTapCallback(controller);
+        // Keep the original Samsung album-art callback untouched.
 
         Log.i(TAG, "attach: overlay ready; root=" + root.getClass().getName()
             + ", host=" + overlayHost.getClass().getName()
@@ -915,7 +915,8 @@ public final class InlineLyricsExtension {
      * screen instead of replacing it with Samsung's D.a no-op callback.
      */
     public static void onAlbumViewCallbackInstalled(Object fullPlayer) {
-        installArtworkLyricsTapCallback(fullPlayer);
+        // Intentionally preserve Samsung's native album-art callback.
+        // Artwork taps must never be redirected to Full Lyrics.
     }
 
     private static final class ArtworkLyricsTapHandler implements InvocationHandler {
