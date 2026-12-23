@@ -10,8 +10,6 @@ import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.ColorFilter;
 import android.graphics.Rect;
-import android.graphics.RenderEffect;
-import android.graphics.Shader;
 import android.graphics.drawable.ClipDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -36,6 +34,7 @@ import android.widget.TextView;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -379,11 +378,7 @@ public final class FullPlayerReplacementExtension {
         backdrop.setClickable(false);
         backdrop.setFocusable(false);
         backdrop.setAlpha(0.76f);
-        if (Build.VERSION.SDK_INT >= 31) {
-            backdrop.setRenderEffect(RenderEffect.createBlurEffect(
-                dp(context, 54), dp(context, 54), Shader.TileMode.CLAMP
-            ));
-        }
+        applyBlurEffectCompat(backdrop, dp(context, 54));
         state.backdropImage = backdrop;
         surface.addView(backdrop, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
@@ -1340,6 +1335,27 @@ public final class FullPlayerReplacementExtension {
             }
         } finally {
             if (drawable == original) original.setBounds(previousBounds);
+        }
+    }
+
+    /**
+     * Android 12+ blur is resolved reflectively so the extension remains compatible
+     * with the repository's Android API 26 verification signature.
+     */
+    private static void applyBlurEffectCompat(View view, float radiusPx) {
+        if (Build.VERSION.SDK_INT < 31 || view == null) return;
+        try {
+            Class<?> effectClass = Class.forName("android.graphics.RenderEffect");
+            Class<?> tileModeClass = Class.forName("android.graphics.Shader$TileMode");
+            Object clamp = tileModeClass.getField("CLAMP").get(null);
+            Method create = effectClass.getMethod(
+                "createBlurEffect", float.class, float.class, tileModeClass
+            );
+            Object effect = create.invoke(null, radiusPx, radiusPx, clamp);
+            Method setEffect = View.class.getMethod("setRenderEffect", effectClass);
+            setEffect.invoke(view, effect);
+        } catch (Throwable error) {
+            Log.w(TAG, "Hardware blur unavailable; retaining palette gradient background", error);
         }
     }
 
