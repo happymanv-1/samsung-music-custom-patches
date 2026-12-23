@@ -1322,7 +1322,9 @@ public final class FullPlayerReplacementExtension {
         hideNative(state, root.findViewById(NAVIGATION_BAR_BG_ID));
         hideNative(state, titleSource);
         hideNative(state, artistSource);
-        hideNativeLyricsTitleLabels(state, root);
+        ViewGroup lyricsSearchRoot = state.sceneHost.get();
+        hideNativeLyricsTitleLabels(state,
+            lyricsSearchRoot == null ? root : lyricsSearchRoot);
 
         boolean backgroundContainsRoot = backgroundContainer instanceof ViewGroup
             && isDescendant((ViewGroup) backgroundContainer, root);
@@ -3188,7 +3190,11 @@ public final class FullPlayerReplacementExtension {
                 enforceNativeHidden(state);
                 if (now - state.lastTransitionSuppressionUptimeMs >= 80L) {
                     suppressAllAlbumTransitionViews(state);
-                    makeExplicitToolbarContainersTransparent(state, state.root.get());
+                    ViewGroup playerRoot = state.root.get();
+                    makeExplicitToolbarContainersTransparent(state, playerRoot);
+                    ViewGroup lyricsSearchRoot = state.sceneHost.get();
+                    hideNativeLyricsTitleLabels(state,
+                        lyricsSearchRoot == null ? playerRoot : lyricsSearchRoot);
                     state.lastTransitionSuppressionUptimeMs = now;
                 }
                 if (now - state.lastQueueCheckUptimeMs >= 80L) {
@@ -3391,18 +3397,28 @@ public final class FullPlayerReplacementExtension {
 
     private static void hideNativeLyricsTitleLabelsRecursive(PlayerState state, View view) {
         if (view == null) return;
+        String name = "";
         if (view.getId() != View.NO_ID) {
             try {
-                String name = view.getResources().getResourceEntryName(view.getId())
+                name = view.getResources().getResourceEntryName(view.getId())
                     .toLowerCase(java.util.Locale.ROOT);
-                if (name.equals("lyric_title") || name.equals("lyrics_title")) {
-                    hideNative(state, view);
-                    Log.i("SMusicFP", "NATIVE_LYRICS_TITLE_SUPPRESSED idName=" + name
-                        + " view=" + describeView(view));
-                    return;
-                }
             } catch (Throwable ignored) {
             }
+        }
+        String label = view instanceof TextView
+            ? String.valueOf(((TextView) view).getText()).trim()
+                .replaceAll("\\s+", " ").toLowerCase(java.util.Locale.ROOT)
+            : "";
+        boolean idMatch = name.equals("lyric_title") || name.equals("lyrics_title")
+            || (name.contains("lyric") && (name.contains("title") || name.contains("sync")));
+        boolean textMatch = label.contains("synced lyric");
+        if (idMatch || textMatch) {
+            hideNative(state, view);
+            Log.i("SMusicFP", "NATIVE_LYRICS_TITLE_SUPPRESSED idName="
+                + (name.isEmpty() ? "<no-resource-id>" : name)
+                + " id=0x" + Integer.toHexString(view.getId())
+                + " text=" + label + " view=" + describeView(view));
+            return;
         }
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
