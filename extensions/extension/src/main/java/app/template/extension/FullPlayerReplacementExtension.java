@@ -610,6 +610,16 @@ public final class FullPlayerReplacementExtension {
         addNativeButton(state, transport, queueButton, 46, Color.WHITE, false);
 
         state.lyricsCard.setVisibility(View.GONE);
+
+        // Attach the completed replacement surface to the measured native content
+        // container. This direct child has a generated ID for Samsung ConstraintSet.
+        ViewGroup.LayoutParams surfaceParams =
+            createSurfaceLayoutParams(context, contentRoot, state.topInsetPx);
+        if (surfaceParams == null) {
+            Log.w(TAG, "Replacement skipped: could not create safe content-root layout params");
+            return false;
+        }
+        contentRoot.addView(surface, surfaceParams);
         return true;
     }
 
@@ -995,6 +1005,7 @@ public final class FullPlayerReplacementExtension {
                 state.mirrorSeekBar.setMax(Math.max(1, nativeSeek.getMax()));
                 state.mirrorSeekBar.setSecondaryProgress(nativeSeek.getSecondaryProgress());
                 state.mirrorSeekBar.setProgress(nativeSeek.getProgress());
+                state.mirrorSeekBar.setEnabled(nativeSeek.isEnabled());
             }
             for (NativeActionMirror mirror : state.actionMirrors) {
                 mirror.syncFromNative(false);
