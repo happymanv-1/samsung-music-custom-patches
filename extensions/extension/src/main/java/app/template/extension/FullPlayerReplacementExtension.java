@@ -536,8 +536,9 @@ public final class FullPlayerReplacementExtension {
             hideNative(state, timeLabel.get());
         }
 
-        // Keep the custom content as the backmost native content child. OEM toolbar
-        // controls and transient popup/menu layers therefore remain above it.
+        // The toolbar band is excluded by the surface's top inset. The surface is
+        // inserted after the background/body branches but before later overlay siblings.
+        // Do not call bringToFront(): native sheets and menu layers must retain their order.
         state.rootLayoutListener = (view, left, top, right, bottom,
             oldLeft, oldTop, oldRight, oldBottom) -> {
                 updateExpandedVisibility(state);
