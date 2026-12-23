@@ -165,9 +165,12 @@ public final class FullPlayerReplacementExtension {
         ImageView backdropImage;
         View backdropScrim;
         LinearLayout contentColumn;
+        FrameLayout artworkFrame;
         FrameLayout artworkCard;
+        ArtworkGlowView artworkGlow;
         ImageView artworkBackdropImage;
         ImageView artworkImage;
+        FrameLayout transportDock;
         ImageView artworkCrossfadeOverlay;
         Bitmap artworkCrossfadeBitmap;
         ValueAnimator paletteAnimator;
@@ -276,22 +279,88 @@ public final class FullPlayerReplacementExtension {
                 * (float) Math.sin(t * Math.PI * 2.0));
             float ar = Math.max(w, h) * 0.58f;
             glowPaint.setShader(new RadialGradient(ax, ay, ar,
-                new int[] { Color.argb(34, Color.red(primary), Color.green(primary), Color.blue(primary)),
+                new int[] { Color.argb(84, Color.red(primary), Color.green(primary), Color.blue(primary)),
                     Color.argb(0, Color.red(primary), Color.green(primary), Color.blue(primary)) },
                 new float[] { 0.0f, 1.0f }, Shader.TileMode.CLAMP));
             canvas.drawRect(0, 0, w, h, glowPaint);
 
-            float bx = w * (0.78f - 0.24f * t);
-            float by = h * (0.70f + 0.06f
+            float bx = w * (0.82f - 0.22f * t);
+            float by = h * (0.72f + 0.06f
                 * (float) Math.sin((t + 0.37f) * Math.PI * 2.0));
-            float br = Math.max(w, h) * (0.50f + 0.06f * phaseB);
+            float br = Math.max(w, h) * (0.54f + 0.06f * phaseB);
             glowPaint.setShader(new RadialGradient(bx, by, br,
-                new int[] { Color.argb(28, Color.red(muted), Color.green(muted), Color.blue(muted)),
+                new int[] { Color.argb(68, Color.red(muted), Color.green(muted), Color.blue(muted)),
                     Color.argb(0, Color.red(muted), Color.green(muted), Color.blue(muted)) },
+                new float[] { 0.0f, 1.0f }, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, w, h, glowPaint);
+
+            float[] opposite = new float[3];
+            Color.colorToHSV(primary, opposite);
+            opposite[0] = (opposite[0] + 148.0f) % 360.0f;
+            opposite[1] = Math.max(0.46f, opposite[1]);
+            opposite[2] = Math.min(0.94f, opposite[2]);
+            int tertiary = Color.HSVToColor(opposite);
+            float cx = w * (0.24f + 0.22f
+                * (float) Math.sin((t + 0.19f) * Math.PI * 2.0));
+            float cy = h * (0.48f + 0.05f
+                * (float) Math.sin((t + 0.62f) * Math.PI * 2.0));
+            float cr = Math.max(w, h) * 0.40f;
+            glowPaint.setShader(new RadialGradient(cx, cy, cr,
+                new int[] { Color.argb(48, Color.red(tertiary), Color.green(tertiary),
+                        Color.blue(tertiary)),
+                    Color.argb(0, Color.red(tertiary), Color.green(tertiary),
+                        Color.blue(tertiary)) },
                 new float[] { 0.0f, 1.0f }, Shader.TileMode.CLAMP));
             canvas.drawRect(0, 0, w, h, glowPaint);
             glowPaint.setShader(null);
             if (isAttachedToWindow()) postInvalidateDelayed(72L);
+        }
+    }
+
+    /** Soft cover-colored halo around the artwork frame. */
+    private static final class ArtworkGlowView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private int color = Color.rgb(38, 133, 154);
+        ArtworkGlowView(Context context) {
+            super(context);
+            setClickable(false);
+            setFocusable(false);
+            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+        void setColor(int value) { color = value; invalidate(); }
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            if (getWidth() <= 0 || getHeight() <= 0) return;
+            float radius = Math.max(getWidth(), getHeight()) * 0.76f;
+            int red = Color.red(color), green = Color.green(color), blue = Color.blue(color);
+            paint.setShader(new RadialGradient(getWidth() * 0.5f, getHeight() * 0.5f,
+                radius, new int[] { Color.argb(112, red, green, blue),
+                    Color.argb(42, red, green, blue), Color.TRANSPARENT },
+                new float[] { 0.0f, 0.62f, 1.0f }, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, getWidth(), getHeight(), paint);
+            paint.setShader(null);
+        }
+    }
+
+    /** Thin luminous ring outside the white Play/Pause disc. */
+    private static final class SoftCircleGlowView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        SoftCircleGlowView(Context context) {
+            super(context);
+            setClickable(false);
+            setFocusable(false);
+            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float radius = Math.min(getWidth(), getHeight()) * 0.5f;
+            if (radius <= 0.0f) return;
+            paint.setShader(new RadialGradient(getWidth() * 0.5f, getHeight() * 0.5f,
+                radius, new int[] { Color.TRANSPARENT, Color.argb(92, 238, 247, 255),
+                    Color.TRANSPARENT },
+                new float[] { 0.58f, 0.78f, 1.0f }, Shader.TileMode.CLAMP));
+            canvas.drawCircle(getWidth() * 0.5f, getHeight() * 0.5f, radius, paint);
+            paint.setShader(null);
         }
     }
 
