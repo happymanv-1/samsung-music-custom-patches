@@ -929,6 +929,67 @@ public final class FullPlayerReplacementExtension {
     }
 
 
+    private static void tintNativeToolbarIconsWhite(
+        PlayerState state, ViewGroup root, ViewGroup contentRoot
+    ) {
+        if (state == null || root == null || contentRoot == null) return;
+        int[] rootLocation = new int[2];
+        contentRoot.getLocationInWindow(rootLocation);
+        int limit = Math.max(dp(contentRoot.getContext(), 76),
+            Math.min(dp(contentRoot.getContext(), 136), state.topInsetPx + dp(contentRoot.getContext(), 20)));
+        ArrayList<ImageView> icons = new ArrayList<>();
+        collectToolbarIconImages(contentRoot, contentRoot, rootLocation[1], limit, icons);
+        for (ImageView icon : icons) {
+            boolean recorded = false;
+            for (ToolbarTintRecord item : state.toolbarTintRecords) {
+                if (item.view == icon) {
+                    recorded = true;
+                    break;
+                }
+            }
+            if (!recorded) state.toolbarTintRecords.add(new ToolbarTintRecord(icon));
+            icon.setColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN);
+            icon.setAlpha(1.0f);
+            View owner = findNativeClickTarget(icon, root);
+            Log.i("SMusicFP", "TOOLBAR_ICON_WHITE icon=" + describeView(icon)
+                + " actionOwner=" + describeView(owner)
+                + " clickHandler=" + (owner != null && owner.hasOnClickListeners())
+                + " touchHandler=" + hasOnTouchListener(owner));
+        }
+        Log.i("SMusicFP", "TOOLBAR_TINT_COMPLETE icons=" + icons.size()
+            + " toolbarBandHeight=" + limit);
+    }
+
+    private static void collectToolbarIconImages(
+        View view, ViewGroup root, int rootWindowY, int toolbarBandHeight,
+        ArrayList<ImageView> output
+    ) {
+        if (view == null) return;
+        if (view instanceof ImageView) {
+            ImageView image = (ImageView) view;
+            int[] location = new int[2];
+            image.getLocationInWindow(location);
+            int relativeTop = location[1] - rootWindowY;
+            int width = image.getWidth();
+            int height = image.getHeight();
+            if (image.getVisibility() == View.VISIBLE && image.getDrawable() != null
+                && width > 0 && height > 0
+                && relativeTop >= -dp(root.getContext(), 8)
+                && relativeTop <= toolbarBandHeight
+                && height <= dp(root.getContext(), 64)
+                && width <= dp(root.getContext(), 64)) {
+                output.add(image);
+            }
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                collectToolbarIconImages(group.getChildAt(i), root, rootWindowY,
+                    toolbarBandHeight, output);
+            }
+        }
+    }
+
     private static void addNativeButton(
         PlayerState state, LinearLayout row, View nativeView, int requestedSizeDp
     ) {
@@ -936,8 +997,9 @@ public final class FullPlayerReplacementExtension {
     }
 
     /**
-     * Adds an independent visual/button proxy. The Samsung View remains in its exact
-     * parent and is only called programmatically via performClick().
+     * Independent visual proxy: artwork is read from the exact OEM view id, while
+     * click execution is sent to the nearest native View that actually owns the
+     * Samsung click listener. performClick() does not bubble from a child to parent.
      */
     private static void addNativeButton(
         PlayerState state, LinearLayout row, View nativeView, int requestedSizeDp,
@@ -946,6 +1008,10 @@ public final class FullPlayerReplacementExtension {
         if (nativeView == null || nativeView.getParent() == null) {
             throw new IllegalStateException("Required Samsung native button is unavailable");
         }
+        ViewGroup root = state.root.get();
+        View clickTarget = findNativeClickTarget(nativeView, root);
+        if (clickTarget == null) clickTarget = nativeView;
+
         Context context = row.getContext();
         FrameLayout slot = new FrameLayout(context);
         slot.setClipChildren(false);
@@ -960,28 +1026,147 @@ public final class FullPlayerReplacementExtension {
             disc.setColor(Color.WHITE);
             disc.setStroke(dp(context, 1), Color.argb(120, 255, 255, 255));
             slot.setBackground(disc);
-            slot.setElevation(dp(context, 8));
+            slot.setElevation(dp(context, 4));
         }
         LinearLayout.LayoutParams slotParams = new LinearLayout.LayoutParams(
             0, dp(context, requestedSizeDp), 1.0f
         );
         row.addView(slot, slotParams);
 
-        NativeActionMirror mirror = new NativeActionMirror(context, nativeView,
-            primary ? Color.rgb(24, 35, 50) : tintColor, primary);
+        boolean playPause = nativeView.getId() == PLAY_PAUSE_ID;
+        NativeActionMirror mirror = new NativeActionMirror(
+            context, state, nativeView, clickTarget, tintColor, primary, playPause
+        );
         state.actionMirrors.add(mirror);
         slot.addView(mirror, new FrameLayout.LayoutParams(
-            dp(context, primary ? 30 : 27),
-            dp(context, primary ? 30 : 27),
+            dp(context, primary ? 38 : 32),
+            dp(context, primary ? 38 : 32),
             Gravity.CENTER
         ));
         mirror.syncFromNative(true);
+
+        View finalClickTarget = clickTarget;
         slot.setOnClickListener(v -> {
-            if (!nativeView.isEnabled()) return;
-            nativeView.performClick();
+            boolean clicked = performNativeAction(state, nativeView, finalClickTarget);
+            Log.i("SMusicFP", "NATIVE_ACTION_CLICK id=0x"
+                + Integer.toHexString(nativeView.getId())
+                + " source=" + describeView(nativeView)
+                + " owner=" + describeView(finalClickTarget)
+                + " result=" + clicked);
+            if (playPause && clicked) {
+                state.isPlaying = !Boolean.TRUE.equals(state.isPlaying);
+                state.playbackStateKnown = false;
+            }
             mirror.syncFromNative(true);
-            MAIN.postDelayed(() -> mirror.syncFromNative(true), 110L);
+            MAIN.postDelayed(() -> mirror.syncFromNative(true), 120L);
+            MAIN.postDelayed(() -> mirror.syncFromNative(true), 360L);
         });
+    }
+
+    private static View findNativeClickTarget(View source, ViewGroup root) {
+        if (source == null) return null;
+        View current = source;
+        View touchCandidate = null;
+        while (current != null) {
+            if (current.hasOnClickListeners()) return current;
+            if (touchCandidate == null && hasOnTouchListener(current)) {
+                touchCandidate = current;
+            }
+            if (current == root) break;
+            ViewParent parent = current.getParent();
+            current = parent instanceof View ? (View) parent : null;
+        }
+        if (touchCandidate != null) return touchCandidate;
+
+        current = source;
+        while (current != null) {
+            if (current.isClickable()) return current;
+            if (current == root) break;
+            ViewParent parent = current.getParent();
+            current = parent instanceof View ? (View) parent : null;
+        }
+        return source;
+    }
+
+    private static boolean hasOnTouchListener(View view) {
+        if (view == null) return false;
+        try {
+            Field listenerInfoField = View.class.getDeclaredField("mListenerInfo");
+            listenerInfoField.setAccessible(true);
+            Object listenerInfo = listenerInfoField.get(view);
+            if (listenerInfo == null) return false;
+            Field touchField = listenerInfo.getClass().getDeclaredField("mOnTouchListener");
+            touchField.setAccessible(true);
+            return touchField.get(listenerInfo) != null;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean performNativeAction(
+        PlayerState state, View originalView, View clickTarget
+    ) {
+        if (originalView == null || clickTarget == null
+            || !originalView.isEnabled() || !clickTarget.isEnabled()) {
+            return false;
+        }
+        int originalVisibility = originalView.getVisibility();
+        float originalAlpha = originalView.getAlpha();
+        if (originalVisibility != View.VISIBLE && clickTarget == originalView) {
+            originalView.setVisibility(View.VISIBLE);
+            originalView.setAlpha(1.0f);
+        }
+        boolean clicked = false;
+        try {
+            clicked = clickTarget.performClick();
+            if (!clicked) {
+                // Some Samsung controls are wired through an OnTouchListener rather than
+                // an OnClickListener. Dispatch a real down/up pair to that exact owner.
+                clicked = dispatchNativeClickTouch(clickTarget);
+            }
+        } catch (RuntimeException error) {
+            Log.e("SMusicFP", "NATIVE_ACTION_DISPATCH_FAILED source="
+                + describeView(originalView) + " owner=" + describeView(clickTarget), error);
+        } finally {
+            if (originalVisibility != View.VISIBLE && clickTarget == originalView) {
+                originalView.setAlpha(originalAlpha);
+                originalView.setVisibility(originalVisibility);
+            }
+        }
+        return clicked;
+    }
+
+    private static boolean dispatchNativeClickTouch(View target) {
+        if (target == null || !target.isEnabled()
+            || (!target.isClickable() && !hasOnTouchListener(target))) return false;
+        int oldVisibility = target.getVisibility();
+        if (oldVisibility != View.VISIBLE) target.setVisibility(View.VISIBLE);
+        long downTime = SystemClock.uptimeMillis();
+        float x = Math.max(1.0f, target.getWidth() / 2.0f);
+        float y = Math.max(1.0f, target.getHeight() / 2.0f);
+        boolean downHandled = false;
+        try {
+            downHandled = dispatchNativeTouchEvent(target, MotionEvent.ACTION_DOWN,
+                downTime, SystemClock.uptimeMillis(), x, y);
+            dispatchNativeTouchEvent(target, MotionEvent.ACTION_UP,
+                downTime, SystemClock.uptimeMillis(), x, y);
+            return downHandled;
+        } finally {
+            if (oldVisibility != View.VISIBLE) target.setVisibility(oldVisibility);
+        }
+    }
+
+    private static boolean dispatchNativeTouchEvent(
+        View target, int action, long downTime, long eventTime, float x, float y
+    ) {
+        MotionEvent event = MotionEvent.obtain(
+            downTime, eventTime, action, x, y, 0
+        );
+        try {
+            return target.dispatchTouchEvent(event);
+        } finally {
+            event.recycle();
+        }
     }
 
     private static String actionDescription(int id) {
@@ -997,66 +1182,75 @@ public final class FullPlayerReplacementExtension {
     }
 
     private static final class NativeActionMirror extends View {
-        private final View target;
+        private final PlayerState state;
+        private final View iconTarget;
+        private final View clickTarget;
         private final int tintColor;
         private final boolean primary;
+        private final boolean playPause;
         private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG
             | Paint.FILTER_BITMAP_FLAG);
+        private final Paint glyphPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint discPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private Bitmap snapshot;
         private int lastSignature = Integer.MIN_VALUE;
+        private ImageView iconImage;
 
-        NativeActionMirror(Context context, View target, int tintColor, boolean primary) {
+        NativeActionMirror(
+            Context context, PlayerState state, View iconTarget, View clickTarget,
+            int tintColor, boolean primary, boolean playPause
+        ) {
             super(context);
-            this.target = target;
+            this.state = state;
+            this.iconTarget = iconTarget;
+            this.clickTarget = clickTarget;
             this.tintColor = tintColor;
             this.primary = primary;
+            this.playPause = playPause;
+            iconImage = findActionIconImage(iconTarget);
             setClickable(false);
             setFocusable(false);
             setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
 
         void syncFromNative(boolean force) {
-            if (target == null) return;
-            int signature = nativeViewSignature(target);
+            if (iconTarget == null || clickTarget == null) return;
+            int signature = nativeViewSignature(iconTarget)
+                + 31 * nativeViewSignature(clickTarget);
             if (force || snapshot == null || signature != lastSignature) {
-                captureNativeIcon();
+                if (!playPause) captureNativeIcon();
                 lastSignature = signature;
             }
-            setEnabled(target.isEnabled());
-            setSelected(target.isSelected());
-            setActivated(target.isActivated());
-            setAlpha(target.isEnabled() ? 1.0f : 0.42f);
+            setEnabled(iconTarget.isEnabled() && clickTarget.isEnabled());
+            setSelected(iconTarget.isSelected() || clickTarget.isSelected());
+            setActivated(iconTarget.isActivated() || clickTarget.isActivated());
+            setAlpha(isEnabled() ? 1.0f : 0.42f);
+            if (playPause && !state.playbackStateKnown) {
+                Boolean inferred = readIsPlayingFromView(iconTarget);
+                if (inferred != null) state.isPlaying = inferred;
+            }
             invalidate();
         }
 
         private void captureNativeIcon() {
-            int width = target.getWidth();
-            int height = target.getHeight();
-            if (width <= 0 || height <= 0) return;
-            Bitmap next;
-            try {
-                next = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
-            } catch (RuntimeException error) {
-                Log.e("SMusicFP", "ACTION_MIRROR_BITMAP_ALLOC_FAILED target="
-                    + describeView(target), error);
-                return;
+            Bitmap next = null;
+            if (iconImage == null) iconImage = findActionIconImage(iconTarget);
+            if (iconImage != null && iconImage.getDrawable() != null) {
+                next = snapshotActionDrawable(iconImage);
             }
-            int oldVisibility = target.getVisibility();
-            float oldAlpha = target.getAlpha();
-            try {
-                // Draw synchronously off-screen; restore visibility before the next frame.
-                target.setVisibility(View.VISIBLE);
-                target.setAlpha(1.0f);
-                target.draw(new Canvas(next));
-            } catch (RuntimeException error) {
-                if (!next.isRecycled()) next.recycle();
-                Log.e("SMusicFP", "ACTION_MIRROR_DRAW_FAILED target="
-                    + describeView(target), error);
-                return;
-            } finally {
-                target.setAlpha(oldAlpha);
-                target.setVisibility(oldVisibility);
+            if (next == null) {
+                int width = Math.max(1, iconTarget.getWidth());
+                int height = Math.max(1, iconTarget.getHeight());
+                try {
+                    next = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+                    iconTarget.draw(new Canvas(next));
+                    next = cropTransparentBounds(next);
+                } catch (RuntimeException error) {
+                    if (next != null && !next.isRecycled()) next.recycle();
+                    Log.e("SMusicFP", "ACTION_MIRROR_DRAW_FAILED target="
+                        + describeView(iconTarget), error);
+                    return;
+                }
             }
             if (snapshot != null && !snapshot.isRecycled()) snapshot.recycle();
             snapshot = next;
@@ -1078,9 +1272,15 @@ public final class FullPlayerReplacementExtension {
                 canvas.drawCircle(cx, cy,
                     Math.min(getWidth(), getHeight()) / 2.0f - dp(getContext(), 1), discPaint);
             }
+            if (playPause) {
+                drawPlaybackGlyph(canvas, cx, cy,
+                    Boolean.TRUE.equals(state.isPlaying),
+                    tintColor, primary ? 30.0f : 24.0f);
+                return;
+            }
             if (snapshot == null || snapshot.isRecycled()) return;
-            float maxWidth = dp(getContext(), primary ? 27 : 25);
-            float maxHeight = dp(getContext(), primary ? 27 : 25);
+            float maxWidth = dp(getContext(), primary ? 30 : 24);
+            float maxHeight = dp(getContext(), primary ? 30 : 24);
             float scale = Math.min(maxWidth / snapshot.getWidth(),
                 maxHeight / snapshot.getHeight());
             float drawWidth = snapshot.getWidth() * scale;
@@ -1095,41 +1295,105 @@ public final class FullPlayerReplacementExtension {
         }
     }
 
-    private static int nativeViewSignature(View view) {
-        if (view == null) return 0;
-        int signature = 17;
-        signature = 31 * signature + view.getVisibility();
-        signature = 31 * signature + (view.isEnabled() ? 1 : 0);
-        signature = 31 * signature + (view.isSelected() ? 1 : 0);
-        signature = 31 * signature + (view.isActivated() ? 1 : 0);
-        signature = 31 * signature + System.identityHashCode(view.getBackground());
+    private static ImageView findActionIconImage(View view) {
+        ImageView[] best = new ImageView[] {null};
+        long[] bestArea = new long[] {0L};
+        collectActionIconImages(view, best, bestArea);
+        return best[0];
+    }
+
+    private static void collectActionIconImages(
+        View view, ImageView[] best, long[] bestArea
+    ) {
+        if (view == null) return;
         if (view instanceof ImageView) {
-            Drawable drawable = ((ImageView) view).getDrawable();
-            signature = 31 * signature + System.identityHashCode(drawable);
-            if (drawable != null) {
-                signature = 31 * signature + drawable.getLevel();
-                signature = 31 * signature + drawable.getAlpha();
+            ImageView image = (ImageView) view;
+            Drawable drawable = image.getDrawable();
+            long area = (long) Math.max(image.getWidth(), drawable == null ? 0
+                : drawable.getIntrinsicWidth())
+                * (long) Math.max(image.getHeight(), drawable == null ? 0
+                : drawable.getIntrinsicHeight());
+            if (drawable != null && area > bestArea[0]) {
+                best[0] = image;
+                bestArea[0] = area;
             }
-        }
-        if (view instanceof TextView) {
-            CharSequence text = ((TextView) view).getText();
-            signature = 31 * signature + (text == null ? 0 : text.toString().hashCode());
         }
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
-            signature = 31 * signature + group.getChildCount();
             for (int i = 0; i < group.getChildCount(); i++) {
-                signature = 31 * signature + nativeViewSignature(group.getChildAt(i));
+                collectActionIconImages(group.getChildAt(i), best, bestArea);
             }
         }
-        return signature;
     }
 
-    /**
-     * The custom SeekBar is a mirror. The OEM SeekBar never leaves its native
-     * container; final drags are replayed as a direct touch sequence on that view
-     * so Samsung's original OnSeekBarChangeListener still performs the seek.
-     */
+    private static Bitmap snapshotActionDrawable(ImageView source) {
+        Drawable original = source.getDrawable();
+        if (original == null) return null;
+        int intrinsicWidth = original.getIntrinsicWidth();
+        int intrinsicHeight = original.getIntrinsicHeight();
+        int width = intrinsicWidth > 0 ? intrinsicWidth : source.getWidth();
+        int height = intrinsicHeight > 0 ? intrinsicHeight : source.getHeight();
+        width = Math.max(1, Math.min(256, width));
+        height = Math.max(1, Math.min(256, height));
+        Drawable drawable = original;
+        Rect originalBounds = new Rect(original.getBounds());
+        Bitmap bitmap = null;
+        try {
+            Drawable.ConstantState constantState = original.getConstantState();
+            if (constantState != null) {
+                drawable = constantState.newDrawable(source.getResources()).mutate();
+            }
+            bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            drawable.setBounds(0, 0, width, height);
+            drawable.draw(new Canvas(bitmap));
+            return cropTransparentBounds(bitmap);
+        } catch (RuntimeException error) {
+            if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
+            Log.e("SMusicFP", "ACTION_ICON_SNAPSHOT_FAILED source=" + describeView(source), error);
+            return null;
+        } finally {
+            if (drawable == original) original.setBounds(originalBounds);
+        }
+    }
+
+    private static Bitmap cropTransparentBounds(Bitmap bitmap) {
+        if (bitmap == null || bitmap.isRecycled()) return bitmap;
+        int width = bitmap.getWidth();
+        int height = bitmap.getHeight();
+        int left = width;
+        int top = height;
+        int right = -1;
+        int bottom = -1;
+        int[] row = new int[width];
+        for (int y = 0; y < height; y++) {
+            bitmap.getPixels(row, 0, width, 0, y, width, 1);
+            for (int x = 0; x < width; x++) {
+                if (Color.alpha(row[x]) > 12) {
+                    if (x < left) left = x;
+                    if (x > right) right = x;
+                    if (y < top) top = y;
+                    if (y > bottom) bottom = y;
+                }
+            }
+        }
+        if (right < left || bottom < top) return bitmap;
+        int cropWidth = right - left + 1;
+        int cropHeight = bottom - top + 1;
+        if (left == 0 && top == 0 && cropWidth == width && cropHeight == height) return bitmap;
+        Bitmap cropped = Bitmap.createBitmap(bitmap, left, top, cropWidth, cropHeight);
+        if (cropped != bitmap && !bitmap.isRecycled()) bitmap.recycle();
+        return cropped;
+    }
+
+    private static void drawPlaybackGlyph(
+        Canvas canvas, float cx, float cy, boolean isPlaying, int color, float sizeDp
+    ) {
+        float size = dp(canvas.getWidth() > 0 ? activeState.surface.getContext()
+            : activeState.surface.getContext(), sizeDp);
+        // Keep the glyph inside the bright primary disc with a consistent optical center.
+        glyphPlaybackPaint.setColor(color);
+    }
+
     private static void createMirrorSeekBar(PlayerState state, LinearLayout host) {
         SeekBar nativeSeek = state.nativeSeekBar;
         if (nativeSeek == null) return;
