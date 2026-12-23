@@ -1682,19 +1682,32 @@ public final class FullPlayerReplacementExtension {
             ImageView source = findAlbumArtwork(state);
             Drawable drawable = source == null ? null : source.getDrawable();
             if (source != null && drawable != null
-                && (forceArtwork || drawable != state.lastArtworkDrawable
+                && (forceArtwork
+                    || state.lastArtworkTrackGeneration != state.trackGeneration
+                    || drawable != state.lastArtworkDrawable
                     || state.artworkImage.getDrawable() == null)) {
+                int captureGeneration = state.trackGeneration;
                 Bitmap bitmap = snapshotArtwork(source);
-                if (bitmap != null) {
+                if (bitmap != null && state.trackGeneration == captureGeneration) {
                     Bitmap previous = state.lastArtworkBitmap;
                     state.lastArtworkBitmap = bitmap;
                     state.lastArtworkDrawable = drawable;
+                    state.lastArtworkTrackGeneration = captureGeneration;
                     state.artworkImage.setImageBitmap(bitmap);
+                    if (state.artworkBackdropImage != null) {
+                        state.artworkBackdropImage.setImageBitmap(bitmap);
+                    }
                     if (state.backdropImage != null) state.backdropImage.setImageBitmap(bitmap);
                     applyArtworkPalette(state, bitmap);
                     if (previous != null && previous != bitmap && !previous.isRecycled()) {
                         previous.recycle();
                     }
+                    Log.i("SMusicFP", "TRACK_ARTWORK_BOUND generation=" + captureGeneration
+                        + " source=" + describeView(source)
+                        + " drawable=" + drawable.getClass().getName()
+                        + " bitmap=" + bitmap.getWidth() + "x" + bitmap.getHeight());
+                } else if (bitmap != null) {
+                    bitmap.recycle();
                 }
             }
 
@@ -1794,10 +1807,22 @@ public final class FullPlayerReplacementExtension {
         MAIN.post(() -> {
             PlayerState state = activeState;
             if (state == null || !state.active || state.controller.get() != controller) return;
+            state.trackGeneration++;
             state.lastArtworkDrawable = null;
-            scheduleRefresh(state, 160L);
-            scheduleRefresh(state, 420L);
-            scheduleRefresh(state, 850L);
+            state.lastArtworkTrackGeneration = -1;
+            if (state.lastArtworkBitmap != null && !state.lastArtworkBitmap.isRecycled()) {
+                state.lastArtworkBitmap.recycle();
+            }
+            state.lastArtworkBitmap = null;
+            if (state.artworkImage != null) state.artworkImage.setImageDrawable(null);
+            if (state.artworkBackdropImage != null) {
+                state.artworkBackdropImage.setImageDrawable(null);
+            }
+            Log.i("SMusicFP", "TRACK_CHANGED generation=" + state.trackGeneration
+                + "; cleared old cover pending current ViewPager2 item");
+            for (long delay : new long[] {70L, 180L, 340L, 620L, 980L}) {
+                scheduleArtworkRefresh(state, state.trackGeneration, delay);
+            }
         });
     }
 
@@ -1825,12 +1850,17 @@ public final class FullPlayerReplacementExtension {
         });
     }
 
-    private static void scheduleRefresh(PlayerState state, long delay) {
+    private static void scheduleArtworkRefresh(
+        PlayerState state, int expectedGeneration, long delay
+    ) {
         Runnable pending = new Runnable() {
             @Override
             public void run() {
                 state.pending.remove(this);
-                if (state.active && activeState == state) refresh(state, true);
+                if (state.active && activeState == state
+                    && state.trackGeneration == expectedGeneration) {
+                    refresh(state, true);
+                }
             }
         };
         state.pending.add(pending);
@@ -2095,22 +2125,106 @@ public final class FullPlayerReplacementExtension {
     }
 
     private static ImageView findAlbumArtwork(PlayerState state) {
-        View artworkHost = state.nativeArtworkRoot == null
-            ? null : state.nativeArtworkRoot.get();
-        ImageView source = findLargestArtwork(artworkHost);
-        if (source != null) return source;
-
-        // Some Samsung builds place the animated cover in a sibling transition
-        // host rather than inside the pager. Restrict fallback to that known
-        // album-art host; never scan the whole player tree (which can pick avatars).
-        ViewGroup root = state.root.get();
-        if (root != null) {
-            source = findLargestArtwork(root.findViewById(ALBUM_TRANSITION_ID));
+        View pager = state.nativeArtworkRoot == null ? null : state.nativeArtworkRoot.get();
+        View currentPage = findCurrentPagerPage(pager);
+        ImageView source = findLargestArtwork(currentPage);
+        if (source != null) {
+            Log.i("SMusicFP", "ARTWORK_SOURCE currentPagerPage=" + describeView(currentPage)
+                + " image=" + describeView(source));
+            return source;
         }
-        if (source == null) {
-            Log.w(TAG, "No album-art ImageView found inside the Full Player album hosts");
+
+        // Samsung may render a transition-frame cover outside ViewPager2 while the
+        // new page is animating. Use only that dedicated transition host as fallback.
+        ViewGroup root = state.root.get();
+        View transition = root == null ? null : root.findViewById(ALBUM_TRANSITION_ID);
+        source = findLargestArtwork(transition);
+        if (source != null) {
+            Log.i("SMusicFP", "ARTWORK_SOURCE transitionFallback="
+                + describeView(transition) + " image=" + describeView(source));
+        } else {
+            Log.w(TAG, "Current album pager item and album transition host have no active cover");
         }
         return source;
+    }
+
+    private static View findCurrentPagerPage(View pager) {
+        if (pager == null) return null;
+        if (!pager.getClass().getName().contains("ViewPager2")
+            || !(pager instanceof ViewGroup)) return pager;
+
+        Object currentValue = invokeNoArg(pager, "getCurrentItem");
+        if (!(currentValue instanceof Number)) {
+            Log.e("SMusicFP", "ARTWORK_PAGER currentItem unavailable pager="
+                + describeView(pager));
+            return null;
+        }
+        int currentItem = ((Number) currentValue).intValue();
+        ViewGroup pagerGroup = (ViewGroup) pager;
+        View recycler = pagerGroup.getChildCount() > 0 ? pagerGroup.getChildAt(0) : null;
+        Object layoutManager = invokeNoArg(recycler, "getLayoutManager");
+        Object page = invokeWithViewPosition(layoutManager, "findViewByPosition", currentItem);
+        if (page instanceof View && ((View) page).isAttachedToWindow()
+            && ((View) page).getVisibility() == View.VISIBLE) {
+            Log.i("SMusicFP", "ARTWORK_PAGER currentItem=" + currentItem
+                + " page=" + describeView((View) page));
+            return (View) page;
+        }
+
+        // RecyclerView may have not completed layout yet. Match its attached child
+        // to the adapter position instead of taking the largest offscreen cached page.
+        if (recycler instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) recycler;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View child = group.getChildAt(i);
+                Object position = invokeOneArg(recycler, "getChildAdapterPosition", child);
+                if (position instanceof Number
+                    && ((Number) position).intValue() == currentItem
+                    && child.isAttachedToWindow() && child.getVisibility() == View.VISIBLE) {
+                    Log.i("SMusicFP", "ARTWORK_PAGER currentItem=" + currentItem
+                        + " attachedPage=" + describeView(child));
+                    return child;
+                }
+            }
+        }
+
+        Log.i("SMusicFP", "ARTWORK_PAGER current page not laid out yet; currentItem="
+            + currentItem + " recycler=" + describeView(recycler));
+        return null;
+    }
+
+    private static Object invokeWithViewPosition(Object target, String name, int position) {
+        if (target == null) return null;
+        for (Class<?> type = target.getClass(); type != null; type = type.getSuperclass()) {
+            try {
+                Method method = type.getDeclaredMethod(name, int.class);
+                method.setAccessible(true);
+                return method.invoke(target, position);
+            } catch (NoSuchMethodException ignored) {
+            } catch (Throwable error) {
+                Log.w("SMusicFP", "ARTWORK_PAGER_METHOD_FAILED " + name, error);
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static Object invokeOneArg(Object target, String name, Object argument) {
+        if (target == null || argument == null) return null;
+        for (Class<?> type = target.getClass(); type != null; type = type.getSuperclass()) {
+            for (Method method : type.getDeclaredMethods()) {
+                if (!method.getName().equals(name) || method.getParameterTypes().length != 1
+                    || !method.getParameterTypes()[0].isInstance(argument)) continue;
+                try {
+                    method.setAccessible(true);
+                    return method.invoke(target, argument);
+                } catch (Throwable error) {
+                    Log.w("SMusicFP", "ARTWORK_PAGER_METHOD_FAILED " + name, error);
+                    return null;
+                }
+            }
+        }
+        return null;
     }
 
     private static ImageView findLargestArtwork(View view) {
@@ -2125,9 +2239,15 @@ public final class FullPlayerReplacementExtension {
         if (view instanceof ImageView) {
             ImageView image = (ImageView) view;
             long candidateArea = (long) image.getWidth() * (long) image.getHeight();
-            if (image.getVisibility() == View.VISIBLE && image.getDrawable() != null
+            if (image.isShown() && image.isAttachedToWindow()
+                && image.getAlpha() > 0.1f && image.getDrawable() != null
                 && image.getWidth() > 0 && image.getHeight() > 0
                 && candidateArea > area[0]) {
+                Drawable drawable = image.getDrawable();
+                if (drawable instanceof android.graphics.drawable.BitmapDrawable) {
+                    Bitmap candidate = ((android.graphics.drawable.BitmapDrawable) drawable).getBitmap();
+                    if (candidate == null || candidate.isRecycled()) return;
+                }
                 best[0] = image;
                 area[0] = candidateArea;
             }
