@@ -736,6 +736,10 @@ public final class InlineLyricsExtension {
 
         activeRoot = root;
         activeText = nextText;
+        // The replacement Full Player may have registered its external capsule
+        // before this independent lyrics overlay finished attaching. Rebind now
+        // that activeRoot/activeText are authoritative.
+        restoreExternalLyricsTarget();
         FrameLayout overlay = OVERLAYS.get(root);
         if (overlay != null) {
             ensureCardPositionObserver(root, overlayHost, overlay, nextText);
@@ -1069,7 +1073,26 @@ public final class InlineLyricsExtension {
                 rebuildLyricsPanelRows();
                 refreshLyricsPanelArtwork();
             }
+            if (activeRoot != null && !lyricsPanelOpen) {
+                renderCurrentLine();
+                restoreExternalLyricsTarget();
+            }
         });
+        // Lyrics V3 can deliver the model before either UI host has completed its
+        // first layout. Retry the first line render after Samsung's position model
+        // and the replacement target have both settled.
+        MAIN.postDelayed(() -> {
+            if (!lyricsPanelOpen && activeRoot != null) {
+                renderCurrentLine();
+                restoreExternalLyricsTarget();
+            }
+        }, 140L);
+        MAIN.postDelayed(() -> {
+            if (!lyricsPanelOpen && activeRoot != null) {
+                renderCurrentLine();
+                restoreExternalLyricsTarget();
+            }
+        }, 360L);
         MAIN.postDelayed(InlineLyricsExtension::refreshLyricsPanelArtwork, 220L);
     }
 
@@ -2483,30 +2506,50 @@ public final class InlineLyricsExtension {
         return tryPlayerSourceSeek(Math.max(0L, targetMs));
     }
 
+    /**
+     * Uses Samsung Music 16.2.46.0's exact FullPlayer transport controller:
+     * FullPlayer.k.g is com.google.android.material.chip.f and seek(long)
+     * delegates to player.source.v.h(int). This is the same entry point Samsung
+     * uses for transport-level seeking; it does not touch the hidden native SeekBar.
+     */
     private static boolean tryPlayerSourceSeek(long targetMs) {
-        Object repositoryAccessor;
-        Object playerRepository;
-        Object source;
-        try {
-            repositoryAccessor = readStaticField(
-                "com.samsung.android.app.musiclibrary.core.service.v3.a", "b"
-            );
-            playerRepository = readField(repositoryAccessor, "a");
-            source = readField(playerRepository, "b");
-        } catch (Exception error) {
-            Log.w(TAG, "Could not resolve player source for seek", error);
-            return false;
-        }
-
-        Object[] targets = new Object[] { source, playerRepository, repositoryAccessor };
-        String[] preferredNames = new String[] { "seekTo", "seek" };
-        for (Object target : targets) {
-            if (target == null) continue;
-            for (String name : preferredNames) {
-                if (invokeSeekIfPresent(target, name, targetMs)) return true;
+        long bounded = Math.max(0L, Math.min(Integer.MAX_VALUE, targetMs));
+        Object controller = activeFullPlayerController.get();
+        if (controller != null) {
+            try {
+                Object transport = readField(controller, "g");
+                Method seek = findMethod(transport.getClass(), "seek",
+                    new Class<?>[] { long.class });
+                seek.invoke(transport, bounded);
+                Log.i(TAG, "Samsung FullPlayer transport seek(long) dispatched; targetMs="
+                    + bounded + ", transport=" + transport.getClass().getName());
+                return true;
+            } catch (NoSuchFieldException | NoSuchMethodException unavailable) {
+                Log.w(TAG, "FullPlayer transport seek(long) unavailable; trying native source.h(int)",
+                    unavailable);
+            } catch (Throwable error) {
+                Log.e(TAG, "FullPlayer transport seek(long) failed; trying native source.h(int)",
+                    error);
             }
         }
-        return false;
+
+        // Exact fallback from chip.f.seek(long): service-v3.a.b -> player/x.a
+        // -> player/k.b -> player/source/v.h(int).
+        try {
+            Object playerRepository = readStaticField(
+                "com.samsung.android.app.musiclibrary.core.service.v3.a", "b"
+            );
+            Object player = readField(playerRepository, "a");
+            Object source = readField(player, "b");
+            Method seek = findMethod(source.getClass(), "h", new Class<?>[] { int.class });
+            seek.invoke(source, (int) bounded);
+            Log.i(TAG, "Samsung player source.v.h(int) dispatched; targetMs=" + bounded);
+            return true;
+        } catch (Throwable error) {
+            Log.e(TAG, "Samsung FullPlayer transport/source seek unavailable; targetMs="
+                + bounded, error);
+            return false;
+        }
     }
 
     private static boolean invokeSeekIfPresent(Object target, String name, long targetMs) {
@@ -3051,19 +3094,35 @@ public final class InlineLyricsExtension {
      */
     public static void setExternalLyricsTarget(ViewGroup root, TextView target) {
         if (root == null || target == null) return;
+        // Store the target before either overlay has completed attach. Dev65 could
+        // call this before InlineLyricsExtension.activeRoot was assigned; the early
+        // return then lost the only binding attempt and left the capsule empty.
+        externalLyricsRoot = new WeakReference<>(root);
+        externalLyricsTarget = new WeakReference<>(target);
         Runnable bind = () -> bindExternalLyricsTargetOnMain(root, target);
         if (Looper.myLooper() == Looper.getMainLooper()) bind.run();
         else MAIN.post(bind);
+        for (long delay : new long[] {120L, 300L, 620L}) {
+            MAIN.postDelayed(() -> {
+                if (externalLyricsRoot.get() == root
+                    && externalLyricsTarget.get() == target
+                    && activeRoot == root && root.isAttachedToWindow()
+                    && !lyricsPanelOpen) {
+                    bindExternalLyricsTargetOnMain(root, target);
+                }
+            }, delay);
+        }
     }
 
     private static void bindExternalLyricsTargetOnMain(ViewGroup root, TextView target) {
         if (root == null || target == null) return;
-        if (activeRoot != null && activeRoot != root) {
-            Log.i(TAG, "external lyrics bind deferred: activeRoot differs from replacement root");
-            return;
-        }
         externalLyricsRoot = new WeakReference<>(root);
         externalLyricsTarget = new WeakReference<>(target);
+        if (activeRoot == null || activeRoot != root) {
+            Log.i(TAG, "external lyrics target retained until inline lyrics attach; root="
+                + root.getClass().getName());
+            return;
+        }
 
         if (lyricsPanelOpen || isNativeLyricsVisible()) {
             target.setVisibility(View.GONE);
