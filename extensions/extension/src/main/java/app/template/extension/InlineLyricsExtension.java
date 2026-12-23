@@ -792,8 +792,12 @@ public final class InlineLyricsExtension {
             || root.getHeight() <= screenHeight * 0.60f) return false;
 
         View actionAnchor = root.findViewById(LIST_BUTTON_VIEW_ID);
+        // FullPlayerReplacementExtension intentionally makes the original
+        // list_button INVISIBLE after wiring its custom Queue mirror. Visibility
+        // is therefore not a readiness signal here; the native anchor keeps its
+        // measured bounds and is valid as long as its geometry is laid out in the
+        // expanded player area.
         return actionAnchor != null
-            && actionAnchor.getVisibility() == View.VISIBLE
             && actionAnchor.isLaidOut()
             && actionAnchor.getHeight() > 0
             && actionAnchor.getTop() > 0;
