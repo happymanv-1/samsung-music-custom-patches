@@ -97,7 +97,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: dev57-structural-full-player-replacement-mpp
-          path: patches/build/libs/patches-1.0.0-dev.56.mpp
+          path: patches/build/libs/patches-1.0.0-dev.57.mpp
           if-no-files-found: error
           retention-days: 7
 
