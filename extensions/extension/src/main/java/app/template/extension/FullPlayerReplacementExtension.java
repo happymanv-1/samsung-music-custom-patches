@@ -1,7 +1,10 @@
 package app.template.extension;
 
+import android.app.Activity;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
@@ -12,6 +15,8 @@ import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.RectF;
 import android.graphics.Rect;
+import android.graphics.RadialGradient;
+import android.graphics.Shader;
 import android.graphics.drawable.ClipDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -20,6 +25,9 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.media.MediaMetadata;
+import android.net.Uri;
+import android.text.TextUtils;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -27,14 +35,19 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.ViewOutlineProvider;
+import android.view.ViewTreeObserver;
+import android.view.Window;
+import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.ListView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
+import java.io.InputStream;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -46,6 +59,8 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.regex.Pattern;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Replaces the native Full Player content area while preserving Samsung's real
@@ -59,6 +74,10 @@ import java.util.regex.Pattern;
 public final class FullPlayerReplacementExtension {
     private static final String TAG = "FullPlayerReplacement";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final ExecutorService ARTWORK_EXECUTOR =
+        Executors.newSingleThreadExecutor();
+    private static final Map<Object, Object> LATEST_METADATA_BY_CONTROLLER =
+        new WeakHashMap<>();
     private static final int CONTROLLER_ROOT_ID = 0x7f0b01b7;
     private static final int BACKGROUND_CONTAINER_ID = 0x7f0b00c7;
     private static final int NAVIGATION_BAR_BG_ID = 0x7f0b03fa;
@@ -111,6 +130,16 @@ public final class FullPlayerReplacementExtension {
         }
     }
 
+    private static final class BackgroundRecord {
+        final View view;
+        final Drawable background;
+
+        BackgroundRecord(View view) {
+            this.view = view;
+            this.background = view.getBackground();
+        }
+    }
+
     private static final class PlayerState {
         final WeakReference<Object> controller;
         final WeakReference<ViewGroup> sceneHost;
@@ -122,6 +151,7 @@ public final class FullPlayerReplacementExtension {
         final ArrayList<NativeActionMirror> actionMirrors = new ArrayList<>();
         final ArrayList<HiddenViewRecord> hiddenViews = new ArrayList<>();
         final ArrayList<ToolbarTintRecord> toolbarTintRecords = new ArrayList<>();
+        final ArrayList<BackgroundRecord> backgroundRecords = new ArrayList<>();
         final ArrayList<Runnable> pending = new ArrayList<>();
         final ArrayList<WeakReference<TextView>> nativeTimeLabels = new ArrayList<>();
 
@@ -132,6 +162,7 @@ public final class FullPlayerReplacementExtension {
         FrameLayout artworkCard;
         ImageView artworkBackdropImage;
         ImageView artworkImage;
+        AmbientGlowView ambientGlow;
         TextView title;
         TextView artist;
         FrameLayout lyricsCard;
@@ -146,13 +177,32 @@ public final class FullPlayerReplacementExtension {
         long seekSyncHoldUntilUptimeMs;
         Boolean isPlaying;
         boolean playbackStateKnown;
+        Boolean isFavorite;
+        boolean favoriteOverridePending;
+        boolean favoriteOverrideValue;
+        long favoriteOverrideUntilUptimeMs;
         int trackGeneration;
         int lastArtworkTrackGeneration = -1;
         Drawable lastArtworkDrawable;
         Bitmap lastArtworkBitmap;
-        int artworkAccentColor = Color.rgb(38, 133, 154);
+        String requestedArtworkUri;
+        long currentAudioId = -1L;
+        boolean hasRealArtwork;
+        int artworkAccentColor = Color.rgb(74, 77, 84);
+        int artworkMutedColor = Color.rgb(39, 43, 51);
         int topInsetPx;
         View.OnLayoutChangeListener rootLayoutListener;
+        ViewTreeObserver.OnGlobalLayoutListener sceneLayoutListener;
+        boolean queueLayerActive;
+        View backgroundContainer;
+        Drawable originalRootBackground;
+        Drawable originalBackgroundContainerBackground;
+        Window originalWindow;
+        int originalStatusBarColor;
+        int originalNavigationBarColor;
+        int originalSystemUiVisibility;
+        int originalWindowFlags;
+        boolean windowBarsChanged;
         Runnable ticker;
         boolean active = true;
         boolean refreshing;
@@ -168,6 +218,55 @@ public final class FullPlayerReplacementExtension {
             this.sceneHost = new WeakReference<>(sceneHost);
             this.root = new WeakReference<>(root);
             this.contentRoot = new WeakReference<>(contentRoot);
+        }
+    }
+
+    /** Animated but intentionally low-contrast radial ambient light. */
+    private static final class AmbientGlowView extends View {
+        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private int primary = Color.rgb(94, 82, 62);
+        private int muted = Color.rgb(51, 41, 38);
+
+        AmbientGlowView(Context context) {
+            super(context);
+            setClickable(false);
+            setFocusable(false);
+            setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        void setPalette(int primaryColor, int mutedColor) {
+            primary = primaryColor;
+            muted = mutedColor;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            if (getVisibility() != View.VISIBLE || getWidth() <= 0 || getHeight() <= 0) return;
+            float w = getWidth();
+            float h = getHeight();
+            float t = (SystemClock.uptimeMillis() % 42000L) / 42000.0f;
+            float phaseB = (float) (Math.sin((t + 0.37f) * Math.PI * 2.0) * 0.5 + 0.5);
+            float ax = w * (0.18f + 0.50f * t);
+            float ay = h * (0.34f + 0.08f * Math.sin(t * Math.PI * 2.0));
+            float ar = Math.max(w, h) * 0.58f;
+            glowPaint.setShader(new RadialGradient(ax, ay, ar,
+                new int[] { Color.argb(34, Color.red(primary), Color.green(primary), Color.blue(primary)),
+                    Color.argb(0, Color.red(primary), Color.green(primary), Color.blue(primary)) },
+                new float[] { 0.0f, 1.0f }, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, w, h, glowPaint);
+
+            float bx = w * (0.78f - 0.24f * t);
+            float by = h * (0.70f + 0.06f * Math.sin((t + 0.37f) * Math.PI * 2.0));
+            float br = Math.max(w, h) * (0.50f + 0.06f * phaseB);
+            glowPaint.setShader(new RadialGradient(bx, by, br,
+                new int[] { Color.argb(28, Color.red(muted), Color.green(muted), Color.blue(muted)),
+                    Color.argb(0, Color.red(muted), Color.green(muted), Color.blue(muted)) },
+                new float[] { 0.0f, 1.0f }, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, w, h, glowPaint);
+            glowPaint.setShader(null);
+            if (isAttachedToWindow()) postInvalidateDelayed(72L);
         }
     }
 
