@@ -57,6 +57,7 @@ public final class FullPlayerReplacementExtension {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final int CONTROLLER_ROOT_ID = 0x7f0b01b7;
     private static final int BACKGROUND_CONTAINER_ID = 0x7f0b00c7;
+    private static final int NAVIGATION_BAR_BG_ID = 0x7f0b03fa;
 
     private static final int ALBUM_PAGER_ID = 0x7f0b02b3;
     private static final int ALBUM_TRANSITION_ID = 0x7f0b007e;
@@ -339,6 +340,8 @@ public final class FullPlayerReplacementExtension {
         // that parent can also own the native collapse/EQ/More toolbar.
         hideNative(state, albumPager);
         hideNative(state, root.findViewById(ALBUM_TRANSITION_ID));
+        // Let the art-derived surface show through behind the transparent gesture bar.
+        hideNative(state, root.findViewById(NAVIGATION_BAR_BG_ID));
         hideNative(state, titleSource);
         hideNative(state, artistSource);
         for (WeakReference<TextView> timeLabel : state.nativeTimeLabels) {
