@@ -1047,13 +1047,18 @@ public final class FullPlayerReplacementExtension {
         ));
         mirror.syncFromNative(true);
 
-        View finalClickTarget = clickTarget;
+        View initialClickTarget = clickTarget;
         slot.setOnClickListener(v -> {
-            boolean clicked = performNativeAction(state, nativeView, finalClickTarget);
+            // Resolve again at click time because Samsung may install the action
+            // listener after the Full Player transition finishes.
+            View liveClickTarget = findNativeClickTarget(nativeView, state.root.get());
+            if (liveClickTarget == null) liveClickTarget = initialClickTarget;
+            boolean clicked = performNativeAction(state, nativeView, liveClickTarget);
             Log.i("SMusicFP", "NATIVE_ACTION_CLICK id=0x"
                 + Integer.toHexString(nativeView.getId())
                 + " source=" + describeView(nativeView)
-                + " owner=" + describeView(finalClickTarget)
+                + " initialOwner=" + describeView(initialClickTarget)
+                + " liveOwner=" + describeView(liveClickTarget)
                 + " result=" + clicked);
             if (playPause && clicked) {
                 state.isPlaying = !Boolean.TRUE.equals(state.isPlaying);
@@ -1828,6 +1833,7 @@ public final class FullPlayerReplacementExtension {
             if (state.artworkBackdropImage != null) {
                 state.artworkBackdropImage.setImageDrawable(null);
             }
+            if (state.backdropImage != null) state.backdropImage.setImageDrawable(null);
             Log.i("SMusicFP", "TRACK_CHANGED generation=" + state.trackGeneration
                 + "; cleared old cover pending current ViewPager2 item");
             for (long delay : new long[] {70L, 180L, 340L, 620L, 980L}) {
