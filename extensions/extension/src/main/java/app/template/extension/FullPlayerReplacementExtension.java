@@ -2738,6 +2738,93 @@ public final class FullPlayerReplacementExtension {
         return null;
     }
 
+    /**
+     * Layouts the player surface as the last child of the outer scene host, aligned
+     * to controller_root and clipped below the Samsung toolbar. The outer host is a
+     * ContentFrameLayout/FrameLayout on the supported player scene.
+     */
+    private static ViewGroup.LayoutParams createSceneHostLayoutParams(
+        Context context, ViewGroup sceneHost, ViewGroup controllerRoot, int topInsetPx
+    ) {
+        if (sceneHost == null || controllerRoot == null) {
+            Log.e("SMusicFP", "BODY_OVERLAY_PARAMS missing sceneHost/controllerRoot");
+            return null;
+        }
+        int[] hostLocation = new int[2];
+        int[] rootLocation = new int[2];
+        sceneHost.getLocationInWindow(hostLocation);
+        controllerRoot.getLocationInWindow(rootLocation);
+        int left = rootLocation[0] - hostLocation[0];
+        int top = rootLocation[1] - hostLocation[1] + Math.max(0, topInsetPx);
+        int bottomSpace = dp(context, 6);
+        int width = Math.min(controllerRoot.getWidth(), sceneHost.getWidth() - left);
+        int height = Math.min(
+            controllerRoot.getHeight() - Math.max(0, topInsetPx) - bottomSpace,
+            sceneHost.getHeight() - top
+        );
+        if (left < 0 || top < 0 || width <= 0 || height <= 0) {
+            Log.e("SMusicFP", "BODY_OVERLAY_PARAMS invalid geometry left=" + left
+                + " top=" + top + " width=" + width + " height=" + height
+                + " host=" + describeView(sceneHost)
+                + " root=" + describeView(controllerRoot));
+            return null;
+        }
+
+        if (sceneHost instanceof FrameLayout) {
+            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                width, height, Gravity.TOP | Gravity.START
+            );
+            params.leftMargin = left;
+            params.topMargin = top;
+            params.rightMargin = Math.max(0, sceneHost.getWidth() - left - width);
+            params.bottomMargin = Math.max(0, sceneHost.getHeight() - top - height);
+            Log.i("SMusicFP", "BODY_OVERLAY_PARAMS FrameLayout alignedToControllerRoot"
+                + " left=" + left + " top=" + top
+                + " width=" + width + " height=" + height);
+            return params;
+        }
+
+        if (isConstraintLayoutContainer(sceneHost)) {
+            try {
+                Class<?> paramsClass = findConstraintLayoutParamsClass(sceneHost);
+                if (paramsClass == null) {
+                    Log.e("SMusicFP", "BODY_OVERLAY_PARAMS no ConstraintLayout params class");
+                    return null;
+                }
+                Constructor<?> constructor = paramsClass.getConstructor(int.class, int.class);
+                ViewGroup.LayoutParams params = (ViewGroup.LayoutParams) constructor.newInstance(
+                    width, height
+                );
+                setConstraint(params, "leftToLeft", 0);
+                setConstraint(params, "topToTop", 0);
+                if (params instanceof ViewGroup.MarginLayoutParams) {
+                    ViewGroup.MarginLayoutParams margins =
+                        (ViewGroup.MarginLayoutParams) params;
+                    margins.leftMargin = left;
+                    margins.topMargin = top;
+                    margins.rightMargin = Math.max(0, sceneHost.getWidth() - left - width);
+                    margins.bottomMargin = Math.max(0, sceneHost.getHeight() - top - height);
+                }
+                Log.i("SMusicFP", "BODY_OVERLAY_PARAMS ConstraintLayout alignedToControllerRoot"
+                    + " left=" + left + " top=" + top
+                    + " width=" + width + " height=" + height);
+                return params;
+            } catch (Throwable error) {
+                Log.e("SMusicFP", "BODY_OVERLAY_PARAMS ConstraintLayout failed", error);
+                return null;
+            }
+        }
+
+        ViewGroup.MarginLayoutParams params = new ViewGroup.MarginLayoutParams(width, height);
+        params.leftMargin = left;
+        params.topMargin = top;
+        params.rightMargin = Math.max(0, sceneHost.getWidth() - left - width);
+        params.bottomMargin = Math.max(0, sceneHost.getHeight() - top - height);
+        Log.w("SMusicFP", "BODY_OVERLAY_PARAMS generic MarginLayoutParams host="
+            + sceneHost.getClass().getName());
+        return params;
+    }
+
     private static Class<?> findConstraintLayoutParamsClass(ViewGroup parent) {
         // Prefer the actual LayoutParams class already used by this Samsung parent.
         for (int i = 0; i < parent.getChildCount(); i++) {
