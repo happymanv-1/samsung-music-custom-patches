@@ -2281,6 +2281,10 @@ public final class LibraryThemeRefinementExtension {
         return method.invoke(receiver, args);
     }
 
+    private static int dp(Context context, int value) {
+        return Math.round(value * context.getResources().getDisplayMetrics().density);
+    }
+
     private static int dp(View view, int value) {
         return Math.round(value * view.getResources().getDisplayMetrics().density);
     }
