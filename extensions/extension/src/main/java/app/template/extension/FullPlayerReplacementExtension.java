@@ -461,7 +461,6 @@ public final class FullPlayerReplacementExtension {
         hideNative(state, root.findViewById(QUEUE_ID));
         hideNative(state, root.findViewById(FAVORITE_ID));
         hideNative(state, root.findViewById(ADD_PLAYLIST_ID));
-        hideNative(state, root.findViewById(ADD_PLAYLIST_ID));
         hideNative(state, root.findViewById(SHUFFLE_ID));
         hideNative(state, root.findViewById(PREVIOUS_ID));
         hideNative(state, root.findViewById(PLAY_PAUSE_ID));
@@ -559,11 +558,17 @@ public final class FullPlayerReplacementExtension {
     private static boolean buildReplacementSurface(
         PlayerState state, ViewGroup root, ViewGroup contentRoot
     ) {
+        Log.i("SMusicFP", "SURFACE_BUILD_BEGIN root=" + describeView(root)
+            + " contentRoot=" + describeView(contentRoot)
+            + " topInsetPx=" + state.topInsetPx
+            + " childCount=" + contentRoot.getChildCount());
         Context context = root.getContext();
         FrameLayout surface = new FrameLayout(context);
         // Samsung applies ConstraintSet to controller_root during scene transitions.
         surface.setId(View.generateViewId());
         surface.setClipChildren(false);
+        Log.i("SMusicFP", "SURFACE_NEW id=0x" + Integer.toHexString(surface.getId())
+            + " generatedId=true");
         surface.setClipToPadding(false);
         surface.setBackgroundColor(Color.TRANSPARENT);
         surface.setClickable(false);
@@ -832,15 +837,54 @@ public final class FullPlayerReplacementExtension {
 
         state.lyricsCard.setVisibility(View.GONE);
 
-        // Attach the completed replacement surface to the measured native content
-        // container. This direct child has a generated ID for Samsung ConstraintSet.
+        // A full-size surface is required; any unresolved params abort before
+        // OEM views are hidden so the stock player remains recoverable.
         ViewGroup.LayoutParams surfaceParams =
             createSurfaceLayoutParams(context, contentRoot, state.topInsetPx);
         if (surfaceParams == null) {
-            Log.w(TAG, "Replacement skipped: could not create safe content-root layout params");
+            Log.e("SMusicFP", "SURFACE_ADD_ABORT layoutParams=null parent="
+                + describeView(contentRoot));
             return false;
         }
-        contentRoot.addView(surface, surfaceParams);
+        surface.setVisibility(View.VISIBLE);
+        surface.setAlpha(1.0f);
+        surface.addOnLayoutChangeListener((view, left, top, right, bottom,
+            oldLeft, oldTop, oldRight, oldBottom) -> {
+                if (right - left > 0 && bottom - top > 0
+                    && (right - left != oldRight - oldLeft
+                        || bottom - top != oldBottom - oldTop)) {
+                    Log.i("SMusicFP", "SURFACE_MEASURED width=" + (right - left)
+                        + " height=" + (bottom - top)
+                        + " visibility=" + view.getVisibility()
+                        + " parent=" + describeView((View) view.getParent()));
+                }
+            });
+        Log.i("SMusicFP", "SURFACE_ADD_REQUEST parent=" + describeView(contentRoot)
+            + " paramsClass=" + surfaceParams.getClass().getName()
+            + " params=" + surfaceParams.width + "x" + surfaceParams.height
+            + " topInsetPx=" + state.topInsetPx
+            + " requestedVisibility=" + surface.getVisibility());
+        try {
+            contentRoot.addView(surface, surfaceParams);
+        } catch (Throwable addError) {
+            Log.e("SMusicFP", "SURFACE_ADD_EXCEPTION parent="
+                + describeView(contentRoot) + " params=" + describeLayoutParams(surface),
+                addError);
+            throw addError;
+        }
+        if (surface.getParent() != contentRoot) {
+            Log.e("SMusicFP", "SURFACE_ADD_FAILED actualParent="
+                + describeView((View) surface.getParent())
+                + " intendedParent=" + describeView(contentRoot));
+            return false;
+        }
+        Log.i("SMusicFP", "SURFACE_ADD_OK parentChildCount=" + contentRoot.getChildCount()
+            + " childIndex=" + contentRoot.indexOfChild(surface)
+            + " surface=" + describeView(surface)
+            + " lp=" + describeLayoutParams(surface));
+        surface.post(() -> Log.i("SMusicFP", "SURFACE_POST_LAYOUT surface="
+            + describeView(surface) + " lp=" + describeLayoutParams(surface)
+            + " parent=" + describeView(contentRoot)));
         return true;
     }
 
@@ -981,7 +1025,8 @@ public final class FullPlayerReplacementExtension {
             try {
                 next = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
             } catch (RuntimeException error) {
-                Log.w(TAG, "Could not allocate a native action icon snapshot", error);
+                Log.e("SMusicFP", "ACTION_MIRROR_BITMAP_ALLOC_FAILED target="
+                    + describeView(target), error);
                 return;
             }
             int oldVisibility = target.getVisibility();
@@ -993,7 +1038,8 @@ public final class FullPlayerReplacementExtension {
                 target.draw(new Canvas(next));
             } catch (RuntimeException error) {
                 if (!next.isRecycled()) next.recycle();
-                Log.w(TAG, "Could not mirror a native Samsung action icon", error);
+                Log.e("SMusicFP", "ACTION_MIRROR_DRAW_FAILED target="
+                    + describeView(target), error);
                 return;
             } finally {
                 target.setAlpha(oldAlpha);
@@ -1175,9 +1221,15 @@ public final class FullPlayerReplacementExtension {
      * lyrics capsule nor any custom controls can remain over the Mini Player.
      */
     private static void updateExpandedVisibility(PlayerState state) {
-        if (state == null || !state.active || state.surface == null) return;
+        if (state == null || !state.active || state.surface == null) {
+            Log.i("SMusicFP", "VISIBILITY_SKIP state/surface unavailable");
+            return;
+        }
         ViewGroup root = state.root.get();
-        if (root == null) return;
+        if (root == null) {
+            Log.e("SMusicFP", "VISIBILITY_SKIP controller_root was collected");
+            return;
+        }
         int screenHeight = root.getResources().getDisplayMetrics().heightPixels;
         boolean expanded = root.isAttachedToWindow()
             && root.getPaddingTop() == 0
@@ -1187,6 +1239,14 @@ public final class FullPlayerReplacementExtension {
         if (state.surface.getVisibility() != wanted) {
             state.surface.setVisibility(wanted);
         }
+        Log.i("SMusicFP", "SURFACE_VISIBILITY expanded=" + expanded
+            + " rootHeight=" + root.getHeight()
+            + " screenHeight=" + screenHeight
+            + " paddingTop=" + root.getPaddingTop()
+            + " attached=" + root.isAttachedToWindow()
+            + " visibility=" + state.surface.getVisibility()
+            + " size=" + state.surface.getWidth() + "x" + state.surface.getHeight()
+            + " z=" + state.surface.getZ());
     }
 
     private static void refresh(PlayerState state, boolean forceArtwork) {
@@ -1238,7 +1298,7 @@ public final class FullPlayerReplacementExtension {
                 );
             }
         } catch (RuntimeException error) {
-            Log.w(TAG, "Replacement refresh failed", error);
+            Log.e("SMusicFP", "REPLACEMENT_REFRESH_FAILED", error);
         } finally {
             state.refreshing = false;
         }
@@ -1449,15 +1509,38 @@ public final class FullPlayerReplacementExtension {
     private static ViewGroup findSafeContentContainer(
         ViewGroup root, ViewGroup candidate
     ) {
-        if (candidate == null) return null;
-        String name = candidate.getClass().getName();
-        if (candidate instanceof FrameLayout || name.contains("ConstraintLayout")) {
-            return candidate;
+        if (candidate == null) {
+            Log.e("SMusicFP", "CONTENT_ROOT_LOOKUP candidate=null root=" + describeView(root));
+            return null;
         }
-        // Do not fall back to the outer scene host: hiding that branch could also
-        // hide the native toolbar. A non-overlay-capable content parent is a safe
-        // no-op rather than a risky hierarchy rewrite.
+        String candidateClass = candidate.getClass().getName();
+        boolean frame = candidate instanceof FrameLayout;
+        boolean constraint = isConstraintLayoutContainer(candidate);
+        Log.i("SMusicFP", "CONTENT_ROOT_CANDIDATE class=" + candidateClass
+            + " frameLayout=" + frame + " constraintLayout=" + constraint
+            + " geometry=" + describeView(candidate));
+        if (frame || constraint) return candidate;
+
+        // The OEM root is a OneUiConstraintLayout subclass on supported devices.
+        // Fall back to the controller_root only if it is itself a supported container.
+        if (root != candidate
+            && (root instanceof FrameLayout || isConstraintLayoutContainer(root))) {
+            Log.w("SMusicFP", "CONTENT_ROOT_FALLBACK from=" + candidateClass
+                + " to controller_root=" + describeView(root));
+            return root;
+        }
+        Log.e("SMusicFP", "CONTENT_ROOT_UNSUPPORTED candidate="
+            + candidateClass + " root=" + describeView(root));
         return null;
+    }
+
+    private static boolean isConstraintLayoutContainer(ViewGroup group) {
+        Class<?> type = group == null ? null : group.getClass();
+        while (type != null) {
+            if (type.getName().contains("ConstraintLayout")) return true;
+            type = type.getSuperclass();
+        }
+        return false;
     }
 
     private static boolean isDescendant(ViewGroup ancestor, View view) {
@@ -1606,7 +1689,7 @@ public final class FullPlayerReplacementExtension {
             return bitmap;
         } catch (RuntimeException error) {
             if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
-            Log.w(TAG, "Album-art drawable snapshot failed; using measured ImageView", error);
+            Log.e("SMusicFP", "ALBUM_ART_SNAPSHOT_FAILED; attempting measured ImageView", error);
             int width = Math.max(1, source.getWidth());
             int height = Math.max(1, source.getHeight());
             try {
@@ -1621,7 +1704,7 @@ public final class FullPlayerReplacementExtension {
                 return bitmap;
             } catch (RuntimeException fallbackError) {
                 if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
-                Log.w(TAG, "Album-art fallback snapshot failed", fallbackError);
+                Log.e("SMusicFP", "ALBUM_ART_FALLBACK_SNAPSHOT_FAILED", fallbackError);
                 return null;
             }
         } finally {
@@ -1646,7 +1729,7 @@ public final class FullPlayerReplacementExtension {
             Method setEffect = View.class.getMethod("setRenderEffect", effectClass);
             setEffect.invoke(view, effect);
         } catch (Throwable error) {
-            Log.w(TAG, "Hardware blur unavailable; retaining palette gradient background", error);
+            Log.e("SMusicFP", "BLUR_EFFECT_FAILED; using palette gradient", error);
         }
     }
 
@@ -1792,21 +1875,45 @@ public final class FullPlayerReplacementExtension {
     private static ViewGroup.LayoutParams createSurfaceLayoutParams(
         Context context, ViewGroup parent, int topInsetPx
     ) {
-        String parentName = parent.getClass().getName();
-        if (parentName.contains("ConstraintLayout")) {
+        if (parent == null) {
+            Log.e("SMusicFP", "LAYOUT_PARAMS parent=null");
+            return null;
+        }
+
+        if (parent instanceof FrameLayout) {
+            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.TOP | Gravity.START
+            );
+            params.topMargin = topInsetPx;
+            params.bottomMargin = dp(context, 6);
+            Log.i("SMusicFP", "LAYOUT_PARAMS FrameLayout MATCH_PARENTxMATCH_PARENT"
+                + " marginsTop=" + params.topMargin
+                + " marginsBottom=" + params.bottomMargin);
+            return params;
+        }
+
+        if (isConstraintLayoutContainer(parent)) {
             try {
-                // ConstraintLayout does not position MATCH_PARENT children like
-                // FrameLayout. Use MATCH_CONSTRAINT plus four parent anchors.
-                // Reflection avoids a compile-time dependency on Samsung's
-                // bundled ConstraintLayout version inside the extension module.
-                ClassLoader loader = parent.getClass().getClassLoader();
-                Class<?> paramsClass = Class.forName(
-                    "androidx.constraintlayout.widget.ConstraintLayout$LayoutParams",
-                    true, loader
+                Class<?> paramsClass = findConstraintLayoutParamsClass(parent);
+                if (paramsClass == null) {
+                    Log.e("SMusicFP", "LAYOUT_PARAMS no ConstraintLayout.LayoutParams class"
+                        + " parent=" + describeView(parent)
+                        + " children=" + parent.getChildCount());
+                    return new ViewGroup.MarginLayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    );
+                }
+                Constructor<?> constructor =
+                    paramsClass.getConstructor(int.class, int.class);
+                ViewGroup.LayoutParams params = (ViewGroup.LayoutParams) constructor.newInstance(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
                 );
-                Constructor<?> constructor = paramsClass.getConstructor(int.class, int.class);
-                ViewGroup.LayoutParams params =
-                    (ViewGroup.LayoutParams) constructor.newInstance(0, 0);
+                params.width = ViewGroup.LayoutParams.MATCH_PARENT;
+                params.height = ViewGroup.LayoutParams.MATCH_PARENT;
                 setConstraint(params, "leftToLeft", 0);
                 setConstraint(params, "rightToRight", 0);
                 setConstraint(params, "topToTop", 0);
@@ -1817,26 +1924,57 @@ public final class FullPlayerReplacementExtension {
                     margins.topMargin = topInsetPx;
                     margins.bottomMargin = dp(context, 6);
                 }
+                Log.i("SMusicFP", "LAYOUT_PARAMS ConstraintLayout class="
+                    + params.getClass().getName()
+                    + " MATCH_PARENTxMATCH_PARENT"
+                    + " marginsTop=" + topInsetPx
+                    + " marginsBottom=" + dp(context, 6));
                 return params;
             } catch (Throwable error) {
-                Log.e(TAG, "Could not create anchored ConstraintLayout params", error);
-                return null;
+                Log.e("SMusicFP", "LAYOUT_PARAMS ConstraintLayout creation failed; "
+                    + "using MATCH_PARENT generic params parent=" + describeView(parent), error);
+                return new ViewGroup.MarginLayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                );
             }
         }
 
-        if (parent instanceof FrameLayout) {
-            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                Gravity.TOP | Gravity.START
-            );
-            params.topMargin = topInsetPx;
-            params.bottomMargin = dp(context, 6);
-            return params;
-        }
-
-        // findSafeContentContainer() limits this path to supported parents.
+        Log.e("SMusicFP", "LAYOUT_PARAMS unsupported parent=" + describeView(parent));
         return null;
+    }
+
+    private static Class<?> findConstraintLayoutParamsClass(ViewGroup parent) {
+        // Prefer the actual LayoutParams class already used by this Samsung parent.
+        for (int i = 0; i < parent.getChildCount(); i++) {
+            View child = parent.getChildAt(i);
+            ViewGroup.LayoutParams childParams = child.getLayoutParams();
+            if (childParams == null) continue;
+            Class<?> type = childParams.getClass();
+            while (type != null) {
+                if (type.getName().endsWith("ConstraintLayout$LayoutParams")) {
+                    return childParams.getClass();
+                }
+                type = type.getSuperclass();
+            }
+        }
+        try {
+            return Class.forName(
+                "androidx.constraintlayout.widget.ConstraintLayout$LayoutParams",
+                true, parent.getClass().getClassLoader()
+            );
+        } catch (ClassNotFoundException ignored) {
+            try {
+                return Class.forName(
+                    "androidx.constraintlayout.widget.ConstraintLayout$LayoutParams",
+                    true, FullPlayerReplacementExtension.class.getClassLoader()
+                );
+            } catch (ClassNotFoundException missing) {
+                Log.e("SMusicFP", "LAYOUT_PARAMS ConstraintLayout params class not on classpath",
+                    missing);
+                return null;
+            }
+        }
     }
 
     private static void setConstraint(Object params, String fieldName, int value)
