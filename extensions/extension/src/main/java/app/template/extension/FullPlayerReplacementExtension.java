@@ -1501,7 +1501,20 @@ public final class FullPlayerReplacementExtension {
         surface.setFocusable(false);
         state.surface = surface;
 
-        // Full-screen blurred cover and tinted scrim render behind the unchanged OEM toolbar.
+        // Full-height album-derived background is a sibling of the body surface.
+        // It spans controller_root from y=0, below player_toolbar and above the OEM
+        // background_container/background_view layers; it never receives touches.
+        FrameLayout backdropLayer = new FrameLayout(context);
+        backdropLayer.setClipChildren(false);
+        backdropLayer.setClipToPadding(false);
+        backdropLayer.setBackgroundColor(Color.TRANSPARENT);
+        backdropLayer.setClickable(false);
+        backdropLayer.setFocusable(false);
+        backdropLayer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        backdropLayer.setElevation(0.0f);
+        backdropLayer.setTranslationZ(0.0f);
+        state.backdropLayer = backdropLayer;
+
         ImageView backdrop = new ImageView(context);
         backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
         backdrop.setClickable(false);
@@ -1509,7 +1522,7 @@ public final class FullPlayerReplacementExtension {
         backdrop.setAlpha(0.42f);
         applyBlurEffectCompat(backdrop, dp(context, 54));
         state.backdropImage = backdrop;
-        surface.addView(backdrop, new FrameLayout.LayoutParams(
+        backdropLayer.addView(backdrop, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
         ));
@@ -1521,7 +1534,7 @@ public final class FullPlayerReplacementExtension {
             state.artworkAccentColor, state.artworkMutedColor
         ));
         state.backdropScrim = scrim;
-        surface.addView(scrim, new FrameLayout.LayoutParams(
+        backdropLayer.addView(scrim, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
         ));
@@ -1529,7 +1542,7 @@ public final class FullPlayerReplacementExtension {
         AmbientGlowView ambient = new AmbientGlowView(context);
         ambient.setPalette(state.artworkAccentColor, state.artworkMutedColor);
         state.ambientGlow = ambient;
-        surface.addView(ambient, new FrameLayout.LayoutParams(
+        backdropLayer.addView(ambient, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
         ));
@@ -1553,7 +1566,7 @@ public final class FullPlayerReplacementExtension {
         column.setClipToPadding(false);
         column.setPadding(
             dp(context, 18),
-            dp(context, 10),
+            dp(context, 4),
             dp(context, 18),
             dp(context, 22)
         );
@@ -1629,11 +1642,13 @@ public final class FullPlayerReplacementExtension {
             FrameLayout.LayoutParams.MATCH_PARENT,
             Gravity.CENTER
         );
-        cardParams.setMargins(dp(context, 12), dp(context, 12),
-            dp(context, 12), dp(context, 12));
+        // 4dp column top padding + 10dp card clearance = 14dp below toolbar.
+        // Keep horizontal halo room and a smaller bottom margin for the larger cover.
+        cardParams.setMargins(dp(context, 12), dp(context, 10),
+            dp(context, 12), dp(context, 4));
         artworkFrame.addView(artworkCard, cardParams);
         column.addView(artworkFrame, new LinearLayout.LayoutParams(
-            dp(context, 324), dp(context, 324)
+            dp(context, 324), dp(context, 314)
         ));
 
         // Bidi-aware centered title and artist.
@@ -1827,6 +1842,33 @@ public final class FullPlayerReplacementExtension {
 
         // A full-size surface is required; any unresolved params abort before
         // OEM views are hidden so the stock player remains recoverable.
+        View toolbar = root.findViewById(PLAYER_TOOLBAR_ID);
+        View nativeBackgroundView = root.findViewById(BACKGROUND_VIEW_ID);
+        int backdropIndex = findBackdropInsertionIndex(
+            stackHost, toolbar, backgroundContainer, nativeBackgroundView
+        );
+        ViewGroup.LayoutParams backdropParams =
+            createSurfaceLayoutParams(context, stackHost, 0);
+        if (backdropIndex < 0 || backdropParams == null) {
+            Log.e(TAG, "BACKDROP_LAYER_ABORT no safe slot for shared toolbar background"
+                + " host=" + describeView(stackHost)
+                + " toolbar=" + describeView(toolbar)
+                + " backgroundView=" + describeView(nativeBackgroundView));
+            return false;
+        }
+        if (backdropParams instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams margins =
+                (ViewGroup.MarginLayoutParams) backdropParams;
+            margins.topMargin = 0;
+            margins.bottomMargin = 0;
+        }
+        FrameLayout.LayoutParams surfaceBackdropParams = backdropParams
+            instanceof FrameLayout.LayoutParams
+                ? (FrameLayout.LayoutParams) backdropParams : null;
+        if (surfaceBackdropParams != null) {
+            surfaceBackdropParams.gravity = Gravity.TOP | Gravity.START;
+        }
+
         ViewGroup.LayoutParams surfaceParams =
             createSurfaceLayoutParams(context, stackHost, state.topInsetPx);
         if (surfaceParams == null) {
@@ -1847,6 +1889,30 @@ public final class FullPlayerReplacementExtension {
                         + " parent=" + describeView((View) view.getParent()));
                 }
             });
+        // Add the non-interactive background at the actual shared parent's origin.
+        // Child order is after the OEM background layers and immediately before the
+        // Toolbar branch, keeping icons/menu hit targets above our visual-only layer.
+        try {
+            stackHost.addView(backdropLayer, backdropIndex, backdropParams);
+        } catch (Throwable addError) {
+            Log.e(TAG, "BACKDROP_LAYER_ADD_FAILED host=" + describeView(stackHost), addError);
+            return false;
+        }
+        if (backdropLayer.getParent() != stackHost) {
+            Log.e(TAG, "BACKDROP_LAYER_ADD_FAILED actualParent="
+                + describeView((View) backdropLayer.getParent())
+                + " intendedParent=" + describeView(stackHost));
+            return false;
+        }
+        Log.i(TAG, "BACKDROP_LAYER_ATTACHED parent=" + describeView(stackHost)
+            + " layer=" + describeView(backdropLayer)
+            + " index=" + stackHost.indexOfChild(backdropLayer)
+            + " lp=" + describeLayoutParams(backdropLayer)
+            + " toolbar=" + describeView(toolbar)
+            + " toolbarParent=" + describeView(
+                toolbar == null || !(toolbar.getParent() instanceof View)
+                    ? null : (View) toolbar.getParent()));
+
         int insertionIndex = findSurfaceInsertionIndex(
             stackHost, anchors, backgroundContainer
         );
@@ -1886,6 +1952,7 @@ public final class FullPlayerReplacementExtension {
             + " childIndex=" + stackHost.indexOfChild(surface)
             + " surface=" + describeView(surface)
             + " lp=" + describeLayoutParams(surface));
+        logDirectChildOrder("shared_chrome_parent_after_attach", stackHost);
         surface.post(() -> Log.i("SMusicFP", "SURFACE_POST_LAYOUT surface="
             + describeView(surface) + " lp=" + describeLayoutParams(surface)
             + " parent=" + describeView(stackHost)));
@@ -2930,13 +2997,14 @@ public final class FullPlayerReplacementExtension {
         int availableByHeight = Math.max(220, heightDp - 410);
         int artDp = Math.max(220, Math.min(310,
             Math.min(availableByWidth, availableByHeight)));
-        int frameDp = artDp + 24;
+        int frameWidthDp = artDp + 24;
+        int frameHeightDp = artDp + 14;
         ViewGroup.LayoutParams frameParams = state.artworkFrame == null
             ? null : state.artworkFrame.getLayoutParams();
-        if (frameParams != null && (frameParams.width != dp(context, frameDp)
-            || frameParams.height != dp(context, frameDp))) {
-            frameParams.width = dp(context, frameDp);
-            frameParams.height = dp(context, frameDp);
+        if (frameParams != null && (frameParams.width != dp(context, frameWidthDp)
+            || frameParams.height != dp(context, frameHeightDp))) {
+            frameParams.width = dp(context, frameWidthDp);
+            frameParams.height = dp(context, frameHeightDp);
             state.artworkFrame.setLayoutParams(frameParams);
         }
         Log.i("SMusicFP", "ARTWORK_LAYOUT sizeDp=" + artDp
@@ -3443,6 +3511,10 @@ public final class FullPlayerReplacementExtension {
         if (state.surface != null && state.surface.getParent() instanceof ViewGroup) {
             ((ViewGroup) state.surface.getParent()).removeView(state.surface);
         }
+        if (state.backdropLayer != null
+            && state.backdropLayer.getParent() instanceof ViewGroup) {
+            ((ViewGroup) state.backdropLayer.getParent()).removeView(state.backdropLayer);
+        }
 
         restoreHiddenViews(state);
         for (NativeActionMirror mirror : state.actionMirrors) mirror.release();
@@ -3748,6 +3820,47 @@ public final class FullPlayerReplacementExtension {
             current = (View) current.getParent();
         }
         return current.getParent() == host ? current : null;
+    }
+
+    private static int findBackdropInsertionIndex(
+        ViewGroup host, View toolbar, View backgroundContainer, View backgroundView
+    ) {
+        if (host == null || toolbar == null) return -1;
+        View toolbarBranch = directChildUnder(host, toolbar);
+        if (toolbarBranch == null) {
+            Log.e(TAG, "BACKDROP_LAYER_ABORT toolbar is not a direct descendant of stack host");
+            return -1;
+        }
+        int toolbarIndex = host.indexOfChild(toolbarBranch);
+        int lastBackgroundIndex = -1;
+        View[] backgrounds = new View[] {backgroundContainer, backgroundView};
+        for (View background : backgrounds) {
+            View branch = directChildUnder(host, background);
+            if (branch == null) continue;
+            int index = host.indexOfChild(branch);
+            if (index >= toolbarIndex) {
+                Log.e(TAG, "BACKDROP_LAYER_ABORT OEM background is not below toolbar"
+                    + " background=" + describeView(background)
+                    + " backgroundIndex=" + index
+                    + " toolbarIndex=" + toolbarIndex);
+                return -1;
+            }
+            lastBackgroundIndex = Math.max(lastBackgroundIndex, index);
+        }
+        if (lastBackgroundIndex < 0) {
+            Log.e(TAG, "BACKDROP_LAYER_ABORT no OEM background branch in shared parent");
+            return -1;
+        }
+        int insertionIndex = Math.min(toolbarIndex, lastBackgroundIndex + 1);
+        Log.i(TAG, "BACKDROP_LAYER_ORDER parent=" + describeView(host)
+            + " backgroundContainerIndex="
+                + host.indexOfChild(directChildUnder(host, backgroundContainer))
+            + " backgroundViewIndex="
+                + host.indexOfChild(directChildUnder(host, backgroundView))
+            + " toolbarIndex=" + toolbarIndex
+            + " insertionIndex=" + insertionIndex
+            + " bandTop=parent.top");
+        return insertionIndex;
     }
 
     private static int findSurfaceInsertionIndex(
