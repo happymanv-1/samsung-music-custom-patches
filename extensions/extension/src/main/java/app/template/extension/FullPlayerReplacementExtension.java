@@ -2665,7 +2665,7 @@ public final class FullPlayerReplacementExtension {
 
     private static int readLivePositionProgress(PlayerState state, int maximum) {
         try {
-            long positionMs = readPlayerPositionMs();
+            long positionMs = InlineLyricsExtension.readPlayerPositionMs();
             if (positionMs >= 0L) {
                 state.lastPositionReadFailureUptimeMs = 0L;
                 return (int) Math.max(0L, Math.min((long) maximum, positionMs));
@@ -3708,7 +3708,11 @@ public final class FullPlayerReplacementExtension {
     ) {
         int startAccent = state.artworkAccentColor;
         int startMuted = state.artworkMutedColor;
-        if (state.paletteAnimator != null) state.paletteAnimator.cancel();
+        if (state.paletteAnimator != null) {
+            ValueAnimator previous = state.paletteAnimator;
+            state.paletteAnimator = null;
+            previous.cancel();
+        }
         ArgbEvaluator evaluator = new ArgbEvaluator();
         ValueAnimator animator = ValueAnimator.ofFloat(0.0f, 1.0f);
         animator.setDuration(500L);
