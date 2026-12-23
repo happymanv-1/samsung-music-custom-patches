@@ -545,6 +545,9 @@ public final class FullPlayerReplacementExtension {
 
         InlineLyricsExtension.setExternalLyricsTarget(root, state.lyricsText);
         refresh(state, true);
+        for (long delay : new long[] {90L, 220L, 420L, 760L}) {
+            scheduleArtworkRefresh(state, state.trackGeneration, delay);
+        }
         layoutArtwork(state);
         startTicker(state);
 
@@ -1833,16 +1836,18 @@ public final class FullPlayerReplacementExtension {
             String text = raw == null ? "" : raw.toString().trim()
                 .toLowerCase(java.util.Locale.ROOT);
             if (text.equals("queue") || text.equals("play queue")
-                || text.equals("current queue") || text.equals("add to playlist")
-                || text.equals("add to playlists") || text.equals("add to queue")
+                || text.equals("current queue") || text.contains("queue list")
+                || text.contains("add to playlist") || text.contains("add to queue")
+                || text.contains("playlist")
                 || text.contains("قائمة الانتظار") || text.contains("قائمة التشغيل")
                 || text.contains("إضافة إلى قائمة التشغيل")) return true;
         }
         CharSequence description = view.getContentDescription();
         if (description != null) {
             String text = description.toString().trim().toLowerCase(java.util.Locale.ROOT);
-            if (text.equals("queue") || text.equals("add to playlist")
-                || text.contains("قائمة الانتظار") || text.contains("قائمة التشغيل")) return true;
+            if (text.equals("queue") || text.contains("queue")
+                || text.contains("playlist") || text.contains("قائمة الانتظار")
+                || text.contains("قائمة التشغيل")) return true;
         }
         return false;
     }
