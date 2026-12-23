@@ -449,6 +449,8 @@ public final class FullPlayerReplacementExtension {
         PlayerState state = new PlayerState(controller, sceneHost, root, contentRoot);
         state.nativeSeekBar = seek;
         state.nativeArtworkRoot = new WeakReference<>(albumPager);
+        state.isPlaying = readIsPlayingFromView(root.findViewById(PLAY_PAUSE_ID));
+        state.playbackStateKnown = state.isPlaying != null;
         STATES.put(root, state);
         activeState = state;
 
@@ -1055,7 +1057,7 @@ public final class FullPlayerReplacementExtension {
                 + " result=" + clicked);
             if (playPause && clicked) {
                 state.isPlaying = !Boolean.TRUE.equals(state.isPlaying);
-                state.playbackStateKnown = false;
+                state.playbackStateKnown = true;
             }
             mirror.syncFromNative(true);
             MAIN.postDelayed(() -> mirror.syncFromNative(true), 120L);
@@ -1273,9 +1275,9 @@ public final class FullPlayerReplacementExtension {
                     Math.min(getWidth(), getHeight()) / 2.0f - dp(getContext(), 1), discPaint);
             }
             if (playPause) {
-                drawPlaybackGlyph(canvas, cx, cy,
+                drawPlaybackGlyph(canvas, getContext(), cx, cy,
                     Boolean.TRUE.equals(state.isPlaying),
-                    tintColor, primary ? 30.0f : 24.0f);
+                    tintColor, primary ? 32.0f : 24.0f);
                 return;
             }
             if (snapshot == null || snapshot.isRecycled()) return;
@@ -1386,12 +1388,165 @@ public final class FullPlayerReplacementExtension {
     }
 
     private static void drawPlaybackGlyph(
-        Canvas canvas, float cx, float cy, boolean isPlaying, int color, float sizeDp
+        Canvas canvas, Context context, float cx, float cy,
+        boolean isPlaying, int color, float sizeDp
     ) {
-        float size = dp(canvas.getWidth() > 0 ? activeState.surface.getContext()
-            : activeState.surface.getContext(), sizeDp);
-        // Keep the glyph inside the bright primary disc with a consistent optical center.
-        glyphPlaybackPaint.setColor(color);
+        float size = dp(context, sizeDp);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(color);
+        paint.setStyle(Paint.Style.FILL);
+        if (isPlaying) {
+            // Playing => pause bars. Paused => play triangle.
+            float barWidth = size * 0.18f;
+            float barHeight = size * 0.58f;
+            float gap = size * 0.14f;
+            float radius = barWidth * 0.35f;
+            canvas.drawRoundRect(new RectF(
+                cx - gap / 2.0f - barWidth, cy - barHeight / 2.0f,
+                cx - gap / 2.0f, cy + barHeight / 2.0f
+            ), radius, radius, paint);
+            canvas.drawRoundRect(new RectF(
+                cx + gap / 2.0f, cy - barHeight / 2.0f,
+                cx + gap / 2.0f + barWidth, cy + barHeight / 2.0f
+            ), radius, radius, paint);
+        } else {
+            Path triangle = new Path();
+            triangle.moveTo(cx - size * 0.20f, cy - size * 0.34f);
+            triangle.lineTo(cx + size * 0.34f, cy);
+            triangle.lineTo(cx - size * 0.20f, cy + size * 0.34f);
+            triangle.close();
+            canvas.drawPath(triangle, paint);
+        }
+    }
+
+    private static Boolean readIsPlayingFromView(View view) {
+        if (view == null) return null;
+        CharSequence description = view.getContentDescription();
+        if (description == null && view instanceof ImageView) {
+            description = ((ImageView) view).getContentDescription();
+        }
+        if (description == null) return null;
+        String value = description.toString().toLowerCase(java.util.Locale.ROOT);
+        if (value.contains("pause")) return Boolean.TRUE;
+        if (value.contains("play")) return Boolean.FALSE;
+        return null;
+    }
+
+    private static Boolean readIsPlaying(Object playbackState) {
+        if (playbackState == null) return null;
+        for (String methodName : new String[] {
+            "isPlaying", "getIsPlaying", "isPlay", "playing"
+        }) {
+            Object value = invokeNoArg(playbackState, methodName);
+            if (value instanceof Boolean) return (Boolean) value;
+            if (value instanceof Number) return ((Number) value).intValue() != 0;
+        }
+        for (String methodName : new String[] {
+            "getState", "state", "getPlaybackState", "a"
+        }) {
+            Object value = invokeNoArg(playbackState, methodName);
+            Boolean playing = interpretPlaybackState(value, playbackState.getClass());
+            if (playing != null) return playing;
+        }
+        for (String fieldName : new String[] {"isPlaying", "playing", "mIsPlaying"}) {
+            Object value = readObjectField(playbackState, fieldName);
+            if (value instanceof Boolean) return (Boolean) value;
+            if (value instanceof Number) return ((Number) value).intValue() != 0;
+        }
+        return null;
+    }
+
+    private static Object invokeNoArg(Object target, String name) {
+        for (Class<?> type = target.getClass(); type != null; type = type.getSuperclass()) {
+            try {
+                Method method = type.getDeclaredMethod(name);
+                method.setAccessible(true);
+                return method.invoke(target);
+            } catch (NoSuchMethodException ignored) {
+            } catch (Throwable error) {
+                Log.w("SMusicFP", "PLAYBACK_STATE_METHOD_FAILED " + type.getName() + "." + name,
+                    error);
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static Object readObjectField(Object target, String name) {
+        for (Class<?> type = target.getClass(); type != null; type = type.getSuperclass()) {
+            try {
+                Field field = type.getDeclaredField(name);
+                field.setAccessible(true);
+                return field.get(target);
+            } catch (NoSuchFieldException ignored) {
+            } catch (Throwable error) {
+                Log.w("SMusicFP", "PLAYBACK_STATE_FIELD_FAILED " + type.getName() + "." + name,
+                    error);
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static Boolean interpretPlaybackState(Object value, Class<?> stateClass) {
+        if (value instanceof Boolean) return (Boolean) value;
+        if (value instanceof CharSequence) {
+            String name = value.toString().toLowerCase(java.util.Locale.ROOT);
+            if (name.contains("playing")) return Boolean.TRUE;
+            if (name.contains("paused") || name.contains("stopped")) return Boolean.FALSE;
+            return null;
+        }
+        if (!(value instanceof Number)) return null;
+        int state = ((Number) value).intValue();
+        for (Class<?> type = stateClass; type != null; type = type.getSuperclass()) {
+            for (Field field : type.getDeclaredFields()) {
+                if (!java.lang.reflect.Modifier.isStatic(field.getModifiers())
+                    || !field.getName().toUpperCase(java.util.Locale.ROOT).contains("PLAYING")) {
+                    continue;
+                }
+                try {
+                    field.setAccessible(true);
+                    Object constant = field.get(null);
+                    if (constant instanceof Number) {
+                        return state == ((Number) constant).intValue();
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        // Android PlaybackStateCompat.STATE_PLAYING is 3. Other state integers
+        // are deliberately not guessed as "playing".
+        return state == 3 ? Boolean.TRUE : null;
+    }
+
+    private static int nativeViewSignature(View view) {
+        if (view == null) return 0;
+        int signature = 17;
+        signature = 31 * signature + view.getVisibility();
+        signature = 31 * signature + (view.isEnabled() ? 1 : 0);
+        signature = 31 * signature + (view.isSelected() ? 1 : 0);
+        signature = 31 * signature + (view.isActivated() ? 1 : 0);
+        signature = 31 * signature + System.identityHashCode(view.getBackground());
+        if (view instanceof ImageView) {
+            Drawable drawable = ((ImageView) view).getDrawable();
+            signature = 31 * signature + System.identityHashCode(drawable);
+            if (drawable != null) {
+                signature = 31 * signature + drawable.getLevel();
+                signature = 31 * signature + drawable.getAlpha();
+            }
+        }
+        if (view instanceof TextView) {
+            CharSequence text = ((TextView) view).getText();
+            signature = 31 * signature + (text == null ? 0 : text.toString().hashCode());
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            signature = 31 * signature + group.getChildCount();
+            for (int i = 0; i < group.getChildCount(); i++) {
+                signature = 31 * signature + nativeViewSignature(group.getChildAt(i));
+            }
+        }
+        return signature;
     }
 
     private static void createMirrorSeekBar(PlayerState state, LinearLayout host) {
@@ -1631,6 +1786,22 @@ public final class FullPlayerReplacementExtension {
         MAIN.post(() -> {
             PlayerState state = activeState;
             if (state == null || !state.active || state.controller.get() != controller) return;
+            Boolean playing = readIsPlaying(playbackState);
+            if (playing == null) {
+                playing = readIsPlayingFromView(
+                    state.root.get() == null ? null : state.root.get().findViewById(PLAY_PAUSE_ID)
+                );
+            }
+            if (playing != null) {
+                state.isPlaying = playing;
+                state.playbackStateKnown = true;
+                Log.i("SMusicFP", "PLAYBACK_ICON_STATE playing=" + playing
+                    + " source=" + (playbackState == null
+                        ? "native-contentDescription" : playbackState.getClass().getName()));
+            } else {
+                Log.w("SMusicFP", "PLAYBACK_ICON_STATE could not read current state from "
+                    + (playbackState == null ? "null" : playbackState.getClass().getName()));
+            }
             refresh(state, false);
         });
     }
