@@ -39,9 +39,10 @@ import java.util.regex.Pattern;
  * Replaces the native Full Player content area while preserving Samsung's real
  * controller-owned action views, SeekBar, media session and lyrics lifecycle.
  *
- * The native toolbar is left in its original hierarchy. The old content branches
- * are made INVISIBLE only after the actual native action/seek views are moved to
- * the replacement layout. No proxy buttons or forwarded click events are used.
+ * The native toolbar is left in its original hierarchy. Original content branches
+ * below the toolbar are hidden recursively only after native actions/seek are moved.
+ * Native button listeners and the original SeekBar remain authoritative; no proxy
+ * buttons or synthetic clicks are used.
  */
 @SuppressWarnings({"unused", "WeakerAccess"})
 public final class FullPlayerReplacementExtension {
@@ -104,6 +105,24 @@ public final class FullPlayerReplacementExtension {
         }
     }
 
+    /**
+     * Captures original screen-relative bounds before native controls are moved.
+     * This lets the replacement hide the complete old content branches without
+     * hiding toolbar descendants that share the same parent container.
+     */
+    private static final class ContentNodeRecord {
+        final View view;
+        final int top;
+        final int bottom;
+        final ArrayList<ContentNodeRecord> children = new ArrayList<>();
+
+        ContentNodeRecord(View view, int top, int bottom) {
+            this.view = view;
+            this.top = top;
+            this.bottom = bottom;
+        }
+    }
+
     private static final class PlayerState {
         final WeakReference<Object> controller;
         final WeakReference<ViewGroup> sceneHost;
@@ -153,35 +172,68 @@ public final class FullPlayerReplacementExtension {
         }
     }
 
-    /** Hooked at the beginning of Samsung's Full Player scene setup. */
-    public static void attachAfter(Object controller, ViewGroup sceneHost) {
+    private static final int MAX_RESOLVE_ATTEMPTS = 100;
+    private static final long RESOLVE_INTERVAL_MS = 120L;
+    private static final int REQUIRED_STABLE_LAYOUTS = 2;
+
+    /**
+     * Called at the end of Samsung's Full Player createUi method.
+     *
+     * The old implementation queued this at method entry and could permanently
+     * abandon the replacement when the scene host was not attached yet. The
+     * caller now invokes this at every RETURN_VOID, and resolution keeps waiting
+     * for attachment, expansion, measurement and a stable native control tree.
+     */
+    public static void onCreateExit(Object controller, ViewGroup sceneHost) {
         if (controller == null || sceneHost == null) return;
         final long generation = ++attachGeneration;
-        Runnable resolve = () -> resolveRoot(controller, sceneHost, generation, 0);
-        if (!sceneHost.post(resolve)) MAIN.post(resolve);
+        Runnable resolve = () -> resolveRoot(
+            controller, sceneHost, generation, 0, -1, 0
+        );
+        if (Looper.myLooper() == Looper.getMainLooper()) resolve.run();
+        else MAIN.post(resolve);
     }
 
     private static void resolveRoot(
-        Object controller, ViewGroup sceneHost, long generation, int attempt
+        Object controller,
+        ViewGroup sceneHost,
+        long generation,
+        int attempt,
+        int previousHeight,
+        int stableLayouts
     ) {
-        if (generation != attachGeneration || !sceneHost.isAttachedToWindow()) return;
+        if (generation != attachGeneration) return;
+        if (sceneHost == null) return;
+
+        // A View can be created before it is attached to the scene host. Do not
+        // treat that normal lifecycle state as a final failure.
+        if (!sceneHost.isAttachedToWindow()) {
+            retryResolve(controller, sceneHost, generation, attempt,
+                previousHeight, stableLayouts, "scene host is not attached");
+            return;
+        }
 
         View candidate = sceneHost.getId() == CONTROLLER_ROOT_ID
             ? sceneHost : sceneHost.findViewById(CONTROLLER_ROOT_ID);
         if (!(candidate instanceof ViewGroup)) {
             retryResolve(controller, sceneHost, generation, attempt,
-                "controller_root not found in the outer scene host");
+                previousHeight, stableLayouts, "controller_root not found in scene host");
             return;
         }
 
         ViewGroup root = (ViewGroup) candidate;
         int sceneHeight = sceneHost.getHeight();
-        boolean expanded = sceneHeight > 0
-            && root.getHeight() >= sceneHeight * 0.60f
-            && root.getPaddingTop() == 0;
-        if (!expanded || !root.isAttachedToWindow() || !hasRequiredViews(root)) {
+        int rootHeight = root.getHeight();
+        int rootWidth = root.getWidth();
+        boolean expanded = sceneHeight > 0 && rootHeight > 0
+            && rootHeight >= sceneHeight * 0.60f
+            && rootWidth > 0;
+        if (!root.isAttachedToWindow() || !expanded || !hasRequiredViews(root)) {
             retryResolve(controller, sceneHost, generation, attempt,
-                "controller_root or native controls are not ready");
+                previousHeight, stableLayouts,
+                "controller_root not expanded/measured or required native views missing"
+                    + " scene=" + sceneHost.getWidth() + "x" + sceneHeight
+                    + " root=" + rootWidth + "x" + rootHeight);
             return;
         }
 
@@ -189,28 +241,51 @@ public final class FullPlayerReplacementExtension {
         View playPause = root.findViewById(PLAY_PAUSE_ID);
         View next = root.findViewById(NEXT_ID);
         if (previous == null || playPause == null || next == null
-            || previous.getVisibility() != View.VISIBLE
-            || playPause.getVisibility() != View.VISIBLE
-            || next.getVisibility() != View.VISIBLE) {
+            || previous.getWidth() <= 0 || playPause.getWidth() <= 0 || next.getWidth() <= 0) {
             retryResolve(controller, sceneHost, generation, attempt,
-                "native transport controls have not reached VISIBLE yet");
+                previousHeight, stableLayouts,
+                "native transport controls have not been measured");
             return;
         }
 
+        int stableCount = previousHeight > 0
+            && Math.abs(rootHeight - previousHeight) <= dp(root.getContext(), 24)
+            ? stableLayouts + 1 : 0;
+        if (stableCount < REQUIRED_STABLE_LAYOUTS) {
+            retryResolve(controller, sceneHost, generation, attempt,
+                rootHeight, stableCount, "waiting for expanded controller_root layout to settle");
+            return;
+        }
+
+        Log.i(TAG, "Expanded Full Player ready"
+            + " scene=" + sceneHost.getWidth() + "x" + sceneHeight
+            + " controller_root=" + rootWidth + "x" + rootHeight
+            + " stableLayouts=" + stableCount);
         attach(controller, sceneHost, root);
     }
 
     private static void retryResolve(
-        Object controller, ViewGroup sceneHost, long generation,
-        int attempt, String reason
+        Object controller,
+        ViewGroup sceneHost,
+        long generation,
+        int attempt,
+        int previousHeight,
+        int stableLayouts,
+        String reason
     ) {
-        if (attempt >= 28) {
-            Log.w(TAG, "Replacement skipped: " + reason);
+        if (attempt >= MAX_RESOLVE_ATTEMPTS) {
+            Log.e(TAG, "Replacement attach aborted after " + attempt
+                + " attempts: " + reason);
             return;
         }
+        if (attempt == 0 || attempt % 20 == 19) {
+            Log.d(TAG, "Waiting for Full Player attach: " + reason
+                + " attempt=" + (attempt + 1));
+        }
         MAIN.postDelayed(
-            () -> resolveRoot(controller, sceneHost, generation, attempt + 1),
-            120L
+            () -> resolveRoot(controller, sceneHost, generation, attempt + 1,
+                previousHeight, stableLayouts),
+            RESOLVE_INTERVAL_MS
         );
     }
 
@@ -289,7 +364,17 @@ public final class FullPlayerReplacementExtension {
         captureNativeViewPositions(state, root);
 
         LinkedHashSet<View> contentBranches = collectContentBranches(contentRoot, anchors);
+        ArrayList<ContentNodeRecord> originalContentTree =
+            snapshotContentBranches(contentRoot, contentBranches);
         state.topInsetPx = findToolbarBottom(contentRoot, contentBranches);
+
+        Log.i(TAG, "Replacement target"
+            + " controllerRoot=" + root.getClass().getName()
+            + " commonContentRoot=" + contentRoot.getClass().getName()
+            + " rootIsContentRoot=" + (root == contentRoot)
+            + " contentRootSize=" + contentRoot.getWidth() + "x" + contentRoot.getHeight()
+            + " originalBranches=" + originalContentTree.size()
+            + " toolbarInset=" + state.topInsetPx);
 
         findNativeTimeLabels(root, seek, state.nativeTimeLabels);
 
@@ -312,6 +397,20 @@ public final class FullPlayerReplacementExtension {
         hideNative(state, artistSource);
         for (WeakReference<TextView> timeLabel : state.nativeTimeLabels) {
             hideNative(state, timeLabel.get());
+        }
+
+        // Do not leave Samsung's previous body visible under or beside the new
+        // surface. Hide every original content subtree below the detected toolbar
+        // boundary, recursively splitting shared ancestors so toolbar children
+        // remain native and visible.
+        int hiddenContentNodes = hideOriginalContentTree(
+            state, originalContentTree, state.topInsetPx
+        );
+        if (hiddenContentNodes == 0) {
+            Log.w(TAG, "No original content branches were hidden; replacement surface remains guarded");
+        } else {
+            Log.i(TAG, "Hidden original Full Player content nodes=" + hiddenContentNodes
+                + "; preserved toolbar boundary=" + state.topInsetPx);
         }
 
         InlineLyricsExtension.setExternalLyricsTarget(root, state.lyricsText);
@@ -863,6 +962,71 @@ public final class FullPlayerReplacementExtension {
         if (state.originalThumb != null) seek.setThumb(state.originalThumb);
         seek.setPadding(state.originalSeekPaddingLeft, state.originalSeekPaddingTop,
             state.originalSeekPaddingRight, state.originalSeekPaddingBottom);
+    }
+
+    private static ArrayList<ContentNodeRecord> snapshotContentBranches(
+        ViewGroup contentRoot, LinkedHashSet<View> branches
+    ) {
+        ArrayList<ContentNodeRecord> records = new ArrayList<>();
+        int[] rootLocation = new int[2];
+        contentRoot.getLocationInWindow(rootLocation);
+        for (View branch : branches) {
+            if (branch != null && branch.getParent() == contentRoot) {
+                records.add(snapshotContentNode(branch, rootLocation[1]));
+            }
+        }
+        return records;
+    }
+
+    private static ContentNodeRecord snapshotContentNode(View view, int rootWindowY) {
+        int[] location = new int[2];
+        view.getLocationInWindow(location);
+        int top = location[1] - rootWindowY;
+        ContentNodeRecord record = new ContentNodeRecord(
+            view, top, top + Math.max(0, view.getHeight())
+        );
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                record.children.add(snapshotContentNode(group.getChildAt(i), rootWindowY));
+            }
+        }
+        return record;
+    }
+
+    private static int hideOriginalContentTree(
+        PlayerState state, ArrayList<ContentNodeRecord> records, int toolbarBottom
+    ) {
+        int hidden = 0;
+        for (ContentNodeRecord record : records) {
+            hidden += hideOriginalContentNode(state, record, toolbarBottom);
+        }
+        return hidden;
+    }
+
+    private static int hideOriginalContentNode(
+        PlayerState state, ContentNodeRecord record, int toolbarBottom
+    ) {
+        if (record == null || record.view == null || record.view == state.surface) return 0;
+
+        // A node fully below the toolbar is old player content. Hide the highest
+        // such node so its backgrounds, spacers, labels and residual containers
+        // disappear together instead of leaving fragments of Samsung's layout.
+        if (record.top >= toolbarBottom) {
+            hideNative(state, record.view);
+            return 1;
+        }
+
+        // A node above the toolbar boundary is part of the native toolbar region.
+        if (record.bottom <= toolbarBottom) return 0;
+
+        // A node that spans both regions must be split into its children; never
+        // hide a parent that might also own collapse/EQ/More toolbar controls.
+        int hidden = 0;
+        for (ContentNodeRecord child : record.children) {
+            hidden += hideOriginalContentNode(state, child, toolbarBottom);
+        }
+        return hidden;
     }
 
     private static LinkedHashSet<View> collectContentBranches(
