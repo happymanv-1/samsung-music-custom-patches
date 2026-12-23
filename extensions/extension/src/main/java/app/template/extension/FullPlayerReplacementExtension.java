@@ -338,8 +338,39 @@ public final class FullPlayerReplacementExtension {
             MediaMetadata metadata = metadataModel instanceof MediaMetadata
                 ? (MediaMetadata) metadataModel : findMediaMetadata(metadataModel);
             if (metadata == null) {
+                Object idValue = invokeNoArg(metadataModel, "a");
+                long audioId = idValue instanceof Number
+                    ? ((Number) idValue).longValue() : -1L;
+                state.currentAudioId = audioId;
+                state.artworkMetadataAuthoritative = true;
+                state.artworkLookupInFlight = false;
+                state.artworkLookupComplete = true;
+                state.artworkMissing = true;
+                state.hasRealArtwork = false;
+                try {
+                    long durationMs = InlineLyricsExtension.readPlayerDurationMs();
+                    if (durationMs > 0L) {
+                        state.durationMs = (int) Math.min(
+                            (long) Integer.MAX_VALUE, durationMs
+                        );
+                        state.durationKnown = true;
+                        applyDurationToSeekUi(state);
+                    }
+                } catch (Throwable durationError) {
+                    Log.w("SMusicFP", "TRACK_DURATION_SOURCE_READ_FAILED audioId="
+                        + audioId, durationError);
+                }
+                Bitmap previous = state.lastArtworkBitmap;
+                state.lastArtworkBitmap = null;
+                state.lastArtworkDrawable = null;
+                state.lastArtworkTrackGeneration = state.trackGeneration;
+                installNoArtworkPlaceholder(state, previous);
+                animateArtworkPalette(
+                    state, Color.rgb(76, 91, 108), Color.rgb(36, 47, 62)
+                );
                 Log.w("SMusicFP", "METADATA_ARTWORK_ABORT no android.media.MediaMetadata "
-                    + "inside " + metadataModel.getClass().getName());
+                    + "inside " + metadataModel.getClass().getName()
+                    + "; using neutral no-art placeholder audioId=" + audioId);
                 return;
             }
             Object idValue = invokeNoArg(metadataModel, "a");
