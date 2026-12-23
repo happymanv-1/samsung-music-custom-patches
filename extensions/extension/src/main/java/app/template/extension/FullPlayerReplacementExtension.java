@@ -159,6 +159,7 @@ public final class FullPlayerReplacementExtension {
         final ArrayList<BackgroundRecord> backgroundRecords = new ArrayList<>();
         final ArrayList<Runnable> pending = new ArrayList<>();
         final ArrayList<WeakReference<TextView>> nativeTimeLabels = new ArrayList<>();
+        final WeakHashMap<TextView, CharSequence> textAnimationTargets = new WeakHashMap<>();
 
         FrameLayout surface;
         ImageView backdropImage;
@@ -184,6 +185,7 @@ public final class FullPlayerReplacementExtension {
         boolean hasPendingSeek;
         int pendingSeekProgress;
         long seekSyncHoldUntilUptimeMs;
+        long seekSyncDeadlineUptimeMs;
         Boolean isPlaying;
         boolean playbackStateKnown;
         Boolean isFavorite;
@@ -510,15 +512,21 @@ public final class FullPlayerReplacementExtension {
             .start();
     }
 
-    private static void crossfadeText(TextView view, CharSequence nextText) {
-        if (view == null || nextText == null
+    private static void crossfadeText(PlayerState state, TextView view, CharSequence nextText) {
+        if (state == null || view == null || nextText == null
             || android.text.TextUtils.equals(view.getText(), nextText)) return;
+        CharSequence requested = state.textAnimationTargets.get(view);
+        if (android.text.TextUtils.equals(requested, nextText)) return;
+        CharSequence target = nextText.toString();
+        state.textAnimationTargets.put(view, target);
         view.animate().cancel();
         view.animate()
             .alpha(0.0f)
             .setDuration(115L)
             .withEndAction(() -> {
-                view.setText(nextText);
+                if (!state.active || !android.text.TextUtils.equals(
+                    state.textAnimationTargets.get(view), target)) return;
+                view.setText(target);
                 view.animate()
                     .alpha(1.0f)
                     .setDuration(165L)
@@ -2374,7 +2382,9 @@ public final class FullPlayerReplacementExtension {
                 state.isUserSeeking = false;
                 state.hasPendingSeek = true;
                 state.pendingSeekProgress = targetMs;
-                state.seekSyncHoldUntilUptimeMs = SystemClock.uptimeMillis() + 550L;
+                long seekNow = SystemClock.uptimeMillis();
+                state.seekSyncHoldUntilUptimeMs = seekNow + 550L;
+                state.seekSyncDeadlineUptimeMs = seekNow + 3500L;
                 boolean dispatched = InlineLyricsExtension.seekFromCustomPlayer(targetMs);
                 Log.i("SMusicFP", "SEEK_COMMIT targetMs=" + targetMs
                     + " dispatchedToSamsungPlayerSource=" + dispatched
@@ -2597,8 +2607,8 @@ public final class FullPlayerReplacementExtension {
             if (root == null) return;
             TextView titleSource = (TextView) root.findViewById(TITLE_ID);
             TextView artistSource = (TextView) root.findViewById(ARTIST_ID);
-            if (titleSource != null) crossfadeText(state.title, titleSource.getText());
-            if (artistSource != null) crossfadeText(state.artist, artistSource.getText());
+            if (titleSource != null) crossfadeText(state, state.title, titleSource.getText());
+            if (artistSource != null) crossfadeText(state, state.artist, artistSource.getText());
 
             ImageView source = findAlbumArtwork(state);
             Drawable drawable = source == null ? null : source.getDrawable();
@@ -2689,11 +2699,16 @@ public final class FullPlayerReplacementExtension {
                 state.hasPendingSeek = false;
                 Log.i("SMusicFP", "SEEK_SYNC_CONFIRMED livePositionMs=" + liveProgress
                     + " targetMs=" + target);
-            } else {
+            } else if (SystemClock.uptimeMillis() < state.seekSyncDeadlineUptimeMs) {
                 // Keep the committed position until the live player source catches up.
                 // Do not let the hidden OEM SeekBar's stale 0 progress overwrite the mirror.
                 mirror.setProgress(target);
                 return;
+            } else {
+                state.hasPendingSeek = false;
+                state.seekSyncDeadlineUptimeMs = 0L;
+                Log.w("SMusicFP", "SEEK_SYNC_DEADLINE livePositionMs=" + liveProgress
+                    + " targetMs=" + target + "; releasing UI hold to live player position");
             }
         }
 
@@ -2741,6 +2756,7 @@ public final class FullPlayerReplacementExtension {
             state.hasPendingSeek = false;
             state.pendingSeekProgress = 0;
             state.seekSyncHoldUntilUptimeMs = 0L;
+            state.seekSyncDeadlineUptimeMs = 0L;
             state.lastArtworkDrawable = null;
             state.lastArtworkTrackGeneration = -1;
             state.isFavorite = null;
@@ -3246,22 +3262,47 @@ public final class FullPlayerReplacementExtension {
         int toolbarLimit = dp(contentRoot.getContext(), 112);
         int maxToolbarHeight = dp(contentRoot.getContext(), 104);
         int maxToolbarBottom = dp(contentRoot.getContext(), 152);
-        int changed = 0;
+        int[] rootLocation = new int[2];
+        contentRoot.getLocationInWindow(rootLocation);
+        int[] changed = new int[] {0};
         for (int i = 0; i < contentRoot.getChildCount(); i++) {
             View child = contentRoot.getChildAt(i);
-            if (contentBranches.contains(child) || child.getVisibility() != View.VISIBLE) continue;
-            if (child.getTop() <= toolbarLimit
-                && child.getHeight() > 0
-                && child.getHeight() <= maxToolbarHeight
-                && child.getBottom() <= maxToolbarBottom
-                && child.getBackground() != null) {
-                setRecordedBackground(state, child, new ColorDrawable(Color.TRANSPARENT));
-                changed++;
-                Log.i("SMusicFP", "TOOLBAR_BACKGROUND_TRANSPARENT view="
-                    + describeView(child));
+            if (contentBranches.contains(child)) continue;
+            makeToolbarDescendantsTransparent(
+                state, child, rootLocation[1], toolbarLimit, maxToolbarHeight,
+                maxToolbarBottom, changed
+            );
+        }
+        Log.i("SMusicFP", "TOOLBAR_BACKGROUND_TRANSPARENT_COMPLETE changed=" + changed[0]);
+    }
+
+    private static void makeToolbarDescendantsTransparent(
+        PlayerState state, View view, int rootWindowY, int toolbarLimit,
+        int maxToolbarHeight, int maxToolbarBottom, int[] changed
+    ) {
+        if (view == null || view.getVisibility() != View.VISIBLE) return;
+        int[] location = new int[2];
+        view.getLocationInWindow(location);
+        int relativeTop = location[1] - rootWindowY;
+        int height = view.getHeight();
+        int relativeBottom = relativeTop + height;
+        if (height > 0 && height <= maxToolbarHeight
+            && relativeTop <= toolbarLimit && relativeBottom <= maxToolbarBottom
+            && view.getBackground() != null) {
+            setRecordedBackground(state, view, new ColorDrawable(Color.TRANSPARENT));
+            changed[0]++;
+            Log.i("SMusicFP", "TOOLBAR_BACKGROUND_TRANSPARENT view="
+                + describeView(view) + " relativeTop=" + relativeTop);
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                makeToolbarDescendantsTransparent(
+                    state, group.getChildAt(i), rootWindowY, toolbarLimit,
+                    maxToolbarHeight, maxToolbarBottom, changed
+                );
             }
         }
-        Log.i("SMusicFP", "TOOLBAR_BACKGROUND_TRANSPARENT_COMPLETE changed=" + changed);
     }
 
     private static int findToolbarBottom(
