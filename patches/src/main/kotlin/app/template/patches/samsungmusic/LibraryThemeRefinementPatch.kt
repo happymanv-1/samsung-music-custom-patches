@@ -13,7 +13,6 @@ private const val LIBRARY_THEME_EXTENSION =
  */
 private val happyManLibraryThemeSettingsPatch = patch(default = false) {
     compatibleWith(SAMSUNG_MUSIC)
-    dependsOn(happyManLibraryThemeSettingsPatch)
     extendWith("extensions/extension.mpe")
 
     execute {
@@ -46,10 +45,11 @@ private val happyManLibraryThemeSettingsPatch = patch(default = false) {
 @Suppress("unused")
 val libraryThemeRefinementPatch = patch(
     name = "Library theme refinement",
-    description = "Adds softly rounded artwork and clearer active My Music tab typography without changing native row bounds or touch targets.",
+    description = "Adds matte, artwork-aware Library surfaces, a Happy Man Theme section, softly rounded artwork and clearer active My Music tab typography without changing native row bounds or touch targets.",
     default = false
 ) {
     compatibleWith(SAMSUNG_MUSIC)
+    dependsOn(happyManLibraryThemeSettingsPatch)
     extendWith("extensions/extension.mpe")
 
     execute {
