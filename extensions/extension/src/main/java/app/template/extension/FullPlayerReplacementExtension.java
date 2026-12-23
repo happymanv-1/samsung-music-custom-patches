@@ -68,8 +68,9 @@ public final class FullPlayerReplacementExtension {
         "^\\s*(?:\\d{1,2}:)?\\d{1,2}:\\d{2}\\s*$"
     );
     private static final Map<ViewGroup, PlayerState> STATES = new WeakHashMap<>();
+    private static final Map<Object, Long> RESOLVER_GENERATIONS = new WeakHashMap<>();
+    private static long nextResolverGeneration;
     private static PlayerState activeState;
-    private static long attachGeneration;
 
     private FullPlayerReplacementExtension() {
     }
@@ -226,6 +227,21 @@ public final class FullPlayerReplacementExtension {
     private static final long RESOLVE_INTERVAL_MS = 120L;
     private static final int REQUIRED_STABLE_LAYOUTS = 2;
 
+    private static long beginResolverGeneration(Object controller) {
+        long generation = ++nextResolverGeneration;
+        RESOLVER_GENERATIONS.put(controller, generation);
+        return generation;
+    }
+
+    private static boolean isCurrentResolverGeneration(Object controller, long generation) {
+        Long current = RESOLVER_GENERATIONS.get(controller);
+        return current != null && current.longValue() == generation;
+    }
+
+    private static void invalidateResolverGeneration(Object controller) {
+        if (controller != null) beginResolverGeneration(controller);
+    }
+
     /**
      * Resolve the actual expanded Full Player subtree, not the first view carrying
      * controller_root/title/artist IDs. The album pager's measured area distinguishes
@@ -234,7 +250,7 @@ public final class FullPlayerReplacementExtension {
      */
     public static void onCreateExit(Object controller, ViewGroup sceneHost) {
         if (controller == null || sceneHost == null) return;
-        final long generation = ++attachGeneration;
+        final long generation = beginResolverGeneration(controller);
         Log.i(TAG, "Full Player createUi completed; resolving expanded Full Player anchors"
             + " controller=" + Integer.toHexString(System.identityHashCode(controller))
             + " sceneHost=" + Integer.toHexString(System.identityHashCode(sceneHost)));
@@ -253,7 +269,7 @@ public final class FullPlayerReplacementExtension {
         int previousHeight,
         int stableLayouts
     ) {
-        if (generation != attachGeneration) return;
+        if (!isCurrentResolverGeneration(controller, generation)) return;
         if (sceneHost == null || !sceneHost.isAttachedToWindow()) {
             retryResolve(controller, sceneHost, generation, attempt,
                 previousHeight, stableLayouts, "scene host is not attached");
@@ -1034,7 +1050,7 @@ public final class FullPlayerReplacementExtension {
         runOnMain(() -> {
             // Invalidate a pending createUi resolver so it cannot attach after the
             // native Full Player scene has already begun detaching.
-            ++attachGeneration;
+            invalidateResolverGeneration(controller);
             ArrayList<PlayerState> matches = new ArrayList<>();
             for (Map.Entry<ViewGroup, PlayerState> entry : STATES.entrySet()) {
                 PlayerState state = entry.getValue();
@@ -1052,7 +1068,7 @@ public final class FullPlayerReplacementExtension {
         if (controller == null) return;
         runOnMain(() -> {
             // Also cancel any outstanding resolver when Samsung disposes the controller.
-            ++attachGeneration;
+            invalidateResolverGeneration(controller);
             ArrayList<PlayerState> matches = new ArrayList<>();
             for (PlayerState state : STATES.values()) {
                 if (state != null && state.controller.get() == controller) matches.add(state);
