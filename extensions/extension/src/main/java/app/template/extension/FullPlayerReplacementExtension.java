@@ -1953,7 +1953,7 @@ public final class FullPlayerReplacementExtension {
             Class<?> type = childParams.getClass();
             while (type != null) {
                 if (type.getName().endsWith("ConstraintLayout$LayoutParams")) {
-                    return childParams.getClass();
+                    return type;
                 }
                 type = type.getSuperclass();
             }
