@@ -8,6 +8,35 @@ private const val LIBRARY_THEME_EXTENSION =
     "Lapp/template/extension/LibraryThemeRefinementExtension;"
 
 /**
+ * Adds the Library Theme row to the existing Happy Man settings category.
+ * Kept as an unnamed dependency so it is bundled with Library refinement.
+ */
+private val happyManLibraryThemeSettingsPatch = patch(default = false) {
+    compatibleWith(SAMSUNG_MUSIC)
+    dependsOn(happyManLibraryThemeSettingsPatch)
+    extendWith("extensions/extension.mpe")
+
+    execute {
+        MusicSettingsOnViewCreatedFingerprint.method.addInstructions(
+            0,
+            "invoke-static { p0, p1 }, $LIBRARY_THEME_EXTENSION->installThemeSettingsEntry(Ljava/lang/Object;Landroid/view/View;)V"
+        )
+
+        MusicSettingsPreferenceClickFingerprint.method.addInstructions(
+            0,
+            """
+                invoke-static { p0, p1 }, $LIBRARY_THEME_EXTENSION->onThemePreferenceClicked(Ljava/lang/Object;Ljava/lang/Object;)Z
+                move-result v0
+                if-eqz v0, :happy_man_theme_continue
+                const/4 v0, 0x1
+                return v0
+                :happy_man_theme_continue
+            """.trimIndent()
+        )
+    }
+}
+
+/**
  * Adds restrained artwork clipping and clearer active-tab typography to Samsung Music's native My Music library.
  *
  * The native list/grid adapters, row layouts, selection controls, popup actions,
