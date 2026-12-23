@@ -4,6 +4,8 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.Path;
 import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
@@ -97,6 +99,18 @@ public final class FullPlayerReplacementExtension {
         }
     }
 
+    private static final class ToolbarTintRecord {
+        final ImageView view;
+        final ColorFilter colorFilter;
+        final float alpha;
+
+        ToolbarTintRecord(ImageView view) {
+            this.view = view;
+            colorFilter = view.getColorFilter();
+            alpha = view.getAlpha();
+        }
+    }
+
     private static final class PlayerState {
         final WeakReference<Object> controller;
         final WeakReference<ViewGroup> sceneHost;
@@ -105,6 +119,7 @@ public final class FullPlayerReplacementExtension {
         WeakReference<View> nativeArtworkRoot = new WeakReference<>(null);
         final ArrayList<NativeActionMirror> actionMirrors = new ArrayList<>();
         final ArrayList<HiddenViewRecord> hiddenViews = new ArrayList<>();
+        final ArrayList<ToolbarTintRecord> toolbarTintRecords = new ArrayList<>();
         final ArrayList<Runnable> pending = new ArrayList<>();
         final ArrayList<WeakReference<TextView>> nativeTimeLabels = new ArrayList<>();
 
@@ -113,6 +128,7 @@ public final class FullPlayerReplacementExtension {
         View backdropScrim;
         LinearLayout contentColumn;
         FrameLayout artworkCard;
+        ImageView artworkBackdropImage;
         ImageView artworkImage;
         TextView title;
         TextView artist;
@@ -122,7 +138,14 @@ public final class FullPlayerReplacementExtension {
         TextView durationText;
         SeekBar nativeSeekBar;
         SeekBar mirrorSeekBar;
-        boolean seekTracking;
+        boolean isUserSeeking;
+        boolean hasPendingSeek;
+        int pendingSeekProgress;
+        long seekSyncHoldUntilUptimeMs;
+        Boolean isPlaying;
+        boolean playbackStateKnown;
+        int trackGeneration;
+        int lastArtworkTrackGeneration = -1;
         Drawable lastArtworkDrawable;
         Bitmap lastArtworkBitmap;
         int artworkAccentColor = Color.rgb(38, 133, 154);
@@ -636,12 +659,26 @@ public final class FullPlayerReplacementExtension {
         artworkCard.setBackground(makeArtworkCardBackground(state.artworkAccentColor));
         state.artworkCard = artworkCard;
 
+        // A blurred cover fills the square behind the complete, uncropped foreground image.
+        ImageView artBackdrop = new ImageView(context);
+        artBackdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        artBackdrop.setAlpha(0.82f);
+        artBackdrop.setClickable(false);
+        artBackdrop.setFocusable(false);
+        applyBlurEffectCompat(artBackdrop, dp(context, 26));
+        artworkCard.addView(artBackdrop, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ));
+        state.artworkBackdropImage = artBackdrop;
+
         ImageView art = new ImageView(context);
         art.setScaleType(ImageView.ScaleType.FIT_CENTER);
         art.setAdjustViewBounds(false);
         art.setClipToOutline(true);
         art.setOutlineProvider(roundOutline(dp(context, 24)));
         art.setBackgroundColor(Color.TRANSPARENT);
+        art.setPadding(0, 0, 0, 0);
         artworkCard.addView(art, new FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT
@@ -725,7 +762,7 @@ public final class FullPlayerReplacementExtension {
         state.lyricsText = lyricsText;
 
         TextView badge = new TextView(context);
-        badge.setText("LYRICS  •  متزامن");
+        badge.setText("LYRICS");
         badge.setTextColor(Color.WHITE);
         badge.setTextSize(10.5f);
         badge.setTypeface(android.graphics.Typeface.create(
@@ -835,7 +872,7 @@ public final class FullPlayerReplacementExtension {
             Color.WHITE, false);
         addNativeButton(state, transport, queueButton, 46, Color.WHITE, false);
 
-        state.lyricsCard.setVisibility(View.GONE);
+        state.lyricsCard.setVisibility(View.INVISIBLE);
 
         // A full-size surface is required; any unresolved params abort before
         // OEM views are hidden so the stock player remains recoverable.
@@ -1851,11 +1888,11 @@ public final class FullPlayerReplacementExtension {
 
     private static Drawable createThumb(Context context) {
         GradientDrawable thumb = new GradientDrawable();
-        thumb.setShape(GradientDrawable.RECTANGLE);
-        thumb.setCornerRadius(dp(context, 10));
-        thumb.setColor(Color.argb(232, 237, 244, 250));
-        thumb.setStroke(dp(context, 1), Color.argb(178, 255, 255, 255));
-        thumb.setSize(dp(context, 34), dp(context, 14));
+        thumb.setShape(GradientDrawable.OVAL);
+        thumb.setCornerRadius(dp(context, 8));
+        thumb.setColor(Color.argb(242, 245, 249, 253));
+        thumb.setStroke(dp(context, 1), Color.argb(190, 255, 255, 255));
+        thumb.setSize(dp(context, 16), dp(context, 16));
         return thumb;
     }
 
