@@ -2478,6 +2478,11 @@ public final class InlineLyricsExtension {
         }
     }
 
+    /** Sends a custom Full Player seek through Samsung's underlying player source API. */
+    public static boolean seekFromCustomPlayer(long targetMs) {
+        return tryPlayerSourceSeek(Math.max(0L, targetMs));
+    }
+
     private static boolean tryPlayerSourceSeek(long targetMs) {
         Object repositoryAccessor;
         Object playerRepository;
@@ -2689,6 +2694,10 @@ public final class InlineLyricsExtension {
             ViewGroup root = fullPlayerRootRef.get();
             if (root != null && root.isAttachedToWindow()) attach(root);
         }
+        // attach(root) can recreate/reattach the native inline TextView. Rebind the
+        // replacement capsule after that lifecycle work and restore the last active line.
+        MAIN.postDelayed(InlineLyricsExtension::restoreExternalLyricsTarget, 180L);
+        MAIN.postDelayed(InlineLyricsExtension::restoreExternalLyricsTarget, 420L);
         Log.i(TAG, "Independent lyrics Dialog closed; restored inline player card");
     }
 
@@ -3036,30 +3045,63 @@ public final class InlineLyricsExtension {
         return target;
     }
 
-    /** Redirects the synchronized three-line capsule into the replacement Full Player. */
+    /**
+     * Binds the active synchronized lyric renderer to the replacement capsule.
+     * This is safe to call again after scene re-entry or the independent Lyrics dialog.
+     */
     public static void setExternalLyricsTarget(ViewGroup root, TextView target) {
         if (root == null || target == null) return;
-        MAIN.post(() -> {
-            if (activeRoot != null && activeRoot != root) return;
-            externalLyricsRoot = new WeakReference<>(root);
-            externalLyricsTarget = new WeakReference<>(target);
-            TextView current = activeText;
-            if (current != null && current.getVisibility() == View.VISIBLE) {
-                CharSequence formatted = buildReplacementLyricsText(
-                    latestCardLyric, latestCardLineIndex
-                );
-                if (!android.text.TextUtils.equals(formatted, target.getText())) {
-                    target.setText(formatted);
-                }
-                target.setVisibility(View.VISIBLE);
-                current.setVisibility(View.GONE);
-            } else if (!latestCardLyric.isEmpty()) {
+        runOnMain(() -> bindExternalLyricsTargetOnMain(root, target));
+    }
+
+    private static void bindExternalLyricsTargetOnMain(ViewGroup root, TextView target) {
+        if (root == null || target == null) return;
+        if (activeRoot != null && activeRoot != root) {
+            Log.i(TAG, "external lyrics bind deferred: activeRoot differs from replacement root");
+            return;
+        }
+        externalLyricsRoot = new WeakReference<>(root);
+        externalLyricsTarget = new WeakReference<>(target);
+
+        if (lyricsPanelOpen || isNativeLyricsVisible()) {
+            target.setVisibility(View.GONE);
+            Log.i(TAG, "external lyrics target bound but hidden while full lyrics are open");
+            return;
+        }
+
+        TextView current = activeText;
+        if (!latestCardLyric.isEmpty()) {
+            target.setText(buildReplacementLyricsText(latestCardLyric, latestCardLineIndex));
+            target.setVisibility(View.VISIBLE);
+            if (current != null && current != target) current.setVisibility(View.GONE);
+            Log.i(TAG, "external lyrics target restored from cached line; chars="
+                + latestCardLyric.length() + ", line=" + latestCardLineIndex);
+            return;
+        }
+
+        if (lyricsModel != null && current != null) {
+            renderCurrentLine();
+            if (!latestCardLyric.isEmpty() && !lyricsPanelOpen) {
                 target.setText(buildReplacementLyricsText(latestCardLyric, latestCardLineIndex));
                 target.setVisibility(View.VISIBLE);
+                current.setVisibility(View.GONE);
             } else {
                 target.setVisibility(View.GONE);
             }
-        });
+            Log.i(TAG, "external lyrics target rebound from active lyrics model; visible="
+                + (target.getVisibility() == View.VISIBLE));
+        } else {
+            target.setVisibility(View.GONE);
+            Log.i(TAG, "external lyrics target bound; no active lyric line yet");
+        }
+    }
+
+    private static void restoreExternalLyricsTarget() {
+        ViewGroup root = externalLyricsRoot.get();
+        TextView target = externalLyricsTarget.get();
+        if (root == null || target == null || !root.isAttachedToWindow()
+            || lyricsPanelOpen || activeRoot != root) return;
+        bindExternalLyricsTargetOnMain(root, target);
     }
 
     /** Returns rendering to the built-in inline capsule when the replacement closes. */
