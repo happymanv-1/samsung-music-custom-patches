@@ -187,6 +187,9 @@ public final class FullPlayerReplacementExtension {
     public static void onCreateExit(Object controller, ViewGroup sceneHost) {
         if (controller == null || sceneHost == null) return;
         final long generation = ++attachGeneration;
+        Log.i(TAG, "Full Player createUi completed; waiting for expanded native hierarchy"
+            + " controller=" + Integer.toHexString(System.identityHashCode(controller))
+            + " sceneHost=" + Integer.toHexString(System.identityHashCode(sceneHost)));
         Runnable resolve = () -> resolveRoot(
             controller, sceneHost, generation, 0, -1, 0
         );
@@ -861,6 +864,9 @@ public final class FullPlayerReplacementExtension {
     public static void detach(Object controller, ViewGroup sceneHost) {
         if (controller == null) return;
         runOnMain(() -> {
+            // Invalidate a pending createUi resolver so it cannot attach after the
+            // native Full Player scene has already begun detaching.
+            ++attachGeneration;
             ArrayList<PlayerState> matches = new ArrayList<>();
             for (Map.Entry<ViewGroup, PlayerState> entry : STATES.entrySet()) {
                 PlayerState state = entry.getValue();
@@ -877,6 +883,8 @@ public final class FullPlayerReplacementExtension {
     public static void release(Object controller) {
         if (controller == null) return;
         runOnMain(() -> {
+            // Also cancel any outstanding resolver when Samsung disposes the controller.
+            ++attachGeneration;
             ArrayList<PlayerState> matches = new ArrayList<>();
             for (PlayerState state : STATES.values()) {
                 if (state != null && state.controller.get() == controller) matches.add(state);
