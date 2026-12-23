@@ -1908,9 +1908,8 @@ public final class LibraryThemeRefinementExtension {
             || identity.contains("previous") || identity.contains("next")
             || identity.contains("queue") || identity.contains("play_pause")) return null;
         boolean actionIdentity = identity.contains("shuffle")
-            || identity.contains("play_all") || identity.contains("playall")
-            || identity.contains("play all") || identity.matches(".*\\bplay\\b.*")
-            || identity.contains("playbutton");
+            || identity.contains("random")
+            || identity.contains("play");
         if (!actionIdentity) return null;
 
         View target = view;
