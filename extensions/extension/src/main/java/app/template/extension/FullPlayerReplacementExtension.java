@@ -162,6 +162,7 @@ public final class FullPlayerReplacementExtension {
         View queueNativeButton;
         View addPlaylistNativeButton;
         int topInsetPx;
+        View.OnLayoutChangeListener rootLayoutListener;
         Runnable ticker;
         boolean active = true;
         boolean refreshing;
@@ -347,6 +348,11 @@ public final class FullPlayerReplacementExtension {
         for (WeakReference<TextView> timeLabel : state.nativeTimeLabels) {
             hideNative(state, timeLabel.get());
         }
+
+        state.rootLayoutListener = (view, left, top, right, bottom,
+            oldLeft, oldTop, oldRight, oldBottom) -> updateExpandedVisibility(state);
+        root.addOnLayoutChangeListener(state.rootLayoutListener);
+        updateExpandedVisibility(state);
 
         InlineLyricsExtension.setExternalLyricsTarget(root, state.lyricsText);
         refresh(state, true);
@@ -896,6 +902,26 @@ public final class FullPlayerReplacementExtension {
         }
     }
 
+    /**
+     * The same controller_root id is reused during Full Player collapse. Hide the
+     * entire replacement surface while it is Mini Player-sized so neither its
+     * lyrics capsule nor any custom controls can remain over the Mini Player.
+     */
+    private static void updateExpandedVisibility(PlayerState state) {
+        if (state == null || !state.active || state.surface == null) return;
+        ViewGroup root = state.root.get();
+        if (root == null) return;
+        int screenHeight = root.getResources().getDisplayMetrics().heightPixels;
+        boolean expanded = root.isAttachedToWindow()
+            && root.getPaddingTop() == 0
+            && screenHeight > 0
+            && root.getHeight() > screenHeight * 0.60f;
+        int wanted = expanded ? View.VISIBLE : View.INVISIBLE;
+        if (state.surface.getVisibility() != wanted) {
+            state.surface.setVisibility(wanted);
+        }
+    }
+
     private static void refresh(PlayerState state, boolean forceArtwork) {
         if (state == null || !state.active || state.refreshing) return;
         state.refreshing = true;
@@ -1041,7 +1067,13 @@ public final class FullPlayerReplacementExtension {
         if (state.ticker != null) MAIN.removeCallbacks(state.ticker);
 
         ViewGroup root = state.root.get();
-        if (root != null) InlineLyricsExtension.clearExternalLyricsTarget(root);
+        if (root != null) {
+            if (state.rootLayoutListener != null) {
+                root.removeOnLayoutChangeListener(state.rootLayoutListener);
+                state.rootLayoutListener = null;
+            }
+            InlineLyricsExtension.clearExternalLyricsTarget(root);
+        }
 
         if (state.surface != null && state.surface.getParent() instanceof ViewGroup) {
             ((ViewGroup) state.surface.getParent()).removeView(state.surface);
