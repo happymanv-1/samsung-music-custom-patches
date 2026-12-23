@@ -251,7 +251,8 @@ public final class FullPlayerReplacementExtension {
             float t = (SystemClock.uptimeMillis() % 42000L) / 42000.0f;
             float phaseB = (float) (Math.sin((t + 0.37f) * Math.PI * 2.0) * 0.5 + 0.5);
             float ax = w * (0.18f + 0.50f * t);
-            float ay = h * (0.34f + 0.08f * Math.sin(t * Math.PI * 2.0));
+            float ay = h * (0.34f + 0.08f
+                * (float) Math.sin(t * Math.PI * 2.0));
             float ar = Math.max(w, h) * 0.58f;
             glowPaint.setShader(new RadialGradient(ax, ay, ar,
                 new int[] { Color.argb(34, Color.red(primary), Color.green(primary), Color.blue(primary)),
@@ -260,7 +261,8 @@ public final class FullPlayerReplacementExtension {
             canvas.drawRect(0, 0, w, h, glowPaint);
 
             float bx = w * (0.78f - 0.24f * t);
-            float by = h * (0.70f + 0.06f * Math.sin((t + 0.37f) * Math.PI * 2.0));
+            float by = h * (0.70f + 0.06f
+                * (float) Math.sin((t + 0.37f) * Math.PI * 2.0));
             float br = Math.max(w, h) * (0.50f + 0.06f * phaseB);
             glowPaint.setShader(new RadialGradient(bx, by, br,
                 new int[] { Color.argb(28, Color.red(muted), Color.green(muted), Color.blue(muted)),
@@ -319,7 +321,7 @@ public final class FullPlayerReplacementExtension {
                     + "inside " + metadataModel.getClass().getName());
                 return;
             }
-            Object idValue = invoke(metadataModel, "a", new Class<?>[] {});
+            Object idValue = invokeNoArg(metadataModel, "a");
             long audioId = idValue instanceof Number ? ((Number) idValue).longValue() : -1L;
             int cpAttrs = (int) metadata.getLong(
                 "com.samsung.android.app.music.metadata.CP_ATTRS"
@@ -804,7 +806,7 @@ public final class FullPlayerReplacementExtension {
         state.nativeSeekBar = seek;
         state.nativeArtworkRoot = new WeakReference<>(albumPager);
         state.backgroundContainer = backgroundContainer;
-        setRecordedBackground(state, root, Color.TRANSPARENT);
+        setRecordedBackground(state, root, new ColorDrawable(Color.TRANSPARENT));
         ViewGroup outerScene = state.sceneHost.get();
         if (outerScene != null && outerScene != root) {
             setRecordedBackground(state, outerScene,
@@ -2310,7 +2312,7 @@ public final class FullPlayerReplacementExtension {
         Window window = activity.getWindow();
         View decor = window.getDecorView();
         state.originalWindow = window;
-        state.originalWindowBackground = window.getBackgroundDrawable();
+        state.originalWindowBackground = decor.getBackground();
         state.originalStatusBarColor = window.getStatusBarColor();
         state.originalNavigationBarColor = window.getNavigationBarColor();
         state.originalSystemUiVisibility = decor.getSystemUiVisibility();
