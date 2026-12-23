@@ -1746,7 +1746,9 @@ public final class FullPlayerReplacementExtension {
             if (favorite) {
                 drawFavoriteHeart(canvas, getContext(), cx, cy,
                     Boolean.TRUE.equals(state.isFavorite), tintColor);
-                drawHeartBurst(canvas, getContext(), cx, cy, heartBurstStartUptimeMs);
+                if (drawHeartBurst(canvas, getContext(), cx, cy, heartBurstStartUptimeMs)) {
+                    postInvalidateDelayed(28L);
+                }
                 return;
             }
             if (snapshot == null || snapshot.isRecycled()) return;
@@ -1780,13 +1782,13 @@ public final class FullPlayerReplacementExtension {
         canvas.drawPath(heart, paint);
     }
 
-    private static void drawHeartBurst(
+    private static boolean drawHeartBurst(
         Canvas canvas, Context context, float cx, float cy, long startedAt
     ) {
-        if (startedAt <= 0L) return;
+        if (startedAt <= 0L) return false;
         long elapsed = SystemClock.uptimeMillis() - startedAt;
         final long duration = 900L;
-        if (elapsed < 0L || elapsed >= duration) return;
+        if (elapsed < 0L || elapsed >= duration) return false;
         float progress = elapsed / (float) duration;
         int coral = Color.rgb(248, 105, 127);
         Paint particle = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1806,7 +1808,7 @@ public final class FullPlayerReplacementExtension {
             canvas.drawPath(createHeartPath(0.0f, 0.0f, dp(context, 7)), particle);
             canvas.restore();
         }
-        postInvalidateDelayed(28L);
+        return true;
     }
 
     private static Path createHeartPath(float cx, float cy, float size) {
