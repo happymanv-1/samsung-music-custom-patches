@@ -95,6 +95,8 @@ public final class InlineLyricsExtension {
     };
 
     private static volatile Object lyricsModel;
+    // Keep the last non-null Lyrics V3 model across transient null callbacks during scene entry.
+    private static volatile Object pendingLyrics;
     private static volatile long currentTrackId = Long.MIN_VALUE;
     private static ViewGroup activeRoot;
     private static TextView activeText;
@@ -388,6 +390,16 @@ public final class InlineLyricsExtension {
                 || playerRoot.getWidth() <= 0 || playerRoot.getHeight() <= 0
                 || overlay.getWidth() <= 0 || overlay.getHeight() <= 0) return;
 
+            if (!isFullPlayerReady(playerRoot)) {
+                if (overlay.getVisibility() != View.GONE) {
+                    overlay.setVisibility(View.GONE);
+                }
+                return;
+            }
+            if (overlay.getVisibility() != View.VISIBLE) {
+                overlay.setVisibility(View.VISIBLE);
+            }
+
             ViewGroup.LayoutParams rawParams = card.getLayoutParams();
             // The card is inside our FrameLayout. Never cast Samsung's ConstraintLayout params.
             if (!(rawParams instanceof FrameLayout.LayoutParams)) return;
@@ -467,8 +479,7 @@ public final class InlineLyricsExtension {
             );
             boolean cardParamsChanged = params.gravity
                     != (Gravity.TOP | Gravity.CENTER_HORIZONTAL)
-                || Math.abs(params.topMargin - desiredTopMargin)
-                    > dp(playerRoot.getContext(), 2)
+                || Math.abs(params.topMargin - desiredTopMargin) >= 2
                 || params.bottomMargin != 0;
             if (cardParamsChanged) {
                 params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
@@ -686,6 +697,15 @@ public final class InlineLyricsExtension {
             scheduleAttachRetry(root, attempt, "Full Player host is not attached/measured");
             return;
         }
+        if (!isFullPlayerReady(root)) {
+            FrameLayout existingOverlay = OVERLAYS.get(root);
+            if (existingOverlay != null && existingOverlay.getVisibility() != View.GONE) {
+                existingOverlay.setVisibility(View.GONE);
+            }
+            scheduleAttachRetry(root, attempt,
+                "controller_root is collapsed or list_button has not reached its expanded position");
+            return;
+        }
 
         ViewGroup overlayHost = findLyricsOverlayHost(root);
         if (overlayHost == null) {
@@ -716,15 +736,17 @@ public final class InlineLyricsExtension {
 
         activeRoot = root;
         activeText = nextText;
+        // The replacement Full Player may have registered its external capsule
+        // before this independent lyrics overlay finished attaching. Rebind now
+        // that activeRoot/activeText are authoritative.
+        restoreExternalLyricsTarget();
         FrameLayout overlay = OVERLAYS.get(root);
         if (overlay != null) {
             ensureCardPositionObserver(root, overlayHost, overlay, nextText);
         }
         loadGlassSettings(root.getContext());
 
-        // FullPlayer.k.u() is hooked at its return point as well. This attach-time
-        // check is a safe fallback in case Samsung recreates its album controller.
-        suppressAlbumArtworkLyricsTap(controller);
+        // Keep Samsung's native album-art callback untouched; artwork taps do not open Lyrics.
 
         Log.i(TAG, "attach: overlay ready; root=" + root.getClass().getName()
             + ", host=" + overlayHost.getClass().getName()
@@ -753,6 +775,32 @@ public final class InlineLyricsExtension {
                 || !root.isAttachedToWindow()) return;
             attach(root, attempt + 1);
         }, 140L);
+    }
+
+    /**
+     * A Full Player is ready only when controller_root is expanded and its native
+     * queue/action anchor is laid out in the player area. The Mini Player can reuse
+     * several resource IDs, so every target lookup stays scoped to controller_root.
+     */
+    private static boolean isFullPlayerReady(ViewGroup root) {
+        if (root == null || !root.isAttachedToWindow()
+            || root.getWidth() <= 0 || root.getHeight() <= 0
+            || root.getPaddingTop() > 0) return false;
+
+        int screenHeight = root.getResources().getDisplayMetrics().heightPixels;
+        if (screenHeight <= 0
+            || root.getHeight() <= screenHeight * 0.60f) return false;
+
+        View actionAnchor = root.findViewById(LIST_BUTTON_VIEW_ID);
+        // FullPlayerReplacementExtension intentionally makes the original
+        // list_button INVISIBLE after wiring its custom Queue mirror. Visibility
+        // is therefore not a readiness signal here; the native anchor keeps its
+        // measured bounds and is valid as long as its geometry is laid out in the
+        // expanded player area.
+        return actionAnchor != null
+            && actionAnchor.isLaidOut()
+            && actionAnchor.getHeight() > 0
+            && actionAnchor.getTop() > 0;
     }
 
     private static void ensureRootAttachListener(ViewGroup root, Object controller) {
@@ -853,6 +901,7 @@ public final class InlineLyricsExtension {
         fullPlayerSceneHostRef.clear();
         activeFullPlayerController = new WeakReference<>(null);
         lyricsModel = null;
+        pendingLyrics = null;
         currentTrackId = Long.MIN_VALUE;
         latestPlayerPositionMs = -1L;
         lyricsPanelOpen = false;
@@ -864,63 +913,11 @@ public final class InlineLyricsExtension {
     }
 
     /**
-     * FullPlayer.k.u() installs G9(action=21, lyricsController, fullPlayer) as albumview.k.s.
-     * G9.onClick() switches the player state to "albumView"; it is not the Lyrics V3 opener.
-     * Samsung's D.a singleton implements albumview.E with a no-op onClick, so installing it
-     * disables only the album-art tap callback while leaving the RecyclerView swipe machinery
-     * and ViewPager2 navigation intact.
+     * Deliberately leave Samsung's native album-art callback untouched.
+     * Artwork taps must never be redirected to Lyrics V3.
      */
     public static void onAlbumViewCallbackInstalled(Object fullPlayer) {
-        suppressAlbumArtworkLyricsTap(fullPlayer);
-    }
-
-    private static void suppressAlbumArtworkLyricsTap(Object fullPlayer) {
-        if (fullPlayer == null) return;
-        try {
-            Object albumViewController = readField(fullPlayer, "I");
-            if (albumViewController == null) return;
-
-            Field clickCallback = findField(albumViewController.getClass(), "s");
-            Object currentCallback = clickCallback.get(albumViewController);
-            if (currentCallback == null) return;
-
-            // Do not replace an unrelated Samsung callback. Only suppress the exact G9
-            // callback created by FullPlayer.k.u() for this controller.
-            if (!"com.google.android.gms.internal.ads.G9".equals(
-                    currentCallback.getClass().getName())) return;
-
-            int action = ((Number) readField(currentCallback, "a")).intValue();
-            Object callbackLyricsController = readField(currentCallback, "b");
-            Object callbackFullPlayer = readField(currentCallback, "c");
-            Object activeLyricsController = readField(fullPlayer, "s");
-
-            // DEX 35c register order in FullPlayer.k.u() is
-            // {new G9, LyricsController, action=21, FullPlayer}.
-            // Verify both owner objects before replacing this exact callback.
-            if (action != 21
-                || activeLyricsController == null
-                || callbackLyricsController != activeLyricsController
-                || callbackFullPlayer != fullPlayer
-                || !"com.samsung.android.app.music.lyrics.v3.e".equals(
-                    activeLyricsController.getClass().getName())) {
-                return;
-            }
-
-            Object defaultNoOpListener = readStaticField(
-                "com.samsung.android.app.music.player.v3.fullplayer.albumview.D", "a"
-            );
-            if (defaultNoOpListener == null
-                || !clickCallback.getType().isInstance(defaultNoOpListener)) {
-                Log.w(TAG, "Samsung album-art no-op callback did not match albumview.E");
-                return;
-            }
-
-            clickCallback.set(albumViewController, defaultNoOpListener);
-            Log.i(TAG,
-                "Disabled album-art tap source: replaced G9(action=21) with Samsung D.a no-op");
-        } catch (Exception error) {
-            Log.w(TAG, "Could not disable the album-art tap callback", error);
-        }
+        // No-op by design: preserve the stock Samsung album-art behavior.
     }
 
     /** Called for every Full Player metadata event. Samsung Music can repeat the
@@ -1050,14 +1047,27 @@ public final class InlineLyricsExtension {
 
     /** Called after Samsung Music finishes loading a lyric model. */
     public static void setLyrics(Object model) {
+        if (model == null) {
+            Object retained = pendingLyrics;
+            if (retained != null) {
+                lyricsModel = retained;
+                Log.i(TAG, "setLyrics received transient null; preserving pending model type="
+                    + retained.getClass().getName() + ", track=" + currentTrackId);
+                return;
+            }
+            clearLyrics();
+            Log.i(TAG, "setLyrics called with null model and no pending model");
+            return;
+        }
+
+        pendingLyrics = model;
         lyricsModel = model;
         latestCardLyric = "";
         latestCardLineIndex = Integer.MIN_VALUE;
         lastRenderedLineIndex = Integer.MIN_VALUE;
         lastRenderFailureSignature = null;
-        Log.i(TAG, model == null
-            ? "setLyrics called with null model"
-            : "setLyrics received model type=" + model.getClass().getName());
+        lastNoLyricsDiagnosticSignature = null;
+        Log.i(TAG, "setLyrics received model type=" + model.getClass().getName());
         ViewGroup root = activeRoot;
         if (root != null) {
             scheduleGlassTintUpdate(root, 120L);
@@ -1067,14 +1077,35 @@ public final class InlineLyricsExtension {
                 rebuildLyricsPanelRows();
                 refreshLyricsPanelArtwork();
             }
+            if (activeRoot != null && !lyricsPanelOpen) {
+                renderCurrentLine();
+                restoreExternalLyricsTarget();
+            }
         });
+        // Lyrics V3 can deliver the model before either UI host has completed its
+        // first layout. Retry the first line render after Samsung's position model
+        // and the replacement target have both settled.
+        MAIN.postDelayed(() -> {
+            if (!lyricsPanelOpen && activeRoot != null) {
+                renderCurrentLine();
+                restoreExternalLyricsTarget();
+            }
+        }, 140L);
+        MAIN.postDelayed(() -> {
+            if (!lyricsPanelOpen && activeRoot != null) {
+                renderCurrentLine();
+                restoreExternalLyricsTarget();
+            }
+        }, 360L);
         MAIN.postDelayed(InlineLyricsExtension::refreshLyricsPanelArtwork, 220L);
     }
 
     /** Clears the active model when a new track starts. */
     public static void clearLyrics() {
         lyricsModel = null;
+        pendingLyrics = null;
         latestCardLyric = "";
+        lastNoLyricsDiagnosticSignature = null;
         latestCardLineIndex = Integer.MIN_VALUE;
         TextView textView = activeText;
         if (textView != null) {
@@ -1867,8 +1898,15 @@ public final class InlineLyricsExtension {
             + ", card={" + cardState + "}");
     }
 
+    private static String stripLeadingLrcTimestamps(String text) {
+        if (text == null || text.isEmpty()) return "";
+        return java.util.regex.Pattern.compile(
+            "(?m)^\\s*(?:\\[\\d{1,2}:\\d{2}(?:\\.\\d{1,3})?\\]\\s*)+"
+        ).matcher(text).replaceAll("");
+    }
+
     private static void showCardText(TextView textView, String lyric, int lineIndex) {
-        latestCardLyric = lyric == null ? "" : lyric;
+        latestCardLyric = stripLeadingLrcTimestamps(lyric);
         latestCardLineIndex = lineIndex;
         CharSequence formatted = buildLyricsCardText(latestCardLyric, latestCardLineIndex);
         if (!android.text.TextUtils.equals(formatted, textView.getText())) {
@@ -1876,9 +1914,11 @@ public final class InlineLyricsExtension {
         }
 
         TextView external = externalLyricsTargetForActiveRoot();
+        CharSequence replacementFormatted =
+            buildReplacementLyricsText(latestCardLyric, latestCardLineIndex);
         if (external != null && external != textView) {
-            if (!android.text.TextUtils.equals(formatted, external.getText())) {
-                external.setText(formatted);
+            if (!android.text.TextUtils.equals(replacementFormatted, external.getText())) {
+                external.setText(replacementFormatted);
             }
             if (external.getVisibility() != View.VISIBLE) {
                 external.setVisibility(View.VISIBLE);
@@ -1910,23 +1950,28 @@ public final class InlineLyricsExtension {
      * highlighted exactly as before without changing the ticker or seek path.
      */
     private static CharSequence buildLyricsCardText(String currentLyric, int lineIndex) {
+        return buildLyricsText(currentLyric, lineIndex, true, false);
+    }
+
+    /** Three-line synchronized capsule for the Full Player replacement. */
+    private static CharSequence buildReplacementLyricsText(String currentLyric, int lineIndex) {
+        return buildLyricsText(currentLyric, lineIndex, false, true);
+    }
+
+    private static CharSequence buildLyricsText(
+        String currentLyric, int lineIndex, boolean includeHeading, boolean includeMusicNote
+    ) {
         SpannableStringBuilder result = new SpannableStringBuilder();
-        String heading = "LYRICS\n";
-        result.append(heading);
-        result.setSpan(
-            new RelativeSizeSpan(0.64f), 0, heading.length() - 1,
-            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-        );
-        result.setSpan(
-            new ForegroundColorSpan(Color.argb(188, 238, 242, 250)),
-            0, heading.length() - 1,
-            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-        );
-        result.setSpan(
-            new StyleSpan(Typeface.BOLD),
-            0, heading.length() - 1,
-            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-        );
+        if (includeHeading) {
+            String heading = "LYRICS\n";
+            result.append(heading);
+            result.setSpan(new RelativeSizeSpan(0.64f), 0, heading.length() - 1,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            result.setSpan(new ForegroundColorSpan(Color.argb(188, 238, 242, 250)),
+                0, heading.length() - 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            result.setSpan(new StyleSpan(Typeface.BOLD), 0, heading.length() - 1,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
 
         CharSequence body = currentLyric == null ? "" : currentLyric.trim();
         Object model = lyricsModel;
@@ -1943,20 +1988,21 @@ public final class InlineLyricsExtension {
                     String value = line.toString().trim();
                     if (value.isEmpty()) continue;
                     if (threeLines.length() > 0) threeLines.append('\n');
+                    if (i == lineIndex && includeMusicNote) {
+                        int noteStart = threeLines.length();
+                        threeLines.append("♪ ");
+                        threeLines.setSpan(new ForegroundColorSpan(Color.WHITE),
+                            noteStart, threeLines.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    }
                     int spanStart = threeLines.length();
                     threeLines.append(value);
                     int spanEnd = threeLines.length();
-                    threeLines.setSpan(
-                        new ForegroundColorSpan(i == lineIndex
-                            ? Color.WHITE
-                            : Color.argb(178, 224, 230, 242)),
-                        spanStart, spanEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                    );
+                    threeLines.setSpan(new ForegroundColorSpan(i == lineIndex
+                            ? Color.WHITE : Color.argb(112, 224, 230, 242)),
+                        spanStart, spanEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     if (i == lineIndex) {
-                        threeLines.setSpan(
-                            new StyleSpan(Typeface.BOLD),
-                            spanStart, spanEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                        );
+                        threeLines.setSpan(new StyleSpan(Typeface.BOLD),
+                            spanStart, spanEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     }
                 }
                 if (threeLines.length() > 0) body = threeLines;
@@ -1969,16 +2015,12 @@ public final class InlineLyricsExtension {
         int bodyStart = result.length();
         result.append(body);
         if (result.length() > bodyStart && !(body instanceof Spanned)) {
-            result.setSpan(
-                new ForegroundColorSpan(Color.WHITE),
-                bodyStart, result.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-            );
+            result.setSpan(new ForegroundColorSpan(Color.WHITE), bodyStart, result.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         if (result.length() > 0) {
-            result.setSpan(
-                new AlignmentSpan.Standard(Layout.Alignment.ALIGN_CENTER),
-                0, result.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-            );
+            result.setSpan(new AlignmentSpan.Standard(Layout.Alignment.ALIGN_CENTER),
+                0, result.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         return result;
     }
@@ -2470,30 +2512,58 @@ public final class InlineLyricsExtension {
         }
     }
 
-    private static boolean tryPlayerSourceSeek(long targetMs) {
-        Object repositoryAccessor;
-        Object playerRepository;
-        Object source;
-        try {
-            repositoryAccessor = readStaticField(
-                "com.samsung.android.app.musiclibrary.core.service.v3.a", "b"
-            );
-            playerRepository = readField(repositoryAccessor, "a");
-            source = readField(playerRepository, "b");
-        } catch (Exception error) {
-            Log.w(TAG, "Could not resolve player source for seek", error);
-            return false;
-        }
+    /** Sends a custom Full Player seek through Samsung's underlying player source API. */
+    public static boolean seekFromCustomPlayer(long targetMs) {
+        return tryPlayerSourceSeek(Math.max(0L, targetMs));
+    }
 
-        Object[] targets = new Object[] { source, playerRepository, repositoryAccessor };
-        String[] preferredNames = new String[] { "seekTo", "seek" };
-        for (Object target : targets) {
-            if (target == null) continue;
-            for (String name : preferredNames) {
-                if (invokeSeekIfPresent(target, name, targetMs)) return true;
+    /**
+     * Uses Samsung Music 16.2.46.0's exact FullPlayer transport controller:
+     * FullPlayer.k.g is com.google.android.material.chip.f and seek(long)
+     * delegates to player.source.v.h(int). This is the same entry point Samsung
+     * uses for transport-level seeking; it does not touch the hidden native SeekBar.
+     */
+    private static boolean tryPlayerSourceSeek(long targetMs) {
+        long bounded = Math.max(0L, Math.min(Integer.MAX_VALUE, targetMs));
+        Object controller = activeFullPlayerController.get();
+        if (controller != null) {
+            try {
+                Object transport = readField(controller, "g");
+                Method seek = findMethod(transport.getClass(), "seek",
+                    new Class<?>[] { long.class });
+                seek.invoke(transport, bounded);
+                Log.i(TAG, "Samsung FullPlayer transport seek(long) dispatched; targetMs="
+                    + bounded + ", transport=" + transport.getClass().getName());
+                return true;
+            } catch (NoSuchFieldException | NoSuchMethodException unavailable) {
+                Log.w(TAG, "FullPlayer transport seek(long) unavailable; trying native source.h(int)",
+                    unavailable);
+            } catch (Throwable error) {
+                Log.e(TAG, "FullPlayer transport seek(long) failed; trying native source.h(int)",
+                    error);
             }
         }
-        return false;
+
+        // Exact fallback from chip.f.seek(long): service-v3.a.b -> player/x.a
+        // -> player/k.b -> player/source/v.h(int).
+        try {
+            // The singleton accessor is field a on service.v3.a. Its player.x
+            // instance is field b; player.x.a is player.k; player.k.b is source.v.
+            Object service = readStaticField(
+                "com.samsung.android.app.musiclibrary.core.service.v3.a", "a"
+            );
+            Object playerRepository = readField(service, "b");
+            Object player = readField(playerRepository, "a");
+            Object source = readField(player, "b");
+            Method seek = findMethod(source.getClass(), "h", new Class<?>[] { int.class });
+            seek.invoke(source, (int) bounded);
+            Log.i(TAG, "Samsung player source.v.h(int) dispatched; targetMs=" + bounded);
+            return true;
+        } catch (Throwable error) {
+            Log.e(TAG, "Samsung FullPlayer transport/source seek unavailable; targetMs="
+                + bounded, error);
+            return false;
+        }
     }
 
     private static boolean invokeSeekIfPresent(Object target, String name, long targetMs) {
@@ -2681,6 +2751,10 @@ public final class InlineLyricsExtension {
             ViewGroup root = fullPlayerRootRef.get();
             if (root != null && root.isAttachedToWindow()) attach(root);
         }
+        // attach(root) can recreate/reattach the native inline TextView. Rebind the
+        // replacement capsule after that lifecycle work and restore the last active line.
+        MAIN.postDelayed(InlineLyricsExtension::restoreExternalLyricsTarget, 180L);
+        MAIN.postDelayed(InlineLyricsExtension::restoreExternalLyricsTarget, 420L);
         Log.i(TAG, "Independent lyrics Dialog closed; restored inline player card");
     }
 
@@ -3028,28 +3102,81 @@ public final class InlineLyricsExtension {
         return target;
     }
 
-    /** Redirects the synchronized three-line capsule into the replacement Full Player. */
+    /**
+     * Binds the active synchronized lyric renderer to the replacement capsule.
+     * This is safe to call again after scene re-entry or the independent Lyrics dialog.
+     */
     public static void setExternalLyricsTarget(ViewGroup root, TextView target) {
         if (root == null || target == null) return;
-        MAIN.post(() -> {
-            if (activeRoot != null && activeRoot != root) return;
-            externalLyricsRoot = new WeakReference<>(root);
-            externalLyricsTarget = new WeakReference<>(target);
-            TextView current = activeText;
-            if (current != null && current.getVisibility() == View.VISIBLE) {
-                CharSequence formatted = current.getText();
-                if (!android.text.TextUtils.equals(formatted, target.getText())) {
-                    target.setText(formatted);
+        // Store the target before either overlay has completed attach. Dev65 could
+        // call this before InlineLyricsExtension.activeRoot was assigned; the early
+        // return then lost the only binding attempt and left the capsule empty.
+        externalLyricsRoot = new WeakReference<>(root);
+        externalLyricsTarget = new WeakReference<>(target);
+        Runnable bind = () -> bindExternalLyricsTargetOnMain(root, target);
+        if (Looper.myLooper() == Looper.getMainLooper()) bind.run();
+        else MAIN.post(bind);
+        for (long delay : new long[] {120L, 300L, 620L}) {
+            MAIN.postDelayed(() -> {
+                if (externalLyricsRoot.get() == root
+                    && externalLyricsTarget.get() == target
+                    && activeRoot == root && root.isAttachedToWindow()
+                    && !lyricsPanelOpen) {
+                    bindExternalLyricsTargetOnMain(root, target);
                 }
+            }, delay);
+        }
+    }
+
+    private static void bindExternalLyricsTargetOnMain(ViewGroup root, TextView target) {
+        if (root == null || target == null) return;
+        externalLyricsRoot = new WeakReference<>(root);
+        externalLyricsTarget = new WeakReference<>(target);
+        if (activeRoot == null || activeRoot != root) {
+            Log.i(TAG, "external lyrics target retained until inline lyrics attach; root="
+                + root.getClass().getName());
+            return;
+        }
+
+        if (lyricsPanelOpen || isNativeLyricsVisible()) {
+            target.setVisibility(View.GONE);
+            Log.i(TAG, "external lyrics target bound but hidden while full lyrics are open");
+            return;
+        }
+
+        TextView current = activeText;
+        if (!latestCardLyric.isEmpty()) {
+            target.setText(buildReplacementLyricsText(latestCardLyric, latestCardLineIndex));
+            target.setVisibility(View.VISIBLE);
+            if (current != null && current != target) current.setVisibility(View.GONE);
+            Log.i(TAG, "external lyrics target restored from cached line; chars="
+                + latestCardLyric.length() + ", line=" + latestCardLineIndex);
+            return;
+        }
+
+        if (lyricsModel != null && current != null) {
+            renderCurrentLine();
+            if (!latestCardLyric.isEmpty() && !lyricsPanelOpen) {
+                target.setText(buildReplacementLyricsText(latestCardLyric, latestCardLineIndex));
                 target.setVisibility(View.VISIBLE);
                 current.setVisibility(View.GONE);
-            } else if (!latestCardLyric.isEmpty()) {
-                target.setText(buildLyricsCardText(latestCardLyric, latestCardLineIndex));
-                target.setVisibility(View.VISIBLE);
             } else {
                 target.setVisibility(View.GONE);
             }
-        });
+            Log.i(TAG, "external lyrics target rebound from active lyrics model; visible="
+                + (target.getVisibility() == View.VISIBLE));
+        } else {
+            target.setVisibility(View.GONE);
+            Log.i(TAG, "external lyrics target bound; no active lyric line yet");
+        }
+    }
+
+    private static void restoreExternalLyricsTarget() {
+        ViewGroup root = externalLyricsRoot.get();
+        TextView target = externalLyricsTarget.get();
+        if (root == null || target == null || !root.isAttachedToWindow()
+            || lyricsPanelOpen || activeRoot != root) return;
+        bindExternalLyricsTargetOnMain(root, target);
     }
 
     /** Returns rendering to the built-in inline capsule when the replacement closes. */
@@ -3077,21 +3204,67 @@ public final class InlineLyricsExtension {
     }
 
     /**
-     * Mirrors the same source chain found in Lyrics V3's time-to-line lookup:
-     * service-v3.a.b -> player.x.a -> player.k.b -> player.source.v.position().
+     * Reads active track duration from Samsung's live source when MediaMetadata
+     * does not supply METADATA_KEY_DURATION. Values are in milliseconds.
      */
-    /** Uses the same player-position repository path as Samsung's LyricsPosition helper. */
-    /**
-     * Mirrors Samsung's exact LyricsPosition.c() access chain:
-     * service.v3.a.b (repository/player/x) -> x.a (player/k)
-     * -> k.b (player/source/v) -> source.position().
-     */
-    private static long readPlayerPositionMs() throws Exception {
-        Object repositoryAccessor = readStaticField(
-            "com.samsung.android.app.musiclibrary.core.service.v3.a", "b"
+    public static long readPlayerDurationMs() throws Exception {
+        Object service = readStaticField(
+            "com.samsung.android.app.musiclibrary.core.service.v3.a", "a"
         );
-        Object playerRepository = readField(repositoryAccessor, "a");
-        Object source = readField(playerRepository, "b");
+        Object playerRepository = readField(service, "b");
+        Object player = readField(playerRepository, "a");
+        Object source = readField(player, "b");
+        if (source == null) return -1L;
+
+        for (Method method : source.getClass().getMethods()) {
+            String name = method.getName().toLowerCase(java.util.Locale.ROOT);
+            if (method.getParameterTypes().length != 0 || !name.contains("duration")) continue;
+            try {
+                method.setAccessible(true);
+                Object value = method.invoke(source);
+                if (value instanceof Number && ((Number) value).longValue() > 0L) {
+                    long duration = ((Number) value).longValue();
+                    Log.i(TAG, "readPlayerDurationMs sourceMethod=" + method.getName()
+                        + " durationMs=" + duration);
+                    return duration;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
+        for (Class<?> type = source.getClass(); type != null; type = type.getSuperclass()) {
+            for (Field field : type.getDeclaredFields()) {
+                if (!field.getName().toLowerCase(java.util.Locale.ROOT).contains("duration")) {
+                    continue;
+                }
+                try {
+                    field.setAccessible(true);
+                    Object value = field.get(source);
+                    if (value instanceof Number && ((Number) value).longValue() > 0L) {
+                        long duration = ((Number) value).longValue();
+                        Log.i(TAG, "readPlayerDurationMs sourceField=" + field.getName()
+                            + " durationMs=" + duration);
+                        return duration;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        return -1L;
+    }
+
+    /**
+     * Mirrors Samsung Music 16.2.46.0's exact player-position repository chain:
+     * service.v3.a singleton field a -> its player.x field b -> player.x.a
+     * (player.k) -> player.k.b (player.source.v) -> source.position().
+     */
+    public static long readPlayerPositionMs() throws Exception {
+        Object service = readStaticField(
+            "com.samsung.android.app.musiclibrary.core.service.v3.a", "a"
+        );
+        Object playerRepository = readField(service, "b");
+        Object player = readField(playerRepository, "a");
+        Object source = readField(player, "b");
         Object position = invoke(source, "position", new Class<?>[]{});
         long value = ((Number) position).longValue();
         latestPlayerPositionMs = value;
