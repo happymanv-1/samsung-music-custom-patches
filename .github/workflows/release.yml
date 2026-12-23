@@ -91,13 +91,20 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
       - name: Build candidate Morphe bundle
-        run: ./gradlew -Pversion=1.0.0-dev.69 :patches:buildAndroid --no-daemon
+        run: ./gradlew -Pversion=1.0.0-dev.70 :patches:buildAndroid --no-daemon
 
-      - name: Upload Dev69 final Full Player polish candidate bundle
+      - name: Generate MPP SHA-256
+        run: |
+          cd patches/build/libs
+          sha256sum patches-1.0.0-dev.70.mpp | tee patches-1.0.0-dev.70.mpp.sha256
+
+      - name: Upload Dev70 Full Player visual-overhaul bundle and checksum
         uses: actions/upload-artifact@v4
         with:
-          name: dev69-final-full-player-polish-mpp
-          path: patches/build/libs/patches-1.0.0-dev.69.mpp
+          name: dev70-full-player-visual-overhaul-mpp
+          path: |
+            patches/build/libs/patches-1.0.0-dev.70.mpp
+            patches/build/libs/patches-1.0.0-dev.70.mpp.sha256
           if-no-files-found: error
           retention-days: 7
 
