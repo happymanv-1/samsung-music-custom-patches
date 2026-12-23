@@ -522,8 +522,8 @@ public final class FullPlayerReplacementExtension {
             hideNative(state, timeLabel.get());
         }
 
-        // Keep the custom content as the backmost native content child. OEM toolbar
-        // controls and transient popup/menu layers therefore remain above it.
+        // The surface is a sceneHost sibling placed above controller_root. Its top edge
+        // begins below the native toolbar, and open in-scene sheets suspend it.
         state.rootLayoutListener = (view, left, top, right, bottom,
             oldLeft, oldTop, oldRight, oldBottom) -> {
                 positionSurfaceInSceneHost(state);
@@ -1832,7 +1832,8 @@ public final class FullPlayerReplacementExtension {
             CharSequence raw = ((TextView) view).getText();
             String text = raw == null ? "" : raw.toString().trim()
                 .toLowerCase(java.util.Locale.ROOT);
-            if (text.equals("queue") || text.equals("add to playlist")
+            if (text.equals("queue") || text.equals("play queue")
+                || text.equals("current queue") || text.equals("add to playlist")
                 || text.equals("add to playlists") || text.equals("add to queue")
                 || text.contains("قائمة الانتظار") || text.contains("قائمة التشغيل")
                 || text.contains("إضافة إلى قائمة التشغيل")) return true;
@@ -2754,13 +2755,18 @@ public final class FullPlayerReplacementExtension {
         int[] rootLocation = new int[2];
         sceneHost.getLocationInWindow(hostLocation);
         controllerRoot.getLocationInWindow(rootLocation);
-        int left = rootLocation[0] - hostLocation[0];
-        int top = rootLocation[1] - hostLocation[1] + Math.max(0, topInsetPx);
+        int left = rootLocation[0] - hostLocation[0] - sceneHost.getPaddingLeft();
+        int top = rootLocation[1] - hostLocation[1] - sceneHost.getPaddingTop()
+            + Math.max(0, topInsetPx);
         int bottomSpace = dp(context, 6);
-        int width = Math.min(controllerRoot.getWidth(), sceneHost.getWidth() - left);
+        int availableWidth = sceneHost.getWidth() - sceneHost.getPaddingLeft()
+            - sceneHost.getPaddingRight() - left;
+        int availableHeight = sceneHost.getHeight() - sceneHost.getPaddingTop()
+            - sceneHost.getPaddingBottom() - top;
+        int width = Math.min(controllerRoot.getWidth(), availableWidth);
         int height = Math.min(
             controllerRoot.getHeight() - Math.max(0, topInsetPx) - bottomSpace,
-            sceneHost.getHeight() - top
+            availableHeight
         );
         if (left < 0 || top < 0 || width <= 0 || height <= 0) {
             Log.e("SMusicFP", "BODY_OVERLAY_PARAMS invalid geometry left=" + left
@@ -2776,8 +2782,8 @@ public final class FullPlayerReplacementExtension {
             );
             params.leftMargin = left;
             params.topMargin = top;
-            params.rightMargin = Math.max(0, sceneHost.getWidth() - left - width);
-            params.bottomMargin = Math.max(0, sceneHost.getHeight() - top - height);
+            params.rightMargin = Math.max(0, availableWidth - width);
+            params.bottomMargin = Math.max(0, availableHeight - height);
             Log.i("SMusicFP", "BODY_OVERLAY_PARAMS FrameLayout alignedToControllerRoot"
                 + " left=" + left + " top=" + top
                 + " width=" + width + " height=" + height);
@@ -2802,8 +2808,8 @@ public final class FullPlayerReplacementExtension {
                         (ViewGroup.MarginLayoutParams) params;
                     margins.leftMargin = left;
                     margins.topMargin = top;
-                    margins.rightMargin = Math.max(0, sceneHost.getWidth() - left - width);
-                    margins.bottomMargin = Math.max(0, sceneHost.getHeight() - top - height);
+                    margins.rightMargin = Math.max(0, availableWidth - width);
+                    margins.bottomMargin = Math.max(0, availableHeight - height);
                 }
                 Log.i("SMusicFP", "BODY_OVERLAY_PARAMS ConstraintLayout alignedToControllerRoot"
                     + " left=" + left + " top=" + top
@@ -2818,8 +2824,8 @@ public final class FullPlayerReplacementExtension {
         ViewGroup.MarginLayoutParams params = new ViewGroup.MarginLayoutParams(width, height);
         params.leftMargin = left;
         params.topMargin = top;
-        params.rightMargin = Math.max(0, sceneHost.getWidth() - left - width);
-        params.bottomMargin = Math.max(0, sceneHost.getHeight() - top - height);
+        params.rightMargin = Math.max(0, availableWidth - width);
+        params.bottomMargin = Math.max(0, availableHeight - height);
         Log.w("SMusicFP", "BODY_OVERLAY_PARAMS generic MarginLayoutParams host="
             + sceneHost.getClass().getName());
         return params;
