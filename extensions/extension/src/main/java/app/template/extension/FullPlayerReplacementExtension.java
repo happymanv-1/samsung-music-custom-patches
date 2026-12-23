@@ -26,6 +26,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
+import android.view.ViewTreeObserver;
 import android.view.ViewOutlineProvider;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
@@ -151,6 +152,7 @@ public final class FullPlayerReplacementExtension {
         int artworkAccentColor = Color.rgb(38, 133, 154);
         int topInsetPx;
         View.OnLayoutChangeListener rootLayoutListener;
+        ViewTreeObserver.OnGlobalLayoutListener hostGlobalLayoutListener;
         Runnable ticker;
         boolean active = true;
         boolean refreshing;
@@ -433,16 +435,23 @@ public final class FullPlayerReplacementExtension {
         );
 
         ViewGroup commonRoot = findLowestCommonContainer(root, anchors);
-        ViewGroup contentRoot = findSafeContentContainer(root, commonRoot);
-        Log.i("SMusicFP", "CONTENT_ROOT common=" + describeView(commonRoot)
-            + " selected=" + describeView(contentRoot));
-        if (contentRoot == null || contentRoot.getWidth() <= 0
-            || contentRoot.getHeight() <= 0) {
-            Log.e("SMusicFP", "CONTENT_ROOT_NOT_READY selected=" + describeView(contentRoot)
-                + " common=" + describeView(commonRoot)
-                + "; will retry without hiding Samsung views");
+        ViewGroup detectedBodyContainer = findSafeContentContainer(root, commonRoot);
+        Log.i("SMusicFP", "NATIVE_BODY_CONTAINER common=" + describeView(commonRoot)
+            + " detected=" + describeView(detectedBodyContainer)
+            + " sceneHost=" + describeView(sceneHost)
+            + " controllerRoot=" + describeView(root));
+
+        // The OEM content container can paint its own blur/background over its children.
+        // Host the replacement as a sibling of controller_root in sceneHost instead:
+        // it is drawn above Samsung's entire body subtree, while its bounds are clipped
+        // to controller_root and start below the untouched native toolbar.
+        ViewGroup contentRoot = sceneHost;
+        if (root.getWidth() <= 0 || root.getHeight() <= 0
+            || sceneHost.getWidth() <= 0 || sceneHost.getHeight() <= 0) {
+            Log.e("SMusicFP", "BODY_OVERLAY_HOST_NOT_READY root=" + describeView(root)
+                + " host=" + describeView(sceneHost));
             retryResolve(controller, sceneHost, generation, attempt,
-                "contentRoot lookup returned null or has zero dimensions");
+                "sceneHost/controller_root has zero dimensions");
             return;
         }
 
@@ -454,17 +463,18 @@ public final class FullPlayerReplacementExtension {
         STATES.put(root, state);
         activeState = state;
 
-        LinkedHashSet<View> contentBranches = collectContentBranches(contentRoot, anchors);
-        state.topInsetPx = findToolbarBottom(contentRoot, contentBranches);
-        Log.i("SMusicFP", "CONTENT_GEOMETRY contentRoot=" + describeView(contentRoot)
-            + " rootChildCount=" + contentRoot.getChildCount()
+        LinkedHashSet<View> contentBranches = collectContentBranches(root, anchors);
+        state.topInsetPx = findToolbarBottom(root, contentBranches);
+        Log.i("SMusicFP", "BODY_OVERLAY_GEOMETRY controllerRoot=" + describeView(root)
+            + " sceneHost=" + describeView(sceneHost)
+            + " rootChildCount=" + root.getChildCount()
             + " anchorBranches=" + contentBranches.size()
             + " topInsetPx=" + state.topInsetPx);
 
         findNativeTimeLabels(root, seek, state.nativeTimeLabels);
 
         try {
-            if (!buildReplacementSurface(state, root, contentRoot)) {
+            if (!buildReplacementSurface(state, root, sceneHost)) {
                 Log.e("SMusicFP", "SURFACE_BUILD_RETURNED_FALSE; clear state and retry");
                 clearState(state);
                 retryResolve(controller, sceneHost, generation, attempt,
@@ -480,6 +490,11 @@ public final class FullPlayerReplacementExtension {
         Log.i("SMusicFP", "SURFACE_CREATED parent=" + describeView(contentRoot)
             + " surface=" + describeView(state.surface)
             + " lp=" + describeLayoutParams(state.surface));
+
+        // Capture the active album page before hiding Samsung's native artwork host.
+        // Subsequent refreshes also read the current attached page without relying on
+        // View.isShown(), because its ancestor is intentionally INVISIBLE after this point.
+        refresh(state, true);
 
         // Keep all Samsung controls and the SeekBar in their original parents.
         // Hide only the original view objects; their ids, parents and listeners remain intact.
@@ -499,19 +514,10 @@ public final class FullPlayerReplacementExtension {
         hideNative(state, artistSource);
 
         View backgroundContainer = root.findViewById(BACKGROUND_CONTAINER_ID);
-        boolean backgroundIsAncestorOfContent =
-            backgroundContainer instanceof ViewGroup
-                && isDescendant((ViewGroup) backgroundContainer, contentRoot);
-        if (backgroundContainer != null && backgroundContainer != contentRoot
-            && !backgroundIsAncestorOfContent) {
-            hideNative(state, backgroundContainer);
-            Log.i("SMusicFP", "STOCK_BACKGROUND_HIDDEN " + describeView(backgroundContainer));
-        } else {
-            Log.i("SMusicFP", "STOCK_BACKGROUND_PRESERVED view="
-                + describeView(backgroundContainer)
-                + " isContentRoot=" + (backgroundContainer == contentRoot)
-                + " isAncestorOfContent=" + backgroundIsAncestorOfContent);
-        }
+        Log.i("SMusicFP", "STOCK_BACKGROUND_RETAINED_BELOW_REPLACEMENT view="
+            + describeView(backgroundContainer)
+            + " bodyHost=" + describeView(sceneHost)
+            + " replacementDrawOrder=after-controller_root");
         for (WeakReference<TextView> timeLabel : state.nativeTimeLabels) {
             hideNative(state, timeLabel.get());
         }
@@ -520,11 +526,21 @@ public final class FullPlayerReplacementExtension {
         // controls and transient popup/menu layers therefore remain above it.
         state.rootLayoutListener = (view, left, top, right, bottom,
             oldLeft, oldTop, oldRight, oldBottom) -> {
+                positionSurfaceInSceneHost(state);
                 updateExpandedVisibility(state);
                 layoutArtwork(state);
             };
         root.addOnLayoutChangeListener(state.rootLayoutListener);
-        tintNativeToolbarIconsWhite(state, root, contentRoot);
+        state.hostGlobalLayoutListener = () -> {
+            positionSurfaceInSceneHost(state);
+            updateExpandedVisibility(state);
+            layoutArtwork(state);
+        };
+        ViewTreeObserver hostObserver = sceneHost.getViewTreeObserver();
+        if (hostObserver.isAlive()) {
+            hostObserver.addOnGlobalLayoutListener(state.hostGlobalLayoutListener);
+        }
+        tintNativeToolbarIconsWhite(state, root, root);
         updateExpandedVisibility(state);
 
         InlineLyricsExtension.setExternalLyricsTarget(root, state.lyricsText);
@@ -533,7 +549,8 @@ public final class FullPlayerReplacementExtension {
         startTicker(state);
 
         Log.i("SMusicFP", "ATTACH_COMPLETE surface=" + describeView(state.surface)
-            + " parent=" + describeView(contentRoot)
+            + " parent=" + describeView(sceneHost)
+            + " bodyBounds=" + describeView(root)
             + " lyricsCard=" + describeView(state.lyricsCard)
             + " topInsetPx=" + state.topInsetPx);
     }
@@ -853,7 +870,7 @@ public final class FullPlayerReplacementExtension {
         // A full-size surface is required; any unresolved params abort before
         // OEM views are hidden so the stock player remains recoverable.
         ViewGroup.LayoutParams surfaceParams =
-            createSurfaceLayoutParams(context, contentRoot, state.topInsetPx);
+            createSceneHostLayoutParams(context, contentRoot, root, state.topInsetPx);
         if (surfaceParams == null) {
             Log.e("SMusicFP", "SURFACE_ADD_ABORT layoutParams=null parent="
                 + describeView(contentRoot));
@@ -878,9 +895,11 @@ public final class FullPlayerReplacementExtension {
             + " topInsetPx=" + state.topInsetPx
             + " requestedVisibility=" + surface.getVisibility());
         try {
-            // Index 0 puts the replacement behind Samsung's toolbar and popup/menu
-            // siblings. Individual legacy content views are hidden after insertion.
-            contentRoot.addView(surface, 0, surfaceParams);
+            // Add as the last child of the outer scene host. This draws above Samsung's
+            // opaque player background/body, but only within controller_root's body bounds.
+            // PopupWindow/Dialogs use a higher window layer; in-scene sheets are detected
+            // by hasTransientMenuOverlay() and temporarily suspend this surface.
+            contentRoot.addView(surface, contentRoot.getChildCount(), surfaceParams);
         } catch (Throwable addError) {
             Log.e("SMusicFP", "SURFACE_ADD_EXCEPTION parent="
                 + describeView(contentRoot) + " params=" + describeLayoutParams(surface),
@@ -895,11 +914,15 @@ public final class FullPlayerReplacementExtension {
         }
         Log.i("SMusicFP", "SURFACE_ADD_OK parentChildCount=" + contentRoot.getChildCount()
             + " childIndex=" + contentRoot.indexOfChild(surface)
+            + " parentIsSceneHost=true"
             + " surface=" + describeView(surface)
             + " lp=" + describeLayoutParams(surface));
-        surface.post(() -> Log.i("SMusicFP", "SURFACE_POST_LAYOUT surface="
-            + describeView(surface) + " lp=" + describeLayoutParams(surface)
-            + " parent=" + describeView(contentRoot)));
+        surface.post(() -> {
+            positionSurfaceInSceneHost(state);
+            Log.i("SMusicFP", "SURFACE_POST_LAYOUT surface="
+                + describeView(surface) + " lp=" + describeLayoutParams(surface)
+                + " parent=" + describeView(contentRoot));
+        });
         return true;
     }
 
@@ -1701,11 +1724,13 @@ public final class FullPlayerReplacementExtension {
             && root.getPaddingTop() == 0
             && screenHeight > 0
             && root.getHeight() > screenHeight * 0.60f;
-        int wanted = expanded ? View.VISIBLE : View.INVISIBLE;
+        boolean transientOverlay = hasTransientMenuOverlay(state);
+        int wanted = expanded && !transientOverlay ? View.VISIBLE : View.INVISIBLE;
         if (state.surface.getVisibility() != wanted) {
             state.surface.setVisibility(wanted);
         }
         Log.i("SMusicFP", "SURFACE_VISIBILITY expanded=" + expanded
+            + " transientMenuOrSheet=" + transientOverlay
             + " rootHeight=" + root.getHeight()
             + " screenHeight=" + screenHeight
             + " paddingTop=" + root.getPaddingTop()
@@ -1713,6 +1738,112 @@ public final class FullPlayerReplacementExtension {
             + " visibility=" + state.surface.getVisibility()
             + " size=" + state.surface.getWidth() + "x" + state.surface.getHeight()
             + " z=" + state.surface.getZ());
+    }
+
+    /**
+     * Positions the interactive replacement as a sibling of controller_root inside
+     * the outer ContentFrameLayout/sceneHost. Using a real child (not ViewOverlay)
+     * preserves touch dispatch for every custom control and seek gesture.
+     */
+    private static void positionSurfaceInSceneHost(PlayerState state) {
+        if (state == null || !state.active || state.surface == null) return;
+        ViewGroup host = state.sceneHost.get();
+        ViewGroup root = state.root.get();
+        if (host == null || root == null || state.surface.getParent() != host) return;
+        ViewGroup.LayoutParams wanted = createSceneHostLayoutParams(
+            host.getContext(), host, root, state.topInsetPx
+        );
+        if (wanted == null) return;
+        ViewGroup.LayoutParams current = state.surface.getLayoutParams();
+        boolean changed = current == null || current.width != wanted.width
+            || current.height != wanted.height;
+        if (current instanceof ViewGroup.MarginLayoutParams
+            && wanted instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams a = (ViewGroup.MarginLayoutParams) current;
+            ViewGroup.MarginLayoutParams b = (ViewGroup.MarginLayoutParams) wanted;
+            changed |= a.leftMargin != b.leftMargin || a.topMargin != b.topMargin
+                || a.rightMargin != b.rightMargin || a.bottomMargin != b.bottomMargin;
+        }
+        if (changed) {
+            state.surface.setLayoutParams(wanted);
+            Log.i("SMusicFP", "BODY_OVERLAY_REPOSITION host=" + describeView(host)
+                + " root=" + describeView(root)
+                + " surface=" + describeView(state.surface)
+                + " params=" + describeLayoutParams(state.surface));
+        }
+    }
+
+    /**
+     * Queue/Add-to-Playlist sheets implemented inside the scene hierarchy must stay
+     * above the custom player. PopupWindow and Dialog windows already render in a
+     * separate, higher window layer; this catches in-scene popup/sheet/menu panels.
+     */
+    private static boolean hasTransientMenuOverlay(PlayerState state) {
+        if (state == null) return false;
+        ViewGroup host = state.sceneHost.get();
+        ViewGroup root = state.root.get();
+        if (host != null) {
+            for (int i = 0; i < host.getChildCount(); i++) {
+                View child = host.getChildAt(i);
+                if (child == root || child == state.surface) continue;
+                if (containsTransientMenuNode(child, state.surface)) return true;
+            }
+        }
+        return root != null && containsTransientMenuNode(root, state.surface);
+    }
+
+    private static boolean containsTransientMenuNode(View view, View ignoredSurface) {
+        if (view == null || view == ignoredSurface || !view.isShown()) return false;
+        if (isTransientMenuNode(view)) return true;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                if (containsTransientMenuNode(group.getChildAt(i), ignoredSurface)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isTransientMenuNode(View view) {
+        String className = view.getClass().getName().toLowerCase(java.util.Locale.ROOT);
+        if (className.contains("popupwindow") || className.contains("popupdecorview")
+            || className.contains("listpopupwindow") || className.contains("bottomsheet")
+            || className.contains("sheetdialog") || className.contains("alertdialog")
+            || className.contains("dialogwindow") || className.contains("menupopup")
+            || className.contains("queuepanel") || className.contains("playlistpanel")) {
+            return true;
+        }
+
+        int id = view.getId();
+        if (id != View.NO_ID) {
+            try {
+                String entry = view.getResources().getResourceEntryName(id)
+                    .toLowerCase(java.util.Locale.ROOT);
+                if (entry.contains("popup") || entry.contains("bottom_sheet")
+                    || entry.contains("bottomsheet") || entry.contains("dialog_content")
+                    || entry.contains("queue_panel") || entry.contains("playlist_panel")
+                    || entry.contains("playlist_sheet") || entry.contains("queue_sheet")
+                    || entry.contains("overflow_popup")) return true;
+            } catch (RuntimeException ignored) {
+            }
+        }
+
+        if (view instanceof TextView) {
+            CharSequence raw = ((TextView) view).getText();
+            String text = raw == null ? "" : raw.toString().trim()
+                .toLowerCase(java.util.Locale.ROOT);
+            if (text.equals("queue") || text.equals("add to playlist")
+                || text.equals("add to playlists") || text.equals("add to queue")
+                || text.contains("قائمة الانتظار") || text.contains("قائمة التشغيل")
+                || text.contains("إضافة إلى قائمة التشغيل")) return true;
+        }
+        CharSequence description = view.getContentDescription();
+        if (description != null) {
+            String text = description.toString().trim().toLowerCase(java.util.Locale.ROOT);
+            if (text.equals("queue") || text.equals("add to playlist")
+                || text.contains("قائمة الانتظار") || text.contains("قائمة التشغيل")) return true;
+        }
+        return false;
     }
 
     private static void refresh(PlayerState state, boolean forceArtwork) {
@@ -1967,6 +2098,14 @@ public final class FullPlayerReplacementExtension {
                 state.rootLayoutListener = null;
             }
             InlineLyricsExtension.clearExternalLyricsTarget(root);
+        }
+        ViewGroup host = state.sceneHost.get();
+        if (host != null && state.hostGlobalLayoutListener != null) {
+            ViewTreeObserver observer = host.getViewTreeObserver();
+            if (observer.isAlive()) {
+                observer.removeOnGlobalLayoutListener(state.hostGlobalLayoutListener);
+            }
+            state.hostGlobalLayoutListener = null;
         }
 
         if (state.surface != null && state.surface.getParent() instanceof ViewGroup) {
@@ -2296,7 +2435,7 @@ public final class FullPlayerReplacementExtension {
         if (view instanceof ImageView) {
             ImageView image = (ImageView) view;
             long candidateArea = (long) image.getWidth() * (long) image.getHeight();
-            if (image.isShown() && image.isAttachedToWindow()
+            if (image.getVisibility() == View.VISIBLE && image.isAttachedToWindow()
                 && image.getAlpha() > 0.1f && image.getDrawable() != null
                 && image.getWidth() > 0 && image.getHeight() > 0
                 && candidateArea > area[0]) {
