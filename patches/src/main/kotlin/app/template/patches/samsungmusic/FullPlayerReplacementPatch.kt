@@ -26,6 +26,9 @@ val fullPlayerReplacementPatch = patch(
     extendWith("extensions/extension.mpe")
 
     execute {
+        // Exact target for Samsung Music 16.2.46.0:
+        // FullPlayer.k.d(ViewGroup, SamsungAnalytics) with p0=this and p1=sceneHost.
+        // attachAfter() emits SMusicFP/HOOK_FIRED before attempting any view lookup.
         FullPlayerCreateUiFingerprint.method.addInstructions(
             0,
             "invoke-static { p0, p1 }, $FULL_PLAYER_REPLACEMENT_EXTENSION->attachAfter(Ljava/lang/Object;Landroid/view/ViewGroup;)V"
