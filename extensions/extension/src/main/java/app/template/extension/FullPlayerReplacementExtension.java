@@ -1012,6 +1012,10 @@ public final class FullPlayerReplacementExtension {
     ) {
         if (record == null || record.view == null || record.view == state.surface) return 0;
 
+        // The snapshot includes the original native controls. They have now been
+        // reparented into the replacement surface and must remain visible there.
+        if (state.surface != null && isDescendant(state.surface, record.view)) return 0;
+
         // A node fully below the toolbar is old player content. Hide the highest
         // such node so its backgrounds, spacers, labels and residual containers
         // disappear together instead of leaving fragments of Samsung's layout.
