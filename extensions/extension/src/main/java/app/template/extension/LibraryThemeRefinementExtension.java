@@ -1956,51 +1956,47 @@ public final class LibraryThemeRefinementExtension {
     private static int extractDominantArtworkColor(View reference, Drawable artwork) {
         if (artwork == null || reference == null) return DEFAULT_ARTWORK_ACCENT;
         Bitmap bitmap = null;
-        boolean recycle = false;
-        if (artwork instanceof BitmapDrawable) {
-            Bitmap source = ((BitmapDrawable) artwork).getBitmap();
-            if (source != null && !source.isRecycled()) bitmap = source;
-        }
-        if (bitmap == null) {
+        try {
+            // Always sample a small software bitmap. Samsung may supply a hardware
+            // BitmapDrawable that cannot be read with getPixel() directly.
+            bitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(bitmap);
+            Drawable source = artwork;
+            Drawable.ConstantState constantState = artwork.getConstantState();
+            if (constantState != null) {
+                source = constantState.newDrawable(reference.getResources()).mutate();
+            }
+            Rect oldBounds = new Rect(source.getBounds());
             try {
-                bitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888);
-                recycle = true;
-                Canvas canvas = new Canvas(bitmap);
-                Drawable source = artwork;
-                Drawable.ConstantState constantState = artwork.getConstantState();
-                if (constantState != null) {
-                    source = constantState.newDrawable(reference.getResources()).mutate();
-                }
-                Rect oldBounds = new Rect(source.getBounds());
                 source.setBounds(0, 0, 48, 48);
                 source.draw(canvas);
+            } finally {
                 source.setBounds(oldBounds);
-            } catch (RuntimeException error) {
-                if (bitmap != null && recycle && !bitmap.isRecycled()) bitmap.recycle();
-                return DEFAULT_ARTWORK_ACCENT;
             }
-        }
 
-        float bestScore = -1.0f;
-        int bestColor = DEFAULT_ARTWORK_ACCENT;
-        float[] hsv = new float[3];
-        int stepX = Math.max(1, bitmap.getWidth() / 30);
-        int stepY = Math.max(1, bitmap.getHeight() / 30);
-        for (int y = stepY / 2; y < bitmap.getHeight(); y += stepY) {
-            for (int x = stepX / 2; x < bitmap.getWidth(); x += stepX) {
-                int color = bitmap.getPixel(x, y);
-                if (Color.alpha(color) < 80) continue;
-                Color.colorToHSV(color, hsv);
-                if (hsv[1] < 0.20f || hsv[2] < 0.15f || hsv[2] > 0.94f) continue;
-                float score = hsv[1] * (1.0f - Math.abs(hsv[2] - 0.56f));
-                if (score > bestScore) {
-                    bestScore = score;
-                    bestColor = color;
+            float bestScore = -1.0f;
+            int bestColor = DEFAULT_ARTWORK_ACCENT;
+            float[] hsv = new float[3];
+            for (int y = 0; y < 48; y += 1) {
+                for (int x = 0; x < 48; x += 1) {
+                    int color = bitmap.getPixel(x, y);
+                    if (Color.alpha(color) < 80) continue;
+                    Color.colorToHSV(color, hsv);
+                    if (hsv[1] < 0.20f || hsv[2] < 0.15f || hsv[2] > 0.94f) continue;
+                    float score = hsv[1] * (1.0f - Math.abs(hsv[2] - 0.56f));
+                    if (score > bestScore) {
+                        bestScore = score;
+                        bestColor = color;
+                    }
                 }
             }
+            return Color.rgb(Color.red(bestColor), Color.green(bestColor), Color.blue(bestColor));
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Could not sample current artwork for matte theme", error);
+            return DEFAULT_ARTWORK_ACCENT;
+        } finally {
+            if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
         }
-        if (recycle && !bitmap.isRecycled()) bitmap.recycle();
-        return Color.rgb(Color.red(bestColor), Color.green(bestColor), Color.blue(bestColor));
     }
 
     // -------------------------------------------------------------------------
