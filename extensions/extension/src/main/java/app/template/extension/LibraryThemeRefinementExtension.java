@@ -1,7 +1,14 @@
 package app.template.extension;
 
 import android.animation.ValueAnimator;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.Intent;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.Rect;
@@ -11,6 +18,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Handler;
 import android.os.Looper;
@@ -22,9 +30,15 @@ import android.view.ViewOutlineProvider;
 import android.view.ViewTreeObserver;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
@@ -62,6 +76,31 @@ public final class LibraryThemeRefinementExtension {
     private static final int LIST_ARTWORK_RADIUS_DP = 8;
     private static final int GRID_ARTWORK_RADIUS_DP = 12;
 
+    private static final String SETTINGS_CATEGORY_KEY = "happy_man_category";
+    private static final String THEME_SETTINGS_ENTRY_KEY = "happy_man_library_theme";
+    private static final String SETTINGS_PREFS = "happyman_patches";
+    private static final String PREF_LIBRARY_THEME = "library_theme_preset";
+
+    private static final String THEME_DYNAMIC_MATTE = "dynamic_matte";
+    private static final String THEME_CHARCOAL = "charcoal_matte";
+    private static final String THEME_MIDNIGHT = "midnight";
+    private static final String THEME_WARM_DARK = "warm_dark";
+    private static final String THEME_DEEP_FOREST = "deep_forest";
+    private static final String THEME_AMOLED = "amoled_black";
+
+    private static final String[] THEME_KEYS = {
+        THEME_DYNAMIC_MATTE, THEME_CHARCOAL, THEME_MIDNIGHT,
+        THEME_WARM_DARK, THEME_DEEP_FOREST, THEME_AMOLED
+    };
+    private static final String[] THEME_LABELS = {
+        "Dynamic Matte", "Charcoal Matte", "Midnight",
+        "Warm Dark", "Deep Forest", "AMOLED Black"
+    };
+
+    private static final int DEFAULT_ARTWORK_ACCENT = Color.rgb(111, 128, 151);
+    private static final int MATTE_THUMBNAIL_COLOR = Color.rgb(31, 39, 51);
+    private static final int MATTE_DIVIDER_COLOR = Color.rgb(34, 42, 53);
+
     private static final WeakHashMap<ViewGroup, LibraryState> STATES = new WeakHashMap<>();
     private static final WeakHashMap<ViewGroup, RootAttachListener> ROOT_LISTENERS =
         new WeakHashMap<>();
@@ -95,6 +134,10 @@ public final class LibraryThemeRefinementExtension {
         final WeakHashMap<TextView, Float> originalTabTextSizes = new WeakHashMap<>();
         final WeakHashMap<TextView, Boolean> lastTabSelectedStates = new WeakHashMap<>();
         final WeakHashMap<View, Drawable> originalPageBackgrounds = new WeakHashMap<>();
+        final WeakHashMap<View, Drawable> originalActionButtonBackgrounds = new WeakHashMap<>();
+        final WeakHashMap<View, Drawable> appliedActionButtonBackgrounds = new WeakHashMap<>();
+        String selectedLibraryTheme = THEME_DYNAMIC_MATTE;
+        int activeArtworkAccentColor = DEFAULT_ARTWORK_ACCENT;
 
         ViewGroup toolbarSurfaceParent;
         Drawable originalToolbarSurfaceBackground;
@@ -154,6 +197,7 @@ public final class LibraryThemeRefinementExtension {
 
         LibraryState(ViewGroup root) {
             this.root = new WeakReference<>(root);
+            this.selectedLibraryTheme = readSelectedTheme(root.getContext());
         }
     }
 
@@ -181,11 +225,14 @@ public final class LibraryThemeRefinementExtension {
         final WeakReference<ImageView> image;
         final ViewOutlineProvider originalOutlineProvider;
         final boolean originalClipToOutline;
+        final Drawable originalBackground;
+        Drawable appliedBackground;
 
         ArtworkState(ImageView image) {
             this.image = new WeakReference<>(image);
             originalOutlineProvider = image.getOutlineProvider();
             originalClipToOutline = image.getClipToOutline();
+            originalBackground = image.getBackground();
         }
     }
 
@@ -216,22 +263,33 @@ public final class LibraryThemeRefinementExtension {
     }
 
     private static final class RecyclerState {
+        final LibraryState owner;
         final WeakReference<ViewGroup> list;
         final WeakHashMap<View, ItemState> items = new WeakHashMap<>();
+        final WeakHashMap<View, Drawable> originalDividerBackgrounds = new WeakHashMap<>();
+        final WeakHashMap<View, Drawable> appliedDividerBackgrounds = new WeakHashMap<>();
         final ViewTreeObserver observer;
         final ViewTreeObserver.OnGlobalLayoutListener layoutListener;
         final Drawable originalBackground;
         final boolean backgroundCaptured;
+        Drawable appliedBackground;
 
-        RecyclerState(ViewGroup list) {
+        RecyclerState(LibraryState owner, ViewGroup list) {
+            this.owner = owner;
             this.list = new WeakReference<>(list);
             originalBackground = list.getBackground();
             backgroundCaptured = true;
             observer = list.getViewTreeObserver();
             layoutListener = () -> scanListChildren(this);
-            list.setBackground(createTranslucentSurface(
-                list, originalBackground, Color.rgb(8, 11, 18), 82
-            ));
+            appliedBackground = createOpaqueMatteSurface(
+                list, originalBackground, resolveListSurfaceColor(owner)
+            );
+            list.setBackground(appliedBackground);
+            Log.i(TAG, "Opaque matte Library card attached theme="
+                + owner.selectedLibraryTheme
+                + " color=#" + Integer.toHexString(resolveListSurfaceColor(owner))
+                + " originalBackground="
+                + (originalBackground == null ? "null" : originalBackground.getClass().getName()));
             if (observer.isAlive()) observer.addOnGlobalLayoutListener(layoutListener);
         }
     }
@@ -314,6 +372,7 @@ public final class LibraryThemeRefinementExtension {
             : root;
         HashSet<ViewGroup> foundLists = new HashSet<>();
         findLibraryLists(searchRoot, state, foundLists);
+        styleLibraryActionButtons(state, searchRoot);
 
         ArrayList<ViewGroup> stale = new ArrayList<>();
         for (ViewGroup list : state.lists.keySet()) {
@@ -351,12 +410,16 @@ public final class LibraryThemeRefinementExtension {
         if (artwork == null) return;
         Runnable update = () -> {
             for (LibraryState state : new ArrayList<>(STATES.values())) {
-                if (state == null || !state.active || state.auroraBackground == null) continue;
+                if (state == null || !state.active) continue;
                 ViewGroup root = state.root.get();
                 if (root == null || !root.isAttachedToWindow()
                     || state.lastAuroraArtwork == artwork) continue;
                 state.lastAuroraArtwork = artwork;
-                state.auroraBackground.setArtwork(artwork);
+                state.activeArtworkAccentColor = extractDominantArtworkColor(root, artwork);
+                if (state.auroraBackground != null) {
+                    state.auroraBackground.setArtwork(artwork);
+                }
+                applyLibraryTheme(state);
             }
         };
         if (Looper.myLooper() == Looper.getMainLooper()) {
@@ -376,7 +439,9 @@ public final class LibraryThemeRefinementExtension {
         if (artwork == null || artwork == state.lastAuroraArtwork) return;
 
         state.lastAuroraArtwork = artwork;
+        state.activeArtworkAccentColor = extractDominantArtworkColor(root, artwork);
         state.auroraBackground.setArtwork(artwork);
+        applyLibraryTheme(state);
     }
 
     private static ImageView findLargestArtwork(View view, long[] largestArea) {
@@ -1371,7 +1436,7 @@ public final class LibraryThemeRefinementExtension {
             return;
         }
 
-        RecyclerState listState = new RecyclerState(list);
+        RecyclerState listState = new RecyclerState(state, list);
         state.lists.put(list, listState);
         scanListChildren(listState);
         Log.i(TAG, "Observed native My Music list through ViewGroup: "
@@ -1387,6 +1452,7 @@ public final class LibraryThemeRefinementExtension {
             View child = list.getChildAt(i);
             if (child != null && child.getId() == ITEM_VIEW_ID) {
                 styleItem(state, list, child);
+                styleRowDividers(state, list, child);
             }
         }
 
@@ -1433,6 +1499,12 @@ public final class LibraryThemeRefinementExtension {
             : LIST_ARTWORK_RADIUS_DP);
         image.setOutlineProvider(new RoundedArtworkOutline(radius));
         image.setClipToOutline(true);
+        if (saved.appliedBackground == null) {
+            saved.appliedBackground = createThumbnailMatteBackground(image, radius);
+        }
+        if (image.getBackground() != saved.appliedBackground) {
+            image.setBackground(saved.appliedBackground);
+        }
         image.invalidateOutline();
     }
 
@@ -1489,6 +1561,10 @@ public final class LibraryThemeRefinementExtension {
         if (image == null) return;
         image.setOutlineProvider(saved.originalOutlineProvider);
         image.setClipToOutline(saved.originalClipToOutline);
+        if (saved.appliedBackground != null
+            && image.getBackground() == saved.appliedBackground) {
+            image.setBackground(saved.originalBackground);
+        }
         image.invalidateOutline();
     }
 
@@ -1503,8 +1579,20 @@ public final class LibraryThemeRefinementExtension {
         }
         state.items.clear();
 
+        for (Map.Entry<View, Drawable> entry
+            : new ArrayList<>(state.originalDividerBackgrounds.entrySet())) {
+            View divider = entry.getKey();
+            if (divider != null
+                && divider.getBackground() == state.appliedDividerBackgrounds.get(divider)) {
+                divider.setBackground(entry.getValue());
+            }
+        }
+        state.originalDividerBackgrounds.clear();
+        state.appliedDividerBackgrounds.clear();
+
         ViewGroup list = state.list.get();
-        if (list != null && state.backgroundCaptured) {
+        if (list != null && state.backgroundCaptured
+            && list.getBackground() == state.appliedBackground) {
             list.setBackground(state.originalBackground);
         }
     }
@@ -1540,6 +1628,7 @@ public final class LibraryThemeRefinementExtension {
         }
         restorePlaylistAction(state);
         restoreToolbarSurface(state);
+        restoreActionButtonBackgrounds(state);
 
         for (Map.Entry<View, Drawable> entry
             : new ArrayList<>(state.originalPageBackgrounds.entrySet())) {
