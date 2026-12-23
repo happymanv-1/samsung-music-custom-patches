@@ -355,20 +355,22 @@ public final class FullPlayerReplacementExtension {
         ViewGroup.LayoutParams surfaceParams =
             createSurfaceLayoutParams(context, contentRoot, state.topInsetPx);
         if (surfaceParams == null) return false;
-        contentRoot.addView(surface, surfaceParams);
-
-        // Blurred, track-derived backdrop; the root gradient continues behind
-        // Samsung's untouched top toolbar and status/navigation system bars.
+        // Put the blurred album-art backdrop behind the complete controller_root,
+        // not merely behind the replacement content below the native toolbar.
         ImageView backdrop = new ImageView(context);
+        backdrop.setId(View.generateViewId());
         backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        backdrop.setAlpha(0.58f);
+        backdrop.setAlpha(0.62f);
         if (Build.VERSION.SDK_INT >= 31) {
             backdrop.setRenderEffect(RenderEffect.createBlurEffect(
-                dp(context, 34), dp(context, 34), Shader.TileMode.CLAMP));
+                dp(context, 42), dp(context, 42), Shader.TileMode.CLAMP));
         }
-        surface.addView(backdrop, new FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        state.backdropImage = backdrop;
+        ViewGroup.LayoutParams backdropParams = createSurfaceLayoutParams(context, root, 0);
+        if (backdropParams != null) {
+            root.addView(backdrop, 0, backdropParams);
+            state.backdropImage = backdrop;
+        }
+        contentRoot.addView(surface, surfaceParams);
 
         View scrim = new View(context);
         scrim.setBackground(new GradientDrawable(
@@ -898,6 +900,10 @@ public final class FullPlayerReplacementExtension {
 
         if (state.surface != null && state.surface.getParent() instanceof ViewGroup) {
             ((ViewGroup) state.surface.getParent()).removeView(state.surface);
+        }
+        if (state.backdropImage != null
+            && state.backdropImage.getParent() instanceof ViewGroup) {
+            ((ViewGroup) state.backdropImage.getParent()).removeView(state.backdropImage);
         }
 
         restoreMovedViews(state);
