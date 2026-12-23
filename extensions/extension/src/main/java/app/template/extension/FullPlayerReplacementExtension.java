@@ -593,11 +593,9 @@ public final class FullPlayerReplacementExtension {
     }
 
     private static final class MusicNotePlaceholderDrawable extends Drawable {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final GradientDrawable background = new GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            new int[] { Color.rgb(48, 62, 78), Color.rgb(27, 38, 52) }
-        );
+        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint iconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final GradientDrawable background = makeNeutralArtworkBackground();
 
         @Override
         public void draw(Canvas canvas) {
@@ -605,48 +603,65 @@ public final class FullPlayerReplacementExtension {
             if (bounds.isEmpty()) return;
             background.setBounds(bounds);
             background.draw(canvas);
+
+            float size = Math.min(bounds.width(), bounds.height());
             float cx = bounds.exactCenterX();
             float cy = bounds.exactCenterY();
-            float scale = Math.min(bounds.width(), bounds.height()) / 292.0f;
-            float radius = Math.max(1.0f, 7.5f * scale);
-            paint.setColor(Color.argb(218, 223, 231, 240));
-            paint.setStyle(Paint.Style.FILL);
-            float stemWidth = Math.max(3.0f, 5.2f * scale);
-            float headRadius = Math.max(5.0f, 8.5f * scale);
-            canvas.drawCircle(cx - 8.0f * scale, cy + 14.0f * scale,
-                headRadius, paint);
-            canvas.drawCircle(cx + 15.0f * scale, cy + 7.0f * scale,
-                headRadius, paint);
-            canvas.drawRoundRect(new RectF(
-                cx - 3.0f * scale, cy - 33.0f * scale,
-                cx - 3.0f * scale + stemWidth, cy + 14.0f * scale
-            ), radius, radius, paint);
-            canvas.drawRoundRect(new RectF(
-                cx + 20.0f * scale, cy - 41.0f * scale,
-                cx + 20.0f * scale + stemWidth, cy + 7.0f * scale
-            ), radius, radius, paint);
-            Path flag = new Path();
-            flag.moveTo(cx - 3.0f * scale, cy - 33.0f * scale);
-            flag.cubicTo(cx + 13.0f * scale, cy - 31.0f * scale,
-                cx + 14.0f * scale, cy - 22.0f * scale,
-                cx + 20.0f * scale, cy - 20.0f * scale);
-            flag.lineTo(cx + 20.0f * scale, cy - 12.0f * scale);
-            flag.cubicTo(cx + 10.0f * scale, cy - 16.0f * scale,
-                cx + 3.0f * scale, cy - 22.0f * scale,
-                cx - 3.0f * scale, cy - 23.0f * scale);
-            flag.close();
-            canvas.drawPath(flag, paint);
+
+            // Soft inner slate-blue radial glow, kept subtle behind the symbol.
+            float glowRadius = size * 0.43f;
+            int glow = Color.rgb(125, 165, 194);
+            glowPaint.setShader(new RadialGradient(
+                cx, cy, glowRadius,
+                new int[] {
+                    Color.argb(66, Color.red(glow), Color.green(glow), Color.blue(glow)),
+                    Color.argb(20, Color.red(glow), Color.green(glow), Color.blue(glow)),
+                    Color.argb(0, Color.red(glow), Color.green(glow), Color.blue(glow))
+                },
+                new float[] {0.0f, 0.58f, 1.0f},
+                Shader.TileMode.CLAMP
+            ));
+            canvas.drawCircle(cx, cy, glowRadius, glowPaint);
+            glowPaint.setShader(null);
+
+            // Standard Material "music_note" silhouette (24 x 24 viewBox).
+            Path note = new Path();
+            note.moveTo(12.0f, 3.0f);
+            note.lineTo(12.0f, 13.55f);
+            note.cubicTo(11.41f, 13.21f, 10.73f, 13.0f, 10.0f, 13.0f);
+            note.cubicTo(7.79f, 13.0f, 6.0f, 14.79f, 6.0f, 17.0f);
+            note.cubicTo(6.0f, 19.21f, 7.79f, 21.0f, 10.0f, 21.0f);
+            note.cubicTo(12.21f, 21.0f, 14.0f, 19.21f, 14.0f, 17.0f);
+            note.lineTo(14.0f, 7.0f);
+            note.lineTo(18.0f, 7.0f);
+            note.lineTo(18.0f, 3.0f);
+            note.close();
+
+            iconPaint.setShader(null);
+            iconPaint.setStyle(Paint.Style.FILL);
+            iconPaint.setColor(Color.argb(232, 237, 245, 251));
+            iconPaint.setShadowLayer(size * 0.012f, 0.0f, size * 0.008f,
+                Color.argb(45, 0, 0, 0));
+            float iconSize = size * 0.43f;
+            canvas.save();
+            canvas.translate(cx - iconSize / 2.0f, cy - iconSize / 2.0f);
+            canvas.scale(iconSize / 24.0f, iconSize / 24.0f);
+            canvas.drawPath(note, iconPaint);
+            canvas.restore();
+            iconPaint.clearShadowLayer();
         }
 
         @Override
         public void setAlpha(int alpha) {
-            paint.setAlpha(alpha);
+            iconPaint.setAlpha(alpha);
+            glowPaint.setAlpha(alpha);
             invalidateSelf();
         }
 
         @Override
         public void setColorFilter(android.graphics.ColorFilter colorFilter) {
-            paint.setColorFilter(colorFilter);
+            iconPaint.setColorFilter(colorFilter);
+            glowPaint.setColorFilter(colorFilter);
             invalidateSelf();
         }
 
@@ -1157,12 +1172,13 @@ public final class FullPlayerReplacementExtension {
         // controller_root spans the edge-to-edge window (including the status-bar band).
         // Keep a palette-backed drawable on the root so transparent OEM toolbar layers
         // reveal the same ambient gradient instead of the Activity's black window.
-        setRecordedBackground(state, root,
-            makeBackdropScrim(state.artworkAccentColor, state.artworkMutedColor));
+        applyEdgeToEdgeBackdropToAncestors(
+            state, state.artworkAccentColor, state.artworkMutedColor
+        );
         ViewGroup outerScene = state.sceneHost.get();
         if (outerScene != null && outerScene != root) {
             setRecordedBackground(state, outerScene,
-                makeBackdropScrim(state.artworkAccentColor, state.artworkMutedColor));
+                makeEdgeToEdgeBackdrop(state.artworkAccentColor, state.artworkMutedColor));
         }
         if (backgroundContainer != null) {
             setRecordedBackground(state, backgroundContainer,
@@ -1238,6 +1254,7 @@ public final class FullPlayerReplacementExtension {
         hideNative(state, root.findViewById(NAVIGATION_BAR_BG_ID));
         hideNative(state, titleSource);
         hideNative(state, artistSource);
+        hideNativeLyricsTitleLabels(state, root);
 
         boolean backgroundContainsRoot = backgroundContainer instanceof ViewGroup
             && isDescendant((ViewGroup) backgroundContainer, root);
@@ -2271,32 +2288,37 @@ public final class FullPlayerReplacementExtension {
     private static void drawSkipTrackGlyph(
         Canvas canvas, Context context, float cx, float cy, boolean previous, int color
     ) {
-        float size = dp(context, 23);
+        float size = dp(context, 24.0f);
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         paint.setColor(color);
         paint.setStyle(Paint.Style.FILL);
-        float barWidth = dp(context, 2.4f);
-        float barHeight = size * 0.78f;
+
+        float barWidth = dp(context, 2.8f);
+        float barHeight = size * 0.76f;
+        float barRadius = barWidth / 2.0f;
+        float roundedCorner = size * 0.105f;
         if (previous) {
+            // The left pill nearly meets the rounded tip of the left-facing triangle.
             canvas.drawRoundRect(new RectF(
-                cx - size * 0.44f, cy - barHeight / 2.0f,
-                cx - size * 0.44f + barWidth, cy + barHeight / 2.0f
-            ), barWidth / 2f, barWidth / 2f, paint);
+                cx - size * 0.50f, cy - barHeight / 2.0f,
+                cx - size * 0.50f + barWidth, cy + barHeight / 2.0f
+            ), barRadius, barRadius, paint);
             drawRoundedTriangle(canvas, paint,
-                cx - size * 0.34f, cy,
-                cx + size * 0.36f, cy - size * 0.43f,
-                cx + size * 0.36f, cy + size * 0.43f,
-                size * 0.075f);
+                cx - size * 0.355f, cy,
+                cx + size * 0.315f, cy - size * 0.425f,
+                cx + size * 0.315f, cy + size * 0.425f,
+                roundedCorner);
         } else {
+            // Mirror geometry: the right-facing point sits just before the right pill.
             drawRoundedTriangle(canvas, paint,
-                cx + size * 0.34f, cy,
-                cx - size * 0.36f, cy - size * 0.43f,
-                cx - size * 0.36f, cy + size * 0.43f,
-                size * 0.075f);
+                cx + size * 0.355f, cy,
+                cx - size * 0.315f, cy - size * 0.425f,
+                cx - size * 0.315f, cy + size * 0.425f,
+                roundedCorner);
             canvas.drawRoundRect(new RectF(
-                cx + size * 0.44f - barWidth, cy - barHeight / 2.0f,
-                cx + size * 0.44f, cy + barHeight / 2.0f
-            ), barWidth / 2f, barWidth / 2f, paint);
+                cx + size * 0.50f - barWidth, cy - barHeight / 2.0f,
+                cx + size * 0.50f, cy + barHeight / 2.0f
+            ), barRadius, barRadius, paint);
         }
     }
 
@@ -2455,7 +2477,7 @@ public final class FullPlayerReplacementExtension {
             float barWidth = size * 0.18f;
             float barHeight = size * 0.58f;
             float gap = size * 0.14f;
-            float radius = barWidth * 0.48f;
+            float radius = barWidth * 0.50f;
             canvas.drawRoundRect(new RectF(
                 cx - gap / 2.0f - barWidth, cy - barHeight / 2.0f,
                 cx - gap / 2.0f, cy + barHeight / 2.0f
@@ -2469,7 +2491,7 @@ public final class FullPlayerReplacementExtension {
                 cx - size * 0.20f, cy - size * 0.34f,
                 cx + size * 0.34f, cy,
                 cx - size * 0.20f, cy + size * 0.34f,
-                size * 0.085f);
+                size * 0.12f);
         }
     }
 
@@ -3246,6 +3268,34 @@ public final class FullPlayerReplacementExtension {
         if (root != null) STATES.remove(root);
         if (activeState == state) activeState = null;
         Log.i(TAG, "Replacement detached; original native hierarchy and controls restored");
+    }
+
+    private static void hideNativeLyricsTitleLabels(PlayerState state, View root) {
+        if (state == null || root == null) return;
+        hideNativeLyricsTitleLabelsRecursive(state, root);
+    }
+
+    private static void hideNativeLyricsTitleLabelsRecursive(PlayerState state, View view) {
+        if (view == null) return;
+        if (view.getId() != View.NO_ID) {
+            try {
+                String name = view.getResources().getResourceEntryName(view.getId())
+                    .toLowerCase(java.util.Locale.ROOT);
+                if (name.equals("lyric_title") || name.equals("lyrics_title")) {
+                    hideNative(state, view);
+                    Log.i("SMusicFP", "NATIVE_LYRICS_TITLE_SUPPRESSED idName=" + name
+                        + " view=" + describeView(view));
+                    return;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                hideNativeLyricsTitleLabelsRecursive(state, group.getChildAt(i));
+            }
+        }
     }
 
     private static void hideNativeFavoriteAnimationLayers(
@@ -4074,6 +4124,60 @@ public final class FullPlayerReplacementExtension {
         });
     }
 
+    /**
+     * Opaque equivalent of the dynamic player scrim. Applying this to the content
+     * host ancestors makes the status-bar band reveal the same palette rather than
+     * a transparent window over Samsung's default black parent background.
+     */
+    private static Drawable makeEdgeToEdgeBackdrop(int accent, int muted) {
+        int base = Color.rgb(7, 12, 21);
+        int shadow = mixColor(muted, Color.rgb(9, 14, 24), 0.46f);
+        int warm = mixColor(accent, muted, 0.34f);
+        return new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] {
+            mixColor(base, shadow, 232.0f / 255.0f),
+            mixColor(base, muted, 168.0f / 255.0f),
+            mixColor(base, warm, 142.0f / 255.0f),
+            base
+        });
+    }
+
+    private static void applyEdgeToEdgeBackdropToAncestors(
+        PlayerState state, int accent, int muted
+    ) {
+        if (state == null) return;
+        ViewGroup root = state.root.get();
+        if (root == null) return;
+
+        Drawable rootGradient = makeEdgeToEdgeBackdrop(accent, muted);
+        setRecordedBackground(state, root, rootGradient);
+
+        // The OEM hierarchy is controller_root -> ContentFrameLayout ->
+        // FitWindowsFrameLayout -> DecorView. The two content hosts cover the
+        // status-bar band too, so both receive the same live palette gradient.
+        Activity activity = findActivity(root.getContext());
+        View decor = activity == null || activity.getWindow() == null
+            ? null : activity.getWindow().getDecorView();
+        View current = root;
+        int depth = 0;
+        while (current.getParent() instanceof View && depth < 4) {
+            View ancestor = (View) current.getParent();
+            if (ancestor == decor) break;
+            setRecordedBackground(state, ancestor, makeEdgeToEdgeBackdrop(accent, muted));
+            current = ancestor;
+            depth++;
+        }
+
+        ViewGroup sceneHost = state.sceneHost.get();
+        if (sceneHost != null && sceneHost != root
+            && !isDescendant(root, sceneHost)) {
+            setRecordedBackground(state, sceneHost, makeEdgeToEdgeBackdrop(accent, muted));
+        } else if (sceneHost != null && sceneHost != root) {
+            // If sceneHost is an ancestor already painted above, keep this branch explicit
+            // and let the shared palette application remain idempotent.
+            setRecordedBackground(state, sceneHost, makeEdgeToEdgeBackdrop(accent, muted));
+        }
+    }
+
     private static Drawable makeArtworkCardBackground(int accent) {
         int top = mixColor(accent, Color.rgb(224, 232, 236), 0.58f);
         int bottom = mixColor(accent, Color.rgb(90, 112, 124), 0.40f);
@@ -4146,12 +4250,7 @@ public final class FullPlayerReplacementExtension {
             state.backdropScrim.setBackground(gradient.getConstantState() == null
                 ? gradient : gradient.getConstantState().newDrawable().mutate());
         }
-        ViewGroup root = state.root.get();
-        if (root != null) root.setBackground(makeBackdropScrim(accent, muted));
-        ViewGroup sceneHost = state.sceneHost.get();
-        if (sceneHost != null && sceneHost != root) {
-            sceneHost.setBackground(makeBackdropScrim(accent, muted));
-        }
+        applyEdgeToEdgeBackdropToAncestors(state, accent, muted);
         if (state.backgroundContainer != null) {
             state.backgroundContainer.setBackgroundColor(Color.TRANSPARENT);
         }
@@ -4346,9 +4445,17 @@ public final class FullPlayerReplacementExtension {
 
     private static String formatTime(int milliseconds) {
         int totalSeconds = Math.max(0, milliseconds) / 1000;
-        int minutes = totalSeconds / 60;
+        int hours = totalSeconds / 3600;
+        int minutes = (totalSeconds / 60) % 60;
         int seconds = totalSeconds % 60;
-        return minutes + ":" + (seconds < 10 ? "0" : "") + seconds;
+        if (hours > 0) {
+            return hours + ":" + twoDigits(minutes) + ":" + twoDigits(seconds);
+        }
+        return (totalSeconds / 60) + ":" + twoDigits(seconds);
+    }
+
+    private static String twoDigits(int value) {
+        return value < 10 ? "0" + value : Integer.toString(value);
     }
 
     private static void runOnMain(Runnable runnable) {
