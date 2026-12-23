@@ -2031,6 +2031,110 @@ public final class FullPlayerReplacementExtension {
      * entire replacement surface while it is Mini Player-sized so neither its
      * lyrics capsule nor any custom controls can remain over the Mini Player.
      */
+    private static void updateQueueLayerVisibility(PlayerState state) {
+        if (state == null || !state.active || state.surface == null) return;
+        boolean activeQueue = containsQueueOrPlaylistLayer(
+            state.sceneHost.get(), state.surface
+        );
+        if (state.queueLayerActive != activeQueue) {
+            state.queueLayerActive = activeQueue;
+            Log.i("SMusicFP", "NATIVE_QUEUE_LAYER active=" + activeQueue
+                + " action=" + (activeQueue ? "hide-custom-player" : "restore-custom-player"));
+        }
+        updateExpandedVisibility(state);
+    }
+
+    private static boolean containsQueueOrPlaylistLayer(View view, View customSurface) {
+        if (view == null || view == customSurface || view.getVisibility() != View.VISIBLE
+            || view.getAlpha() < 0.02f) return false;
+        if (view instanceof TextView) {
+            CharSequence text = ((TextView) view).getText();
+            if (isQueueHeader(text)) return true;
+        }
+        CharSequence description = view.getContentDescription();
+        if (isQueueHeader(description)) return true;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                if (containsQueueOrPlaylistLayer(group.getChildAt(i), customSurface)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isQueueHeader(CharSequence value) {
+        if (value == null) return false;
+        String text = value.toString().trim().toLowerCase(java.util.Locale.ROOT)
+            .replaceAll("\\s+", " ");
+        return text.equals("custom order")
+            || text.equals("now playing")
+            || text.equals("now playing list")
+            || text.equals("queue")
+            || text.equals("add to playlist")
+            || text.equals("edit playlist")
+            || text.equals("edit queue")
+            || text.equals("select playlist")
+            || text.equals("choose playlist");
+    }
+
+    private static void applyTransparentSystemBars(PlayerState state) {
+        if (state == null) return;
+        Activity activity = findActivity(state.root.get() == null
+            ? null : state.root.get().getContext());
+        if (activity == null || activity.getWindow() == null) {
+            Log.w(TAG, "EDGE_TO_EDGE unavailable: Full Player Activity not found");
+            return;
+        }
+        Window window = activity.getWindow();
+        View decor = window.getDecorView();
+        state.originalWindow = window;
+        state.originalStatusBarColor = window.getStatusBarColor();
+        state.originalNavigationBarColor = window.getNavigationBarColor();
+        state.originalSystemUiVisibility = decor.getSystemUiVisibility();
+        state.originalWindowFlags = window.getAttributes().flags;
+
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        window.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS);
+        window.setStatusBarColor(Color.TRANSPARENT);
+        int flags = state.originalSystemUiVisibility
+            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN;
+        flags &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        decor.setSystemUiVisibility(flags);
+        state.windowBarsChanged = true;
+        Log.i("SMusicFP", "EDGE_TO_EDGE_STATUS_BAR transparent=true"
+            + " originalColor=0x" + Integer.toHexString(state.originalStatusBarColor)
+            + " uiFlags=0x" + Integer.toHexString(flags));
+    }
+
+    private static void restoreTransparentSystemBars(PlayerState state) {
+        if (state == null || !state.windowBarsChanged || state.originalWindow == null) return;
+        try {
+            Window window = state.originalWindow;
+            window.setStatusBarColor(state.originalStatusBarColor);
+            window.setNavigationBarColor(state.originalNavigationBarColor);
+            window.setFlags(state.originalWindowFlags, -1);
+            window.getDecorView().setSystemUiVisibility(state.originalSystemUiVisibility);
+            Log.i("SMusicFP", "EDGE_TO_EDGE_STATUS_BAR restored");
+        } catch (Throwable error) {
+            Log.w(TAG, "Could not restore original status bar/window flags", error);
+        } finally {
+            state.windowBarsChanged = false;
+            state.originalWindow = null;
+        }
+    }
+
+    private static Activity findActivity(Context context) {
+        Context current = context;
+        while (current instanceof ContextWrapper) {
+            if (current instanceof Activity) return (Activity) current;
+            Context base = ((ContextWrapper) current).getBaseContext();
+            if (base == current) break;
+            current = base;
+        }
+        return current instanceof Activity ? (Activity) current : null;
+    }
+
     private static void updateExpandedVisibility(PlayerState state) {
         if (state == null || !state.active || state.surface == null) {
             Log.i("SMusicFP", "VISIBILITY_SKIP state/surface unavailable");
@@ -2046,7 +2150,11 @@ public final class FullPlayerReplacementExtension {
             && root.getPaddingTop() == 0
             && screenHeight > 0
             && root.getHeight() > screenHeight * 0.60f;
-        int wanted = expanded ? View.VISIBLE : View.INVISIBLE;
+        boolean queueLayerActive = state.queueLayerActive
+            || containsQueueOrPlaylistLayer(state.sceneHost.get(), state.surface);
+        state.queueLayerActive = queueLayerActive;
+        int wanted = queueLayerActive ? View.GONE
+            : expanded ? View.VISIBLE : View.INVISIBLE;
         if (state.surface.getVisibility() != wanted) {
             state.surface.setVisibility(wanted);
         }
@@ -2193,6 +2301,7 @@ public final class FullPlayerReplacementExtension {
             @Override
             public void run() {
                 if (!state.active || activeState != state) return;
+                updateQueueLayerVisibility(state);
                 refresh(state, false);
                 MAIN.postDelayed(this, 280L);
             }
@@ -2313,6 +2422,12 @@ public final class FullPlayerReplacementExtension {
             }
             InlineLyricsExtension.clearExternalLyricsTarget(root);
         }
+        ViewGroup scene = state.sceneHost.get();
+        if (scene != null && state.sceneLayoutListener != null) {
+            ViewTreeObserver observer = scene.getViewTreeObserver();
+            if (observer.isAlive()) observer.removeOnGlobalLayoutListener(state.sceneLayoutListener);
+            state.sceneLayoutListener = null;
+        }
 
         if (state.surface != null && state.surface.getParent() instanceof ViewGroup) {
             ((ViewGroup) state.surface.getParent()).removeView(state.surface);
@@ -2334,6 +2449,11 @@ public final class FullPlayerReplacementExtension {
             }
         }
         state.toolbarTintRecords.clear();
+        for (BackgroundRecord record : state.backgroundRecords) {
+            if (record.view != null) record.view.setBackground(record.background);
+        }
+        state.backgroundRecords.clear();
+        restoreTransparentSystemBars(state);
         if (state.lastArtworkBitmap != null && !state.lastArtworkBitmap.isRecycled()) {
             state.lastArtworkBitmap.recycle();
             state.lastArtworkBitmap = null;
