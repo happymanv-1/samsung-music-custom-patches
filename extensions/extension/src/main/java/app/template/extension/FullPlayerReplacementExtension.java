@@ -589,7 +589,10 @@ public final class FullPlayerReplacementExtension {
         surface.setClipToPadding(false);
         surface.setBackgroundColor(Color.TRANSPARENT);
         surface.setClickable(false);
-        surface.setElevation(0.0f);
+        // Sibling order alone can lose to an OEM child with a higher elevation.
+        // Stay just above controller_root, without globally raising sceneHost content.
+        float bodyOverlayZ = root.getZ() + dp(context, 1);
+        surface.setElevation(Math.max(dp(context, 2), bodyOverlayZ));
         surface.setTranslationZ(0.0f);
         surface.setFocusable(false);
         state.surface = surface;
