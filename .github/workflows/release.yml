@@ -91,13 +91,13 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
       - name: Build candidate Morphe bundle
-        run: ./gradlew -Pversion=1.0.0-dev.64 :patches:buildAndroid --no-daemon
+        run: ./gradlew -Pversion=1.0.0-dev.65 :patches:buildAndroid --no-daemon
 
-      - name: Upload Dev64 native action seek artwork lyrics candidate bundle
+      - name: Upload Dev65 layer-aware surface artwork candidate bundle
         uses: actions/upload-artifact@v4
         with:
-          name: dev64-native-action-seek-artwork-lyrics-mpp
-          path: patches/build/libs/patches-1.0.0-dev.64.mpp
+          name: dev65-layer-aware-surface-artwork-mpp
+          path: patches/build/libs/patches-1.0.0-dev.65.mpp
           if-no-files-found: error
           retention-days: 7
 
