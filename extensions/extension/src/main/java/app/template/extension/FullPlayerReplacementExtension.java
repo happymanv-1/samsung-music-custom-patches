@@ -4168,12 +4168,9 @@ public final class FullPlayerReplacementExtension {
         }
 
         ViewGroup sceneHost = state.sceneHost.get();
-        if (sceneHost != null && sceneHost != root
-            && !isDescendant(root, sceneHost)) {
-            setRecordedBackground(state, sceneHost, makeEdgeToEdgeBackdrop(accent, muted));
-        } else if (sceneHost != null && sceneHost != root) {
-            // If sceneHost is an ancestor already painted above, keep this branch explicit
-            // and let the shared palette application remain idempotent.
+        if (sceneHost != null && sceneHost != root) {
+            // sceneHost can be one of the recorded ancestors; setRecordedBackground
+            // preserves its original drawable only once even across palette frames.
             setRecordedBackground(state, sceneHost, makeEdgeToEdgeBackdrop(accent, muted));
         }
     }
