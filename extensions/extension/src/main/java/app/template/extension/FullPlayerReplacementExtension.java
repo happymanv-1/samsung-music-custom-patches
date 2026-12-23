@@ -236,7 +236,7 @@ public final class FullPlayerReplacementExtension {
                 + " next=" + describeView(next)
                 + " actionAnchor=" + describeView(actionAnchor));
             retryResolve(controller, sceneHost, generation, attempt,
-                "native transport controls have not reached VISIBLE/la[id] out yet");
+                "native transport controls have not reached VISIBLE/layout-ready yet");
             return;
         }
 
@@ -1963,7 +1963,10 @@ public final class FullPlayerReplacementExtension {
                 "androidx.constraintlayout.widget.ConstraintLayout$LayoutParams",
                 true, parent.getClass().getClassLoader()
             );
-        } catch (ClassNotFoundException ignored) {
+        } catch (ClassNotFoundException classFromParentMissing) {
+            Log.e("SMusicFP", "LAYOUT_PARAMS parent class loader could not resolve "
+                + "ConstraintLayout.LayoutParams; trying extension class loader",
+                classFromParentMissing);
             try {
                 return Class.forName(
                     "androidx.constraintlayout.widget.ConstraintLayout$LayoutParams",
