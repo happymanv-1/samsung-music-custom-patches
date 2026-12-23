@@ -1577,9 +1577,13 @@ public final class FullPlayerReplacementExtension {
             slot.setBackground(disc);
             slot.setElevation(dp(context, 4));
         }
-        LinearLayout.LayoutParams slotParams = new LinearLayout.LayoutParams(
-            0, dp(context, requestedSizeDp), 1.0f
-        );
+        LinearLayout.LayoutParams slotParams = primary
+            ? new LinearLayout.LayoutParams(
+                dp(context, requestedSizeDp), dp(context, requestedSizeDp)
+            )
+            : new LinearLayout.LayoutParams(
+                0, dp(context, requestedSizeDp), 1.0f
+            );
         row.addView(slot, slotParams);
 
         boolean playPause = nativeView.getId() == PLAY_PAUSE_ID;
@@ -2581,6 +2585,7 @@ public final class FullPlayerReplacementExtension {
         // Keep the custom surface attached throughout an interactive drag. It only
         // hides once controller_root has actually collapsed to Mini Player dimensions.
         boolean expanded = root.isAttachedToWindow()
+            && root.getPaddingTop() == 0
             && screenHeight > 0
             && root.getHeight() > screenHeight * 0.30f;
         boolean queueLayerActive =
