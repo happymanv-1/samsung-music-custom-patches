@@ -410,15 +410,13 @@ public final class LibraryThemeRefinementExtension {
         if (artwork == null) return;
         Runnable update = () -> {
             for (LibraryState state : new ArrayList<>(STATES.values())) {
-                if (state == null || !state.active) continue;
+                if (state == null || !state.active || state.auroraBackground == null) continue;
                 ViewGroup root = state.root.get();
                 if (root == null || !root.isAttachedToWindow()
                     || state.lastAuroraArtwork == artwork) continue;
                 state.lastAuroraArtwork = artwork;
                 state.activeArtworkAccentColor = extractDominantArtworkColor(root, artwork);
-                if (state.auroraBackground != null) {
-                    state.auroraBackground.setArtwork(artwork);
-                }
+                state.auroraBackground.setArtwork(artwork);
                 applyLibraryTheme(state);
             }
         };
