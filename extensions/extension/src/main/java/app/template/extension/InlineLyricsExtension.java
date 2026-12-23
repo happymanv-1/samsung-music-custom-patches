@@ -47,9 +47,6 @@ import android.widget.Switch;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.InvocationHandler;
-import java.lang.reflect.Modifier;
-import java.lang.reflect.Proxy;
 import java.lang.ref.WeakReference;
 import java.util.WeakHashMap;
 import java.util.ArrayList;
@@ -910,144 +907,11 @@ public final class InlineLyricsExtension {
     }
 
     /**
-     * FullPlayer.k.u() installs G9(action=21, lyricsController, fullPlayer) as
-     * albumview.k.s. Redirect that exact single-method callback to our Full Lyrics
-     * screen instead of replacing it with Samsung's D.a no-op callback.
+     * Deliberately leave Samsung's native album-art callback untouched.
+     * Artwork taps must never be redirected to Lyrics V3.
      */
     public static void onAlbumViewCallbackInstalled(Object fullPlayer) {
-        installArtworkLyricsTapCallback(fullPlayer);
-    }
-
-    private static final class ArtworkLyricsTapHandler implements InvocationHandler {
-        private final WeakReference<Object> playerRef;
-
-        ArtworkLyricsTapHandler(Object player) {
-            playerRef = new WeakReference<>(player);
-        }
-
-        boolean belongsTo(Object player) {
-            return playerRef.get() == player;
-        }
-
-        @Override
-        public Object invoke(Object proxy, Method method, Object[] args) {
-            if (method.getDeclaringClass() == Object.class) {
-                if ("toString".equals(method.getName())) {
-                    return "HappyManArtworkLyricsTapCallback";
-                }
-                if ("hashCode".equals(method.getName())) {
-                    return System.identityHashCode(proxy);
-                }
-                if ("equals".equals(method.getName())) {
-                    return args != null && args.length == 1 && args[0] == proxy;
-                }
-            }
-
-            if (Modifier.isAbstract(method.getModifiers())) {
-                Object player = playerRef.get();
-                if (player != null) {
-                    MAIN.post(() -> {
-                        if (activeFullPlayerController.get() == player
-                            && fullPlayerSceneActive) {
-                            openNativeLyrics();
-                        } else {
-                            Log.i(TAG, "Ignored artwork tap from an inactive Full Player controller");
-                        }
-                    });
-                }
-            }
-            return defaultCallbackReturn(method.getReturnType());
-        }
-    }
-
-    private static Object defaultCallbackReturn(Class<?> type) {
-        if (!type.isPrimitive() || type == void.class) return null;
-        if (type == boolean.class) return false;
-        if (type == char.class) return (char) 0;
-        if (type == byte.class) return (byte) 0;
-        if (type == short.class) return (short) 0;
-        if (type == int.class) return 0;
-        if (type == long.class) return 0L;
-        if (type == float.class) return 0.0f;
-        if (type == double.class) return 0.0d;
-        return null;
-    }
-
-    private static void installArtworkLyricsTapCallback(Object fullPlayer) {
-        if (fullPlayer == null) return;
-        try {
-            Object albumViewController = readField(fullPlayer, "I");
-            if (albumViewController == null) return;
-
-            Field clickCallback = findField(albumViewController.getClass(), "s");
-            Object currentCallback = clickCallback.get(albumViewController);
-            if (currentCallback == null) return;
-
-            if (Proxy.isProxyClass(currentCallback.getClass())) {
-                InvocationHandler existingHandler = Proxy.getInvocationHandler(currentCallback);
-                if (existingHandler instanceof ArtworkLyricsTapHandler
-                    && ((ArtworkLyricsTapHandler) existingHandler).belongsTo(fullPlayer)) return;
-                // Never overwrite another extension's callback proxy.
-                return;
-            }
-
-            // Only replace the exact native G9(action=21) callback belonging to this controller.
-            if (!"com.google.android.gms.internal.ads.G9".equals(
-                    currentCallback.getClass().getName())) return;
-
-            int action = ((Number) readField(currentCallback, "a")).intValue();
-            Object callbackLyricsController = readField(currentCallback, "b");
-            Object callbackFullPlayer = readField(currentCallback, "c");
-            Object activeLyricsController = readField(fullPlayer, "s");
-            if (action != 21
-                || activeLyricsController == null
-                || callbackLyricsController != activeLyricsController
-                || callbackFullPlayer != fullPlayer
-                || !"com.samsung.android.app.music.lyrics.v3.e".equals(
-                    activeLyricsController.getClass().getName())) return;
-
-            Class<?> callbackType = clickCallback.getType();
-            if (!callbackType.isInterface()) {
-                Log.w(TAG, "Artwork callback type is not an interface; leaving Samsung callback unchanged");
-                return;
-            }
-
-            Method functionalMethod = null;
-            int abstractMethodCount = 0;
-            for (Method method : callbackType.getMethods()) {
-                if (Modifier.isAbstract(method.getModifiers())
-                    && method.getDeclaringClass() != Object.class) {
-                    abstractMethodCount++;
-                    functionalMethod = method;
-                }
-            }
-            if (abstractMethodCount != 1 || functionalMethod == null) {
-                Log.w(TAG, "Artwork callback interface is not single-method; leaving Samsung callback unchanged"
-                    + ", type=" + callbackType.getName()
-                    + ", abstractMethods=" + abstractMethodCount);
-                return;
-            }
-
-            ClassLoader loader = callbackType.getClassLoader();
-            if (loader == null) loader = InlineLyricsExtension.class.getClassLoader();
-            Object lyricsCallback = Proxy.newProxyInstance(
-                loader,
-                new Class<?>[] { callbackType },
-                new ArtworkLyricsTapHandler(fullPlayer)
-            );
-            if (!clickCallback.getType().isInstance(lyricsCallback)) {
-                Log.w(TAG, "Created Full Lyrics callback does not match Samsung field type");
-                return;
-            }
-
-            clickCallback.set(albumViewController, lyricsCallback);
-            Log.i(TAG, "Redirected album-art G9(action=21) callback to Full Lyrics"
-                + "; callbackType=" + callbackType.getName()
-                + "; method=" + functionalMethod.getName());
-        } catch (Throwable error) {
-            // Keep Samsung's original callback if reflection or proxy creation is unsupported.
-            Log.w(TAG, "Could not redirect the album-art callback; preserving Samsung behavior", error);
-        }
+        // No-op by design: preserve the stock Samsung album-art behavior.
     }
 
     /** Called for every Full Player metadata event. Samsung Music can repeat the
@@ -2018,9 +1882,11 @@ public final class InlineLyricsExtension {
         }
 
         TextView external = externalLyricsTargetForActiveRoot();
+        CharSequence replacementFormatted =
+            buildReplacementLyricsText(latestCardLyric, latestCardLineIndex);
         if (external != null && external != textView) {
-            if (!android.text.TextUtils.equals(formatted, external.getText())) {
-                external.setText(formatted);
+            if (!android.text.TextUtils.equals(replacementFormatted, external.getText())) {
+                external.setText(replacementFormatted);
             }
             if (external.getVisibility() != View.VISIBLE) {
                 external.setVisibility(View.VISIBLE);
@@ -2052,23 +1918,28 @@ public final class InlineLyricsExtension {
      * highlighted exactly as before without changing the ticker or seek path.
      */
     private static CharSequence buildLyricsCardText(String currentLyric, int lineIndex) {
+        return buildLyricsText(currentLyric, lineIndex, true, false);
+    }
+
+    /** Three-line synchronized capsule for the Full Player replacement. */
+    private static CharSequence buildReplacementLyricsText(String currentLyric, int lineIndex) {
+        return buildLyricsText(currentLyric, lineIndex, false, true);
+    }
+
+    private static CharSequence buildLyricsText(
+        String currentLyric, int lineIndex, boolean includeHeading, boolean includeMusicNote
+    ) {
         SpannableStringBuilder result = new SpannableStringBuilder();
-        String heading = "LYRICS\n";
-        result.append(heading);
-        result.setSpan(
-            new RelativeSizeSpan(0.64f), 0, heading.length() - 1,
-            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-        );
-        result.setSpan(
-            new ForegroundColorSpan(Color.argb(188, 238, 242, 250)),
-            0, heading.length() - 1,
-            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-        );
-        result.setSpan(
-            new StyleSpan(Typeface.BOLD),
-            0, heading.length() - 1,
-            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-        );
+        if (includeHeading) {
+            String heading = "LYRICS\n";
+            result.append(heading);
+            result.setSpan(new RelativeSizeSpan(0.64f), 0, heading.length() - 1,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            result.setSpan(new ForegroundColorSpan(Color.argb(188, 238, 242, 250)),
+                0, heading.length() - 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            result.setSpan(new StyleSpan(Typeface.BOLD), 0, heading.length() - 1,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
 
         CharSequence body = currentLyric == null ? "" : currentLyric.trim();
         Object model = lyricsModel;
@@ -2085,20 +1956,21 @@ public final class InlineLyricsExtension {
                     String value = line.toString().trim();
                     if (value.isEmpty()) continue;
                     if (threeLines.length() > 0) threeLines.append('\n');
+                    if (i == lineIndex && includeMusicNote) {
+                        int noteStart = threeLines.length();
+                        threeLines.append("♪ ");
+                        threeLines.setSpan(new ForegroundColorSpan(Color.WHITE),
+                            noteStart, threeLines.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    }
                     int spanStart = threeLines.length();
                     threeLines.append(value);
                     int spanEnd = threeLines.length();
-                    threeLines.setSpan(
-                        new ForegroundColorSpan(i == lineIndex
-                            ? Color.WHITE
-                            : Color.argb(178, 224, 230, 242)),
-                        spanStart, spanEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                    );
+                    threeLines.setSpan(new ForegroundColorSpan(i == lineIndex
+                            ? Color.WHITE : Color.argb(112, 224, 230, 242)),
+                        spanStart, spanEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     if (i == lineIndex) {
-                        threeLines.setSpan(
-                            new StyleSpan(Typeface.BOLD),
-                            spanStart, spanEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                        );
+                        threeLines.setSpan(new StyleSpan(Typeface.BOLD),
+                            spanStart, spanEnd, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     }
                 }
                 if (threeLines.length() > 0) body = threeLines;
@@ -2111,16 +1983,12 @@ public final class InlineLyricsExtension {
         int bodyStart = result.length();
         result.append(body);
         if (result.length() > bodyStart && !(body instanceof Spanned)) {
-            result.setSpan(
-                new ForegroundColorSpan(Color.WHITE),
-                bodyStart, result.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-            );
+            result.setSpan(new ForegroundColorSpan(Color.WHITE), bodyStart, result.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         if (result.length() > 0) {
-            result.setSpan(
-                new AlignmentSpan.Standard(Layout.Alignment.ALIGN_CENTER),
-                0, result.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-            );
+            result.setSpan(new AlignmentSpan.Standard(Layout.Alignment.ALIGN_CENTER),
+                0, result.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         return result;
     }
@@ -3179,14 +3047,16 @@ public final class InlineLyricsExtension {
             externalLyricsTarget = new WeakReference<>(target);
             TextView current = activeText;
             if (current != null && current.getVisibility() == View.VISIBLE) {
-                CharSequence formatted = current.getText();
+                CharSequence formatted = buildReplacementLyricsText(
+                    latestCardLyric, latestCardLineIndex
+                );
                 if (!android.text.TextUtils.equals(formatted, target.getText())) {
                     target.setText(formatted);
                 }
                 target.setVisibility(View.VISIBLE);
                 current.setVisibility(View.GONE);
             } else if (!latestCardLyric.isEmpty()) {
-                target.setText(buildLyricsCardText(latestCardLyric, latestCardLineIndex));
+                target.setText(buildReplacementLyricsText(latestCardLyric, latestCardLineIndex));
                 target.setVisibility(View.VISIBLE);
             } else {
                 target.setVisibility(View.GONE);
