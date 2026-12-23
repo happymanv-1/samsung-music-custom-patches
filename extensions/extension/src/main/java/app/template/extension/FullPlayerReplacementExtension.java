@@ -172,6 +172,12 @@ public final class FullPlayerReplacementExtension {
         Bitmap artworkCrossfadeBitmap;
         ValueAnimator paletteAnimator;
         long lastPositionReadFailureUptimeMs;
+        int durationMs;
+        boolean durationKnown;
+        boolean artworkLookupInFlight;
+        boolean artworkLookupComplete;
+        boolean artworkMissing;
+        long lastTransitionSuppressionUptimeMs;
         int lastLivePositionProgress;
         boolean hasLastLivePositionProgress;
         AmbientGlowView ambientGlow;
@@ -343,6 +349,23 @@ public final class FullPlayerReplacementExtension {
             long albumId = metadata.getLong(
                 "com.samsung.android.app.music.metadata.ALBUM_ID"
             );
+            long durationMs = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION);
+            if (durationMs <= 0L) {
+                try {
+                    durationMs = InlineLyricsExtension.readPlayerDurationMs();
+                } catch (Throwable durationError) {
+                    Log.w("SMusicFP", "TRACK_DURATION_SOURCE_READ_FAILED audioId="
+                        + audioId, durationError);
+                }
+            }
+            state.durationMs = (int) Math.max(0L,
+                Math.min((long) Integer.MAX_VALUE, durationMs));
+            state.durationKnown = state.durationMs > 0;
+            applyDurationToSeekUi(state);
+            Log.i("SMusicFP", "TRACK_DURATION audioId=" + audioId
+                + " durationMs=" + state.durationMs
+                + " source=" + (metadata.getLong(MediaMetadata.METADATA_KEY_DURATION) > 0L
+                    ? "MediaMetadata.DURATION" : "SamsungPlayerSource"));
             String artworkUri = resolveSamsungArtworkUri(cpAttrs, audioId, albumId);
             if (TextUtils.isEmpty(artworkUri)) {
                 artworkUri = firstNonEmpty(
@@ -360,6 +383,9 @@ public final class FullPlayerReplacementExtension {
             state.currentAudioId = audioId;
             state.requestedArtworkUri = artworkUri;
             state.hasRealArtwork = false;
+            state.artworkLookupInFlight = true;
+            state.artworkLookupComplete = false;
+            state.artworkMissing = false;
             final String requestedUri = artworkUri;
             final int generation = state.trackGeneration;
             final Context context = state.surface == null
@@ -388,21 +414,35 @@ public final class FullPlayerReplacementExtension {
                 }
                 final Bitmap loaded = bitmap;
                 MAIN.post(() -> {
-                    if (loaded == null || loaded.isRecycled()) {
-                        Log.w("SMusicFP", "METADATA_ARTWORK_DECODE_FAILED audioId="
-                            + audioId + " uri=" + requestedUri);
-                        return;
-                    }
                     if (!state.active || activeState != state
                         || state.trackGeneration != generation
                         || state.currentAudioId != audioId
                         || !TextUtils.equals(state.requestedArtworkUri, requestedUri)) {
-                        loaded.recycle();
+                        if (loaded != null && !loaded.isRecycled()) loaded.recycle();
                         Log.i("SMusicFP", "METADATA_ARTWORK_STALE_DISCARDED audioId="
                             + audioId + " generation=" + generation);
                         return;
                     }
 
+                    state.artworkLookupInFlight = false;
+                    state.artworkLookupComplete = true;
+                    if (loaded == null || loaded.isRecycled()) {
+                        state.artworkMissing = true;
+                        state.hasRealArtwork = false;
+                        Bitmap previous = state.lastArtworkBitmap;
+                        state.lastArtworkBitmap = null;
+                        state.lastArtworkDrawable = null;
+                        state.lastArtworkTrackGeneration = generation;
+                        installNoArtworkPlaceholder(state, previous);
+                        animateArtworkPalette(
+                            state, Color.rgb(76, 91, 108), Color.rgb(36, 47, 62)
+                        );
+                        Log.i("SMusicFP", "METADATA_ARTWORK_NONE audioId=" + audioId
+                            + "; switched to neutral music-note placeholder");
+                        return;
+                    }
+
+                    state.artworkMissing = false;
                     Bitmap previous = state.lastArtworkBitmap;
                     state.lastArtworkBitmap = loaded;
                     state.lastArtworkDrawable = null;
@@ -449,6 +489,9 @@ public final class FullPlayerReplacementExtension {
             if (priorTarget != null && !priorTarget.isRecycled()) {
                 artwork.setImageBitmap(priorTarget);
                 visiblePrevious = priorTarget;
+            } else if (oldBase != null && !oldBase.isRecycled()) {
+                // A null crossfade bitmap denotes the in-flight default music-note layer.
+                visiblePrevious = oldBase;
             }
             if (oldOverlay.getParent() == card) card.removeView(oldOverlay);
             state.artworkCrossfadeOverlay = null;
@@ -510,6 +553,154 @@ public final class FullPlayerReplacementExtension {
                 }
                 if (recycleAfterTransition != null && recycleAfterTransition != next
                     && !recycleAfterTransition.isRecycled()) {
+                    recycleAfterTransition.recycle();
+                }
+            })
+            .start();
+    }
+
+    private static final class MusicNotePlaceholderDrawable extends Drawable {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final GradientDrawable background = new GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            new int[] { Color.rgb(48, 62, 78), Color.rgb(27, 38, 52) }
+        );
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect bounds = getBounds();
+            if (bounds.isEmpty()) return;
+            background.setBounds(bounds);
+            background.draw(canvas);
+            float cx = bounds.exactCenterX();
+            float cy = bounds.exactCenterY();
+            float scale = Math.min(bounds.width(), bounds.height()) / 292.0f;
+            float radius = Math.max(1.0f, 7.5f * scale);
+            paint.setColor(Color.argb(218, 223, 231, 240));
+            paint.setStyle(Paint.Style.FILL);
+            float stemWidth = Math.max(3.0f, 5.2f * scale);
+            float headRadius = Math.max(5.0f, 8.5f * scale);
+            canvas.drawCircle(cx - 8.0f * scale, cy + 14.0f * scale,
+                headRadius, paint);
+            canvas.drawCircle(cx + 15.0f * scale, cy + 7.0f * scale,
+                headRadius, paint);
+            canvas.drawRoundRect(new RectF(
+                cx - 3.0f * scale, cy - 33.0f * scale,
+                cx - 3.0f * scale + stemWidth, cy + 14.0f * scale
+            ), radius, radius, paint);
+            canvas.drawRoundRect(new RectF(
+                cx + 20.0f * scale, cy - 41.0f * scale,
+                cx + 20.0f * scale + stemWidth, cy + 7.0f * scale
+            ), radius, radius, paint);
+            Path flag = new Path();
+            flag.moveTo(cx - 3.0f * scale, cy - 33.0f * scale);
+            flag.cubicTo(cx + 13.0f * scale, cy - 31.0f * scale,
+                cx + 14.0f * scale, cy - 22.0f * scale,
+                cx + 20.0f * scale, cy - 20.0f * scale);
+            flag.lineTo(cx + 20.0f * scale, cy - 12.0f * scale);
+            flag.cubicTo(cx + 10.0f * scale, cy - 16.0f * scale,
+                cx + 3.0f * scale, cy - 22.0f * scale,
+                cx - 3.0f * scale, cy - 23.0f * scale);
+            flag.close();
+            canvas.drawPath(flag, paint);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            paint.setAlpha(alpha);
+            invalidateSelf();
+        }
+
+        @Override
+        public void setColorFilter(android.graphics.ColorFilter colorFilter) {
+            paint.setColorFilter(colorFilter);
+            invalidateSelf();
+        }
+
+        @Override
+        public int getOpacity() {
+            return android.graphics.PixelFormat.TRANSLUCENT;
+        }
+    }
+
+    private static GradientDrawable makeNeutralArtworkBackground() {
+        GradientDrawable background = new GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            new int[] { Color.rgb(48, 62, 78), Color.rgb(27, 38, 52) }
+        );
+        background.setCornerRadius(30.0f);
+        background.setStroke(1, Color.argb(42, 235, 243, 250));
+        return background;
+    }
+
+    private static void installNoArtworkPlaceholder(PlayerState state, Bitmap previous) {
+        if (state == null || state.artworkImage == null || state.artworkCard == null) {
+            if (previous != null && !previous.isRecycled()) previous.recycle();
+            return;
+        }
+        ImageView artwork = state.artworkImage;
+        FrameLayout card = state.artworkCard;
+        if (previous == null && artwork.getDrawable()
+            instanceof android.graphics.drawable.BitmapDrawable) {
+            previous = ((android.graphics.drawable.BitmapDrawable) artwork.getDrawable()).getBitmap();
+        }
+        final Bitmap recycleAfterTransition = previous;
+        ImageView oldOverlay = state.artworkCrossfadeOverlay;
+        if (oldOverlay != null) {
+            Bitmap priorTarget = state.artworkCrossfadeBitmap;
+            if (priorTarget != null && !priorTarget.isRecycled()) {
+                artwork.setImageBitmap(priorTarget);
+            }
+            if (oldOverlay.getParent() == card) card.removeView(oldOverlay);
+            state.artworkCrossfadeOverlay = null;
+            state.artworkCrossfadeBitmap = null;
+        }
+
+        ImageView overlay = new ImageView(card.getContext());
+        overlay.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        overlay.setImageDrawable(new MusicNotePlaceholderDrawable());
+        overlay.setBackgroundColor(Color.TRANSPARENT);
+        overlay.setAlpha(0.0f);
+        overlay.setScaleX(1.02f);
+        overlay.setScaleY(1.02f);
+        overlay.setClickable(false);
+        overlay.setFocusable(false);
+        card.addView(overlay, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        ));
+        state.artworkCrossfadeOverlay = overlay;
+        state.artworkCrossfadeBitmap = null;
+        card.setBackground(makeNeutralArtworkBackground());
+        artwork.setVisibility(View.VISIBLE);
+
+        ImageView backdrop = state.backdropImage;
+        if (backdrop != null) {
+            backdrop.animate().cancel();
+            backdrop.setAlpha(0.0f);
+            backdrop.setImageDrawable(null);
+            backdrop.setBackground(makeNeutralArtworkBackground());
+            backdrop.animate().alpha(0.76f).setDuration(320L)
+                .setInterpolator(new DecelerateInterpolator()).start();
+        }
+        overlay.animate()
+            .alpha(1.0f)
+            .scaleX(1.0f)
+            .scaleY(1.0f)
+            .setDuration(285L)
+            .setInterpolator(new DecelerateInterpolator())
+            .withEndAction(() -> {
+                if (state.active && state.artworkMissing
+                    && state.artworkCrossfadeOverlay == overlay) {
+                    artwork.setImageDrawable(new MusicNotePlaceholderDrawable());
+                    artwork.setVisibility(View.VISIBLE);
+                }
+                if (overlay.getParent() == card) card.removeView(overlay);
+                if (state.artworkCrossfadeOverlay == overlay) {
+                    state.artworkCrossfadeOverlay = null;
+                    state.artworkCrossfadeBitmap = null;
+                }
+                if (recycleAfterTransition != null && !recycleAfterTransition.isRecycled()) {
                     recycleAfterTransition.recycle();
                 }
             })
@@ -954,6 +1145,7 @@ public final class FullPlayerReplacementExtension {
 
         LinkedHashSet<View> contentBranches = collectContentBranches(nativeContentRoot, anchors);
         makeToolbarBandTransparent(state, nativeContentRoot, contentBranches);
+        makeExplicitToolbarContainersTransparent(state, root);
         int nativeTopInsetPx = findToolbarBottom(nativeContentRoot, contentBranches);
         state.nativeContentRoot = new WeakReference<>(nativeContentRoot);
         state.nativeTopInsetPx = nativeTopInsetPx;
@@ -969,6 +1161,10 @@ public final class FullPlayerReplacementExtension {
             + " stackTopInsetPx=" + state.topInsetPx);
 
         findNativeTimeLabels(root, seek, state.nativeTimeLabels);
+        for (WeakReference<TextView> labelRef : state.nativeTimeLabels) {
+            TextView nativeTimeLabel = labelRef.get();
+            if (nativeTimeLabel != null) hideNative(state, nativeTimeLabel);
+        }
 
         try {
             if (!buildReplacementSurface(
@@ -1005,6 +1201,7 @@ public final class FullPlayerReplacementExtension {
         hideNative(state, seek);
         hideNative(state, albumPager);
         hideNative(state, root.findViewById(ALBUM_TRANSITION_ID));
+        suppressAllAlbumTransitionViews(state);
         hideNative(state, root.findViewById(NAVIGATION_BAR_BG_ID));
         hideNative(state, titleSource);
         hideNative(state, artistSource);
@@ -1187,6 +1384,11 @@ public final class FullPlayerReplacementExtension {
         if (state.lastArtworkBitmap != null && !state.lastArtworkBitmap.isRecycled()) {
             art.setImageBitmap(state.lastArtworkBitmap);
             art.setVisibility(View.VISIBLE);
+        } else if (state.artworkMissing) {
+            art.setImageDrawable(new MusicNotePlaceholderDrawable());
+            art.setVisibility(View.VISIBLE);
+            artworkCard.setBackground(makeNeutralArtworkBackground());
+            backdrop.setBackground(makeNeutralArtworkBackground());
         }
         column.addView(artworkCard, new LinearLayout.LayoutParams(
             dp(context, 292), dp(context, 292)
@@ -1996,6 +2198,43 @@ public final class FullPlayerReplacementExtension {
         return path;
     }
 
+    private static void drawRoundedTriangle(
+        Canvas canvas, Paint paint,
+        float x1, float y1, float x2, float y2, float x3, float y3,
+        float requestedRadius
+    ) {
+        float[][] points = new float[][] {{x1, y1}, {x2, y2}, {x3, y3}};
+        float[][] incoming = new float[3][2];
+        float[][] outgoing = new float[3][2];
+        for (int i = 0; i < 3; i++) {
+            float[] current = points[i];
+            float[] previous = points[(i + 2) % 3];
+            float[] next = points[(i + 1) % 3];
+            float prevDx = previous[0] - current[0];
+            float prevDy = previous[1] - current[1];
+            float nextDx = next[0] - current[0];
+            float nextDy = next[1] - current[1];
+            float prevLength = (float) Math.hypot(prevDx, prevDy);
+            float nextLength = (float) Math.hypot(nextDx, nextDy);
+            float radius = Math.min(requestedRadius,
+                Math.min(prevLength, nextLength) * 0.22f);
+            incoming[i][0] = current[0] + prevDx / Math.max(0.001f, prevLength) * radius;
+            incoming[i][1] = current[1] + prevDy / Math.max(0.001f, prevLength) * radius;
+            outgoing[i][0] = current[0] + nextDx / Math.max(0.001f, nextLength) * radius;
+            outgoing[i][1] = current[1] + nextDy / Math.max(0.001f, nextLength) * radius;
+        }
+        Path path = new Path();
+        path.moveTo(outgoing[0][0], outgoing[0][1]);
+        for (int step = 1; step <= 3; step++) {
+            int index = step % 3;
+            path.lineTo(incoming[index][0], incoming[index][1]);
+            path.quadTo(points[index][0], points[index][1],
+                outgoing[index][0], outgoing[index][1]);
+        }
+        path.close();
+        canvas.drawPath(path, paint);
+    }
+
     private static void drawSkipTrackGlyph(
         Canvas canvas, Context context, float cx, float cy, boolean previous, int color
     ) {
@@ -2003,28 +2242,27 @@ public final class FullPlayerReplacementExtension {
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         paint.setColor(color);
         paint.setStyle(Paint.Style.FILL);
-        float barWidth = dp(context, 2.2f);
+        float barWidth = dp(context, 2.4f);
         float barHeight = size * 0.78f;
-        Path triangle = new Path();
         if (previous) {
             canvas.drawRoundRect(new RectF(
-                cx - size * 0.48f, cy - barHeight / 2.0f,
-                cx - size * 0.48f + barWidth, cy + barHeight / 2.0f
+                cx - size * 0.44f, cy - barHeight / 2.0f,
+                cx - size * 0.44f + barWidth, cy + barHeight / 2.0f
             ), barWidth / 2f, barWidth / 2f, paint);
-            triangle.moveTo(cx - size * 0.30f, cy);
-            triangle.lineTo(cx + size * 0.36f, cy - size * 0.43f);
-            triangle.lineTo(cx + size * 0.36f, cy + size * 0.43f);
+            drawRoundedTriangle(canvas, paint,
+                cx - size * 0.34f, cy,
+                cx + size * 0.36f, cy - size * 0.43f,
+                cx + size * 0.36f, cy + size * 0.43f,
+                size * 0.075f);
         } else {
-            triangle.moveTo(cx + size * 0.30f, cy);
-            triangle.lineTo(cx - size * 0.36f, cy - size * 0.43f);
-            triangle.lineTo(cx - size * 0.36f, cy + size * 0.43f);
-        }
-        triangle.close();
-        canvas.drawPath(triangle, paint);
-        if (!previous) {
+            drawRoundedTriangle(canvas, paint,
+                cx + size * 0.34f, cy,
+                cx - size * 0.36f, cy - size * 0.43f,
+                cx - size * 0.36f, cy + size * 0.43f,
+                size * 0.075f);
             canvas.drawRoundRect(new RectF(
-                cx + size * 0.48f - barWidth, cy - barHeight / 2.0f,
-                cx + size * 0.48f, cy + barHeight / 2.0f
+                cx + size * 0.44f - barWidth, cy - barHeight / 2.0f,
+                cx + size * 0.44f, cy + barHeight / 2.0f
             ), barWidth / 2f, barWidth / 2f, paint);
         }
     }
@@ -2184,7 +2422,7 @@ public final class FullPlayerReplacementExtension {
             float barWidth = size * 0.18f;
             float barHeight = size * 0.58f;
             float gap = size * 0.14f;
-            float radius = barWidth * 0.35f;
+            float radius = barWidth * 0.48f;
             canvas.drawRoundRect(new RectF(
                 cx - gap / 2.0f - barWidth, cy - barHeight / 2.0f,
                 cx - gap / 2.0f, cy + barHeight / 2.0f
@@ -2194,12 +2432,11 @@ public final class FullPlayerReplacementExtension {
                 cx + gap / 2.0f + barWidth, cy + barHeight / 2.0f
             ), radius, radius, paint);
         } else {
-            Path triangle = new Path();
-            triangle.moveTo(cx - size * 0.20f, cy - size * 0.34f);
-            triangle.lineTo(cx + size * 0.34f, cy);
-            triangle.lineTo(cx - size * 0.20f, cy + size * 0.34f);
-            triangle.close();
-            canvas.drawPath(triangle, paint);
+            drawRoundedTriangle(canvas, paint,
+                cx - size * 0.20f, cy - size * 0.34f,
+                cx + size * 0.34f, cy,
+                cx - size * 0.20f, cy + size * 0.34f,
+                size * 0.085f);
         }
     }
 
@@ -2345,14 +2582,33 @@ public final class FullPlayerReplacementExtension {
         return signature;
     }
 
+    private static void applyDurationToSeekUi(PlayerState state) {
+        if (state == null) return;
+        int maximum = Math.max(1, state.durationMs);
+        if (state.mirrorSeekBar != null) {
+            state.mirrorSeekBar.setMax(maximum);
+            state.mirrorSeekBar.setEnabled(state.durationKnown
+                && (state.nativeSeekBar == null || state.nativeSeekBar.isEnabled()));
+            int progress = state.hasLastLivePositionProgress
+                ? state.lastLivePositionProgress : state.mirrorSeekBar.getProgress();
+            state.mirrorSeekBar.setProgress(Math.max(0, Math.min(maximum, progress)));
+        }
+        if (state.durationText != null) {
+            state.durationText.setText(state.durationKnown
+                ? formatTime(state.durationMs) : "0:00");
+        }
+    }
+
     private static void createMirrorSeekBar(PlayerState state, LinearLayout host) {
         SeekBar nativeSeek = state.nativeSeekBar;
         if (nativeSeek == null) return;
         Context context = host.getContext();
         SeekBar mirror = new SeekBar(context);
-        mirror.setMax(Math.max(1, nativeSeek.getMax()));
-        mirror.setProgress(nativeSeek.getProgress());
+        mirror.setMax(Math.max(1, state.durationMs));
+        mirror.setProgress(Math.min(Math.max(0, state.durationMs),
+            state.hasLastLivePositionProgress ? state.lastLivePositionProgress : 0));
         mirror.setSecondaryProgress(nativeSeek.getSecondaryProgress());
+        mirror.setEnabled(state.durationKnown && nativeSeek.isEnabled());
         mirror.setProgressDrawable(createRoundedProgress(context));
         mirror.setThumb(createThumb(context));
         mirror.setPadding(dp(context, 7), 0, dp(context, 7), 0);
@@ -2363,7 +2619,7 @@ public final class FullPlayerReplacementExtension {
                 if (!fromUser) return;
                 state.isUserSeeking = true;
                 state.hasPendingSeek = true;
-                state.pendingSeekProgress = progress;
+                state.pendingSeekProgress = Math.min(progress, Math.max(1, state.durationMs));
                 if (state.elapsedText != null) {
                     state.elapsedText.setText(formatTime(progress));
                 }
@@ -2386,7 +2642,7 @@ public final class FullPlayerReplacementExtension {
             @Override
             public void onStopTrackingTouch(SeekBar bar) {
                 // The native SeekBar's max/progress and source.position() are both ms.
-                int targetMs = bar.getProgress();
+                int targetMs = Math.min(bar.getProgress(), Math.max(0, state.durationMs));
                 state.isUserSeeking = false;
                 state.hasPendingSeek = true;
                 state.pendingSeekProgress = targetMs;
@@ -2619,7 +2875,10 @@ public final class FullPlayerReplacementExtension {
             if (titleSource != null) crossfadeText(state, state.title, titleSource.getText());
             if (artistSource != null) crossfadeText(state, state.artist, artistSource.getText());
 
-            ImageView source = findAlbumArtwork(state);
+            boolean artworkPending = state.artworkLookupInFlight
+                || (state.currentAudioId >= 0L && !state.artworkLookupComplete);
+            ImageView source = artworkPending || state.artworkMissing
+                ? null : findAlbumArtwork(state);
             Drawable drawable = source == null ? null : source.getDrawable();
             if (source != null && drawable != null
                 && (forceArtwork
@@ -2694,11 +2953,11 @@ public final class FullPlayerReplacementExtension {
         if (state == null || state.nativeSeekBar == null || state.mirrorSeekBar == null) return;
         SeekBar nativeSeek = state.nativeSeekBar;
         SeekBar mirror = state.mirrorSeekBar;
-        int max = Math.max(1, nativeSeek.getMax());
+        int max = Math.max(1, state.durationMs);
         int liveProgress = readLivePositionProgress(state, max);
         mirror.setMax(max);
         mirror.setSecondaryProgress(nativeSeek.getSecondaryProgress());
-        mirror.setEnabled(nativeSeek.isEnabled());
+        mirror.setEnabled(state.durationKnown && nativeSeek.isEnabled());
 
         long now = SystemClock.uptimeMillis();
         if (state.isUserSeeking || now < state.seekSyncHoldUntilUptimeMs) {
@@ -2732,7 +2991,7 @@ public final class FullPlayerReplacementExtension {
 
     private static void updateTimeLabels(PlayerState state) {
         if (state == null || state.elapsedText == null || state.durationText == null) return;
-        int durationMs = state.nativeSeekBar == null ? 0 : state.nativeSeekBar.getMax();
+        int durationMs = Math.max(0, state.durationMs);
         if (state.isUserSeeking || state.hasPendingSeek
             || SystemClock.uptimeMillis() < state.seekSyncHoldUntilUptimeMs) {
             state.elapsedText.setText(formatTime(state.pendingSeekProgress));
@@ -2757,6 +3016,11 @@ public final class FullPlayerReplacementExtension {
                 // Geometry follows Samsung's transition frame at display cadence.
                 updateSurfaceStackGeometry(state);
                 enforceNativeHidden(state);
+                if (now - state.lastTransitionSuppressionUptimeMs >= 80L) {
+                    suppressAllAlbumTransitionViews(state);
+                    makeExplicitToolbarContainersTransparent(state, state.root.get());
+                    state.lastTransitionSuppressionUptimeMs = now;
+                }
                 if (now - state.lastQueueCheckUptimeMs >= 80L) {
                     updateQueueLayerVisibility(state);
                     state.lastQueueCheckUptimeMs = now;
@@ -2781,6 +3045,11 @@ public final class FullPlayerReplacementExtension {
             state.isUserSeeking = false;
             state.hasPendingSeek = false;
             state.pendingSeekProgress = 0;
+            state.durationMs = 0;
+            state.durationKnown = false;
+            state.artworkLookupInFlight = false;
+            state.artworkLookupComplete = false;
+            state.artworkMissing = false;
             state.hasLastLivePositionProgress = false;
             state.lastLivePositionProgress = 0;
             state.seekSyncHoldUntilUptimeMs = 0L;
@@ -3332,6 +3601,87 @@ public final class FullPlayerReplacementExtension {
                     state, group.getChildAt(i), rootWindowY, toolbarLimit,
                     maxToolbarHeight, maxToolbarBottom, changed
                 );
+            }
+        }
+    }
+
+    private static void makeExplicitToolbarContainersTransparent(
+        PlayerState state, ViewGroup root
+    ) {
+        if (state == null || root == null) return;
+        makeNamedToolbarTransparentRecursive(state, root, root);
+    }
+
+    private static void makeNamedToolbarTransparentRecursive(
+        PlayerState state, View view, ViewGroup root
+    ) {
+        if (view == null) return;
+        String resourceName = "";
+        if (view.getId() != View.NO_ID) {
+            try {
+                resourceName = view.getResources().getResourceEntryName(view.getId())
+                    .toLowerCase(java.util.Locale.ROOT);
+            } catch (Throwable ignored) {
+            }
+        }
+        String className = view.getClass().getName().toLowerCase(java.util.Locale.ROOT);
+        boolean namedToolbar = resourceName.equals("player_toolbar")
+            || resourceName.equals("toolbar")
+            || resourceName.contains("appbar");
+        boolean appBarClass = className.contains("appbarlayout");
+        if (namedToolbar || appBarClass) {
+            setRecordedBackground(state, view, new ColorDrawable(Color.TRANSPARENT));
+            Log.i("SMusicFP", "EXPLICIT_TOOLBAR_TRANSPARENT view=" + describeView(view)
+                + " resourceName=" + resourceName);
+            ViewParent parent = view.getParent();
+            if (parent instanceof View && parent != root) {
+                View wrapper = (View) parent;
+                int[] rootLocation = new int[2];
+                int[] wrapperLocation = new int[2];
+                root.getLocationInWindow(rootLocation);
+                wrapper.getLocationInWindow(wrapperLocation);
+                int top = wrapperLocation[1] - rootLocation[1];
+                int height = wrapper.getHeight();
+                if (height > 0 && height <= dp(root.getContext(), 128)
+                    && top <= dp(root.getContext(), 152)
+                    && top + height <= dp(root.getContext(), 190)) {
+                    setRecordedBackground(state, wrapper, new ColorDrawable(Color.TRANSPARENT));
+                    Log.i("SMusicFP", "EXPLICIT_TOOLBAR_WRAPPER_TRANSPARENT view="
+                        + describeView(wrapper));
+                }
+            }
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                makeNamedToolbarTransparentRecursive(state, group.getChildAt(i), root);
+            }
+        }
+    }
+
+    private static void suppressAllAlbumTransitionViews(PlayerState state) {
+        if (state == null) return;
+        ViewGroup scene = state.sceneHost.get();
+        if (scene == null) scene = state.root.get();
+        suppressAlbumTransitionRecursive(state, scene);
+    }
+
+    private static void suppressAlbumTransitionRecursive(PlayerState state, View view) {
+        if (view == null) return;
+        if (view.getId() != View.NO_ID) {
+            try {
+                String name = view.getResources().getResourceEntryName(view.getId());
+                if ("album_transition_view".equalsIgnoreCase(name)) {
+                    hideNative(state, view);
+                    return;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                suppressAlbumTransitionRecursive(state, group.getChildAt(i));
             }
         }
     }
