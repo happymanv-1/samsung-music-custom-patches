@@ -3,6 +3,7 @@ package app.template.patches.samsungmusic
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.patch
 import app.template.patches.shared.Constants.SAMSUNG_MUSIC
+import com.android.tools.smali.dexlib2.Opcode
 
 private const val FULL_PLAYER_REPLACEMENT_EXTENSION =
     "Lapp/template/extension/FullPlayerReplacementExtension;"
@@ -19,17 +20,24 @@ private const val FULL_PLAYER_REPLACEMENT_EXTENSION =
 val fullPlayerReplacementPatch = patch(
     name = "Full Player replacement",
     description = "Replaces the Full Player content area with a clean artwork, metadata, synced-lyrics, actions, seek and transport layout. Keeps Samsung's native top toolbar, actual action Views, SeekBar listeners, playback controller, queue and lyrics lifecycle.",
-    default = false
+    default = true
 ) {
     compatibleWith(SAMSUNG_MUSIC)
     dependsOn(inlineSyncedLyricsPatch)
     extendWith("extensions/extension.mpe")
 
     execute {
-        FullPlayerCreateUiFingerprint.method.addInstructions(
-            0,
-            "invoke-static { p0, p1 }, $FULL_PLAYER_REPLACEMENT_EXTENSION->attachAfter(Ljava/lang/Object;Landroid/view/ViewGroup;)V"
-        )
+        val createReturns = FullPlayerCreateUiFingerprint.method.implementation?.instructions
+            ?.mapIndexedNotNull { index, instruction ->
+                if (instruction.opcode == Opcode.RETURN_VOID) index else null
+            } ?: error("FullPlayer.k.d() has no implementation")
+        check(createReturns.isNotEmpty()) { "FullPlayer.k.d() has no RETURN_VOID" }
+        createReturns.asReversed().forEach { index ->
+            FullPlayerCreateUiFingerprint.method.addInstructions(
+                index,
+                "invoke-static { p0, p1 }, $FULL_PLAYER_REPLACEMENT_EXTENSION->onCreateExit(Ljava/lang/Object;Landroid/view/ViewGroup;)V"
+            )
+        }
 
         FullPlayerMetadataChangedFingerprint.method.addInstructions(
             0,
