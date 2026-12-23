@@ -188,7 +188,10 @@ public final class FullPlayerReplacementExtension {
         View previous = root.findViewById(PREVIOUS_ID);
         View playPause = root.findViewById(PLAY_PAUSE_ID);
         View next = root.findViewById(NEXT_ID);
+        View actionAnchor = root.findViewById(QUEUE_ID);
         if (previous == null || playPause == null || next == null
+            || actionAnchor == null || !actionAnchor.isLaidOut()
+            || actionAnchor.getHeight() <= 0 || actionAnchor.getTop() <= 0
             || previous.getVisibility() != View.VISIBLE
             || playPause.getVisibility() != View.VISIBLE
             || next.getVisibility() != View.VISIBLE) {
@@ -339,8 +342,8 @@ public final class FullPlayerReplacementExtension {
         surface.setClipChildren(false);
         surface.setClipToPadding(false);
         surface.setBackgroundColor(Color.rgb(12, 16, 22));
-        surface.setClickable(true);
-        surface.setOnClickListener(v -> { });
+        // The surface itself must not consume taps; only real controls/cards are interactive.
+        surface.setClickable(false);
         surface.setFocusable(false);
         surface.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         state.surface = surface;
@@ -380,6 +383,12 @@ public final class FullPlayerReplacementExtension {
         state.artworkCard = new FrameLayout(context);
         state.artworkCard.setClipToOutline(true);
         state.artworkCard.setOutlineProvider(roundOutline(dp(context, 24)));
+        state.artworkCard.setClickable(true);
+        state.artworkCard.setFocusable(true);
+        state.artworkCard.setContentDescription("Open full synchronized lyrics");
+        state.artworkCard.setOnClickListener(v ->
+            InlineLyricsExtension.openFullLyricsFromCustomPlayer()
+        );
         state.artworkCard.setBackground(glassBackground(
             Color.argb(26, 228, 239, 247), Color.argb(45, 255, 255, 255), dp(context, 24)
         ));
