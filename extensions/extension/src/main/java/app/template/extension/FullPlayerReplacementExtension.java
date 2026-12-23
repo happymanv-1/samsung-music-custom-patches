@@ -1238,12 +1238,8 @@ public final class FullPlayerReplacementExtension {
         state.nativeSeekBar = seek;
         state.nativeArtworkRoot = new WeakReference<>(albumPager);
         state.backgroundContainer = backgroundContainer;
-        // controller_root spans the edge-to-edge window (including the status-bar band).
-        // Keep a palette-backed drawable on the root so transparent OEM toolbar layers
-        // reveal the same ambient gradient instead of the Activity's black window.
-        applyEdgeToEdgeBackdropToAncestors(
-            state, state.artworkAccentColor, state.artworkMutedColor
-        );
+        // controller_root and DecorView share the same gradient so transparent
+        // system bars never expose the Activity's default black window backing.
         ViewGroup outerScene = state.sceneHost.get();
         if (outerScene != null && outerScene != root) {
             setRecordedBackground(state, outerScene,
@@ -1254,6 +1250,9 @@ public final class FullPlayerReplacementExtension {
                 makeBackdropScrim(state.artworkAccentColor, state.artworkMutedColor));
         }
         applyTransparentSystemBars(state);
+        applyEdgeToEdgeBackdropToAncestors(
+            state, state.artworkAccentColor, state.artworkMutedColor
+        );
         state.isPlaying = readIsPlayingFromView(root.findViewById(PLAY_PAUSE_ID));
         state.playbackStateKnown = state.isPlaying != null;
         STATES.put(root, state);
@@ -4223,19 +4222,18 @@ public final class FullPlayerReplacementExtension {
             (int) (blue / count));
         float[] result = new float[3];
         Color.colorToHSV(average, result);
-        result[1] = Math.min(0.52f, result[1]);
-        result[2] = Math.max(0.18f, Math.min(0.46f, result[2] * 0.82f));
+        result[1] = Math.min(0.70f, result[1] + 0.12f);
+        result[2] = Math.max(0.20f, Math.min(0.48f, result[2] * 0.88f));
         return Color.HSVToColor(result);
     }
 
     private static Drawable makeBackdropScrim(int accent, int muted) {
-        int shadow = mixColor(muted, Color.rgb(9, 14, 24), 0.46f);
-        int warm = mixColor(accent, muted, 0.34f);
+        int base = Color.rgb(10, 15, 22);
+        int shadow = mixColor(muted, base, 0.82f);
+        int vivid = mixColor(accent, base, 0.48f);
+        int lowerGlow = mixColor(muted, base, 0.52f);
         return new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] {
-            Color.argb(232, Color.red(shadow), Color.green(shadow), Color.blue(shadow)),
-            Color.argb(168, Color.red(muted), Color.green(muted), Color.blue(muted)),
-            Color.argb(142, Color.red(warm), Color.green(warm), Color.blue(warm)),
-            Color.argb(224, 7, 12, 21)
+            shadow, vivid, lowerGlow, base
         });
     }
 
@@ -4245,14 +4243,12 @@ public final class FullPlayerReplacementExtension {
      * a transparent window over Samsung's default black parent background.
      */
     private static Drawable makeEdgeToEdgeBackdrop(int accent, int muted) {
-        int base = Color.rgb(7, 12, 21);
-        int shadow = mixColor(muted, Color.rgb(9, 14, 24), 0.46f);
-        int warm = mixColor(accent, muted, 0.34f);
+        int base = Color.rgb(10, 15, 22);
+        int shadow = mixColor(muted, base, 0.78f);
+        int primaryGlow = mixColor(accent, base, 0.46f);
+        int secondaryGlow = mixColor(muted, base, 0.48f);
         return new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] {
-            mixColor(base, shadow, 232.0f / 255.0f),
-            mixColor(base, muted, 168.0f / 255.0f),
-            mixColor(base, warm, 142.0f / 255.0f),
-            base
+            shadow, primaryGlow, secondaryGlow, base
         });
     }
 
@@ -4274,12 +4270,19 @@ public final class FullPlayerReplacementExtension {
             ? null : activity.getWindow().getDecorView();
         View current = root;
         int depth = 0;
-        while (current.getParent() instanceof View && depth < 4) {
+        boolean decorPainted = false;
+        while (current.getParent() instanceof View && depth < 8) {
             View ancestor = (View) current.getParent();
-            if (ancestor == decor) break;
             setRecordedBackground(state, ancestor, makeEdgeToEdgeBackdrop(accent, muted));
             current = ancestor;
             depth++;
+            if (ancestor == decor) {
+                decorPainted = true;
+                break;
+            }
+        }
+        if (decor != null && !decorPainted) {
+            setRecordedBackground(state, decor, makeEdgeToEdgeBackdrop(accent, muted));
         }
 
         ViewGroup sceneHost = state.sceneHost.get();
