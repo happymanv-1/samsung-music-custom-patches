@@ -742,9 +742,7 @@ public final class InlineLyricsExtension {
         }
         loadGlassSettings(root.getContext());
 
-        // FullPlayer.k.u() is hooked at its return point as well. This attach-time
-        // check is a safe fallback in case Samsung recreates its album controller.
-        installArtworkLyricsTapCallback(controller);
+        // Keep Samsung's native album-art callback untouched; artwork taps do not open Lyrics.
 
         Log.i(TAG, "attach: overlay ready; root=" + root.getClass().getName()
             + ", host=" + overlayHost.getClass().getName()
