@@ -56,7 +56,7 @@ See [DESIGN_DIRECTION.md](docs/DESIGN_DIRECTION.md) and [ROADMAP.md](docs/ROADMA
 
 - **Mini Player:** an opt-in patch styles only the actual native Mini Player container with a restrained artwork-tinted glass surface. The refinement reuses the same drawable across track changes, keeps a dedicated tint separate from lyrics, and restores the original background / outline / clipping / elevation on scene detach. Native child views, button listeners, touch targets, and layout parameters remain untouched. Device acceptance is still required.
 - **Now Playing:** the inline lyrics card has an artwork-tinted glass surface.
-- **Library tabs, lists, and dialogs:** not implemented.
+- **Library list card:** Dev72 adds opaque, calm matte themes without applying glass sheen, blur, or aurora effects to the rounded Tracks / Playlists / Albums / Artists list container.
 
 ### Mini Player appearance — Dev32
 
@@ -65,17 +65,20 @@ See [DESIGN_DIRECTION.md](docs/DESIGN_DIRECTION.md) and [ROADMAP.md](docs/ROADMA
 - The radius is applied to the live glass drawable, fallback background, and clipping outline. The independent lyrics capsule radius is not changed.
 - This is the final planned Mini Player appearance change; future work moves to the Library.
 
-### Library theme refinement — Dev30 candidate
+### Library theme refinement — Dev72 candidate
 
-- The first pass targets only Samsung Music's existing My Music ViewPager and its native `OneUiRecyclerView` pages.
-- Existing album / artist artwork gets soft rounded clipping (8dp in lists, 12dp in grids).
-- The active My Music tab label receives a slightly stronger typeface while Samsung's selected state and text colours remain native.
-- Native row bounds, LayoutParams, backgrounds, checkboxes, multi-selection, Now Playing indicators, More actions, sort / filter actions, popup menu actions, touch targets, and click listeners remain untouched. Extra spacing is deferred until it can be delivered without shrinking native hit regions.
-- The patch is opt-in. Runtime acceptance on Samsung Music 16.2.46.0 is pending; compilation alone does not establish device behaviour.
+- The My Music ViewPager and native `OneUiRecyclerView` pages retain Samsung's original layout, row bounds, adapters, selection, Now Playing indicators, More actions, sort / filter actions, popup actions, touch targets, and click listeners.
+- Album / artist artwork keeps soft rounded clipping (8dp in lists, 12dp in grids).
+- The rounded Tracks / Playlists / Albums / Artists list container is now an opaque matte surface. Its original drawable is cloned and recoloured so its corner radii and insets remain intact.
+- Row dividers use a restrained `#222A35`; empty-art thumbnail backing and the Library Shuffle / Play buttons use a matching solid `#1F2733) tone.
+- The default **Dynamic Matte** surface blends about 10% of the current track's sampled artwork accent into `#11161E). Static presets are Charcoal Matte, Midnight, Warm Dark, Deep Forest, and AMOLED Black.
+- The existing artwork-driven header glow above the tabs is unchanged. No glass sheen, blur, or neon background is applied to the list card.
+- A **Theme** row is added to the existing Happy Man settings category, beside Appearance. Its live preview shows both the matte Library list and Mini Player. Selection is saved and applied when Samsung Music restarts through **Apply & Restart App**.
+- This is isolated from Full Player layout and playback code. Runtime acceptance on Samsung Music 16.2.46.0 is still required; compilation alone does not establish device behaviour.
 
 ### Happy Man settings
 
-The Happy Man Settings entry provides one compact glass-appearance panel: a restrained Mini Player preview, backdrop blur, tint opacity, Mini Player corner radius, and Save / Cancel / Reset. No playback or lyrics code is changed by the corner-radius control.
+The existing Appearance entry continues to control the Mini Player / lyrics glass settings. The additional Theme entry controls only the Library list-card surface and includes a live Library + Mini Player preview, six matte presets, and an Apply & Restart App action.
 
 ### Dev36 — visual regression correction (in progress)\n\n- Merge Search and Settings into one compact pill behind their shared native container. Do not style either action as an individual oval or change its native click/ripple behaviour.\n- Let the artwork-derived background show through the actual full-page Library fragment surface, not only behind the outer My Music root. Preserve the original page backgrounds for teardown.\n- Render a genuinely blurred, low-resolution crop of the active album cover as the static backdrop. Adjust dimming to the cover brightness so white controls remain readable without flattening every album to one grey tone.\n- Keep the native Full Player album ImageView and its ScaleType unchanged. Do not force `CENTER_CROP` as a side effect of a background effect.\n- Replace the broad OEM control-area rectangle with one measured inset capsule behind the five native transport controls. Do not resize or reparent playback buttons, or add an individual circle behind Play/Pause.\n- Keep the motion switch disabled by default; only the slow background pan/scale runs when explicitly enabled.\n### Aurora Glass experience — current development candidate
 
