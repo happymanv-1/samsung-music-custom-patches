@@ -91,13 +91,13 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
       - name: Build candidate Morphe bundle
-        run: ./gradlew -Pversion=1.0.0-dev.57 :patches:buildAndroid --no-daemon
+        run: ./gradlew -Pversion=1.0.0-dev.58 :patches:buildAndroid --no-daemon
 
-      - name: Upload Dev57 structural Full Player replacement candidate bundle
+      - name: Upload Dev58 duplicate-safe Full Player resolver candidate bundle
         uses: actions/upload-artifact@v4
         with:
-          name: dev57-structural-full-player-replacement-mpp
-          path: patches/build/libs/patches-1.0.0-dev.57.mpp
+          name: dev58-duplicate-safe-full-player-resolver-mpp
+          path: patches/build/libs/patches-1.0.0-dev.58.mpp
           if-no-files-found: error
           retention-days: 7
 
