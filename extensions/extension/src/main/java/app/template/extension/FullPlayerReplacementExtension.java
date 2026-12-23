@@ -83,6 +83,7 @@ public final class FullPlayerReplacementExtension {
         final ViewGroup.LayoutParams layoutParams;
         final int visibility;
         final float alpha;
+        final android.graphics.ColorFilter originalColorFilter;
 
         NativeViewRecord(View view) {
             this.view = view;
@@ -92,6 +93,8 @@ public final class FullPlayerReplacementExtension {
             layoutParams = view.getLayoutParams();
             visibility = view.getVisibility();
             alpha = view.getAlpha();
+            originalColorFilter = view instanceof ImageView
+                ? ((ImageView) view).getColorFilter() : null;
         }
     }
 
@@ -548,18 +551,45 @@ public final class FullPlayerReplacementExtension {
 
     private static void addQueueMirror(LinearLayout row, View nativeQueue, Context context) {
         if (nativeQueue == null) throw new IllegalStateException("Native queue action missing");
-        TextView mirror = new TextView(context);
-        mirror.setText("≡♫");
-        mirror.setTextColor(Color.WHITE);
-        mirror.setTextSize(22.0f);
-        mirror.setGravity(Gravity.CENTER);
+        FrameLayout mirror = new FrameLayout(context);
         mirror.setContentDescription("Queue");
+        ImageView sourceIcon = findFirstImageView(nativeQueue);
+        if (sourceIcon != null && sourceIcon.getDrawable() != null
+            && sourceIcon.getDrawable().getConstantState() != null) {
+            ImageView icon = new ImageView(context);
+            icon.setImageDrawable(sourceIcon.getDrawable().getConstantState().newDrawable()
+                .mutate());
+            icon.setColorFilter(Color.WHITE);
+            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            mirror.addView(icon, new FrameLayout.LayoutParams(
+                dp(context, 25), dp(context, 25), Gravity.CENTER));
+        } else {
+            TextView fallback = new TextView(context);
+            fallback.setText("≡♫");
+            fallback.setTextColor(Color.WHITE);
+            fallback.setTextSize(21.0f);
+            fallback.setGravity(Gravity.CENTER);
+            mirror.addView(fallback, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        }
         mirror.setOnClickListener(v -> nativeQueue.performClick());
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0,
             dp(context, 48), 1.0f);
         params.leftMargin = dp(context, 2);
         params.rightMargin = dp(context, 2);
         row.addView(mirror, params);
+    }
+
+    private static ImageView findFirstImageView(View view) {
+        if (view instanceof ImageView) return (ImageView) view;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                ImageView result = findFirstImageView(group.getChildAt(i));
+                if (result != null) return result;
+            }
+        }
+        return null;
     }
 
     private static void captureNativeViewPositions(PlayerState state, ViewGroup root) {
@@ -610,6 +640,16 @@ public final class FullPlayerReplacementExtension {
             Math.max(measuredWidth, measuredHeight));
         FrameLayout slot = new FrameLayout(context);
         slot.setClipChildren(false);
+        if (nativeView.getId() == PLAY_PAUSE_ID) {
+            GradientDrawable playCircle = new GradientDrawable();
+            playCircle.setShape(GradientDrawable.OVAL);
+            playCircle.setColor(Color.WHITE);
+            playCircle.setStroke(dp(context, 1), Color.argb(135, 255, 255, 255));
+            slot.setBackground(playCircle);
+            if (nativeView instanceof ImageView) {
+                ((ImageView) nativeView).setColorFilter(Color.rgb(25, 39, 52));
+            }
+        }
         LinearLayout.LayoutParams slotParams = new LinearLayout.LayoutParams(0, size, 1.0f);
         slotParams.leftMargin = dp(context, 2);
         slotParams.rightMargin = dp(context, 2);
@@ -893,6 +933,9 @@ public final class FullPlayerReplacementExtension {
                 else record.parent.addView(record.view, index, params);
                 record.view.setVisibility(record.visibility);
                 record.view.setAlpha(record.alpha);
+                if (record.view instanceof ImageView) {
+                    ((ImageView) record.view).setColorFilter(record.originalColorFilter);
+                }
             } catch (RuntimeException error) {
                 Log.w(TAG, "Could not restore a native player control", error);
             }
