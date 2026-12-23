@@ -1442,8 +1442,9 @@ public final class FullPlayerReplacementExtension {
         row.addView(slot, slotParams);
 
         boolean playPause = nativeView.getId() == PLAY_PAUSE_ID;
+        boolean favorite = nativeView.getId() == FAVORITE_ID;
         NativeActionMirror mirror = new NativeActionMirror(
-            context, state, nativeView, clickTarget, tintColor, primary, playPause
+            context, state, nativeView, clickTarget, tintColor, primary, playPause, favorite
         );
         state.actionMirrors.add(mirror);
         slot.addView(mirror, new FrameLayout.LayoutParams(
@@ -1469,6 +1470,16 @@ public final class FullPlayerReplacementExtension {
             if (playPause && clicked) {
                 state.isPlaying = !Boolean.TRUE.equals(state.isPlaying);
                 state.playbackStateKnown = true;
+            }
+            if (favorite && clicked) {
+                boolean nextFavorite = !Boolean.TRUE.equals(state.isFavorite);
+                state.isFavorite = nextFavorite;
+                state.favoriteOverridePending = true;
+                state.favoriteOverrideValue = nextFavorite;
+                state.favoriteOverrideUntilUptimeMs = SystemClock.uptimeMillis() + 2200L;
+                if (nextFavorite) mirror.startHeartBurst();
+                Log.i("SMusicFP", "FAVORITE_TOGGLE optimistic=" + nextFavorite
+                    + " nativeOwner=" + describeView(liveClickTarget));
             }
             mirror.syncFromNative(true);
             MAIN.postDelayed(() -> mirror.syncFromNative(true), 120L);
@@ -1631,6 +1642,9 @@ public final class FullPlayerReplacementExtension {
         private final int tintColor;
         private final boolean primary;
         private final boolean playPause;
+        private final boolean favorite;
+        private long heartBurstStartUptimeMs;
+        private final Paint heartPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG
             | Paint.FILTER_BITMAP_FLAG);
         private final Paint glyphPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1641,7 +1655,7 @@ public final class FullPlayerReplacementExtension {
 
         NativeActionMirror(
             Context context, PlayerState state, View iconTarget, View clickTarget,
-            int tintColor, boolean primary, boolean playPause
+            int tintColor, boolean primary, boolean playPause, boolean favorite
         ) {
             super(context);
             this.state = state;
@@ -1650,6 +1664,7 @@ public final class FullPlayerReplacementExtension {
             this.tintColor = tintColor;
             this.primary = primary;
             this.playPause = playPause;
+            this.favorite = favorite;
             iconImage = findActionIconImage(iconTarget);
             setClickable(false);
             setFocusable(false);
@@ -1661,13 +1676,14 @@ public final class FullPlayerReplacementExtension {
             int signature = nativeViewSignature(iconTarget)
                 + 31 * nativeViewSignature(clickTarget);
             if (force || snapshot == null || signature != lastSignature) {
-                if (!playPause) captureNativeIcon();
+                if (!playPause && !favorite) captureNativeIcon();
                 lastSignature = signature;
             }
             setEnabled(iconTarget.isEnabled() && clickTarget.isEnabled());
             setSelected(iconTarget.isSelected() || clickTarget.isSelected());
             setActivated(iconTarget.isActivated() || clickTarget.isActivated());
             setAlpha(isEnabled() ? 1.0f : 0.42f);
+            if (favorite && state.isFavorite == null) state.isFavorite = Boolean.FALSE;
             if (playPause && !state.playbackStateKnown) {
                 Boolean inferred = readIsPlayingFromView(iconTarget);
                 if (inferred != null) state.isPlaying = inferred;
@@ -1699,9 +1715,15 @@ public final class FullPlayerReplacementExtension {
             snapshot = next;
         }
 
+        void startHeartBurst() {
+            heartBurstStartUptimeMs = SystemClock.uptimeMillis();
+            invalidate();
+        }
+
         void release() {
             if (snapshot != null && !snapshot.isRecycled()) snapshot.recycle();
             snapshot = null;
+            heartBurstStartUptimeMs = 0L;
         }
 
         @Override
@@ -1721,6 +1743,11 @@ public final class FullPlayerReplacementExtension {
                     tintColor, primary ? 32.0f : 24.0f);
                 return;
             }
+            if (favorite) {
+                drawFavoriteHeart(canvas, cx, cy);
+                drawHeartBurst(canvas, cx, cy);
+                return;
+            }
             if (snapshot == null || snapshot.isRecycled()) return;
             float maxWidth = dp(getContext(), primary ? 30 : 24);
             float maxHeight = dp(getContext(), primary ? 30 : 24);
@@ -1736,6 +1763,10 @@ public final class FullPlayerReplacementExtension {
             canvas.drawBitmap(snapshot, null, destination, bitmapPaint);
             bitmapPaint.setColorFilter(null);
         }
+    }
+
+    private static void drawFavoriteHeart(Canvas canvas, float cx, float cy) {
+        float size = dp(canvasContext(canvas), 23);
     }
 
     private static ImageView findActionIconImage(View view) {
