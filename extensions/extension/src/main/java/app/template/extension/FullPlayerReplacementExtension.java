@@ -346,7 +346,10 @@ public final class FullPlayerReplacementExtension {
         ViewGroup contentRoot = findSafeContentContainer(root, commonRoot);
         if (contentRoot == null || contentRoot.getWidth() <= 0
             || contentRoot.getHeight() <= 0) {
-            Log.w(TAG, "Replacement skipped: no measured FrameLayout/ConstraintLayout content container");
+            Log.w(TAG, "Replacement skipped: no measured safe content container"
+                + "; commonRoot=" + (commonRoot == null ? "null" : commonRoot.getClass().getName())
+                + "; controllerRoot=" + root.getClass().getName()
+                + "; rootSize=" + root.getWidth() + "x" + root.getHeight());
             return;
         }
 
@@ -1071,14 +1074,31 @@ public final class FullPlayerReplacementExtension {
     private static ViewGroup findSafeContentContainer(
         ViewGroup root, ViewGroup candidate
     ) {
-        if (candidate == null) return null;
-        String name = candidate.getClass().getName();
-        if (candidate instanceof FrameLayout || name.contains("ConstraintLayout")) {
-            return candidate;
+        if (candidate == null || root == null) return null;
+
+        // The lowest common ancestor of Samsung's album, metadata, SeekBar and
+        // action views is not guaranteed to be an overlay-capable parent. It can
+        // be a LinearLayout or another native content wrapper. Walk upward only
+        // inside controller_root until a FrameLayout/ConstraintLayout is found.
+        // Never climb into the outer scene host, because it may own the Mini
+        // Player or the native toolbar outside this Full Player controller.
+        ViewGroup current = candidate;
+        while (current != null) {
+            String name = current.getClass().getName();
+            if (current instanceof FrameLayout || name.contains("ConstraintLayout")) {
+                if (current == root || isDescendant(root, current)) {
+                    return current;
+                }
+                return null;
+            }
+            if (current == root) break;
+            ViewParent parent = current.getParent();
+            current = parent instanceof ViewGroup ? (ViewGroup) parent : null;
         }
-        // Do not fall back to the outer scene host: hiding that branch could also
-        // hide the native toolbar. A non-overlay-capable content parent is a safe
-        // no-op rather than a risky hierarchy rewrite.
+
+        Log.w(TAG, "No safe content container inside controller_root"
+            + "; commonRoot=" + candidate.getClass().getName()
+            + "; controllerRoot=" + root.getClass().getName());
         return null;
     }
 
