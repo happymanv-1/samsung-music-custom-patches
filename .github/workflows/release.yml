@@ -91,13 +91,13 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
       - name: Build candidate Morphe bundle
-        run: ./gradlew -Pversion=1.0.0-dev.63 :patches:buildAndroid --no-daemon
+        run: ./gradlew -Pversion=1.0.0-dev.64 :patches:buildAndroid --no-daemon
 
-      - name: Upload Dev63 Full Player surface diagnostics candidate bundle
+      - name: Upload Dev64 native action seek artwork lyrics candidate bundle
         uses: actions/upload-artifact@v4
         with:
-          name: dev63-fullplayer-surface-diagnostics-mpp
-          path: patches/build/libs/patches-1.0.0-dev.63.mpp
+          name: dev64-native-action-seek-artwork-lyrics-mpp
+          path: patches/build/libs/patches-1.0.0-dev.64.mpp
           if-no-files-found: error
           retention-days: 7
 
