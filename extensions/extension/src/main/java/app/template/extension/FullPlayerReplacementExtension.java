@@ -3120,7 +3120,10 @@ public final class FullPlayerReplacementExtension {
         host.getLocationInWindow(hostLocation);
 
         int rootTop = rootLocation[1] - hostLocation[1];
-        int topMargin = Math.max(0, rootTop + state.nativeTopInsetPx);
+        // The toolbar inset is measured in nativeContentRoot coordinates; keep it
+        // relative to that same view so nested OEM containers and drag translations align.
+        int topMargin = Math.max(0,
+            nativeLocation[1] - hostLocation[1] + state.nativeTopInsetPx);
         int rootBottom = rootTop + root.getHeight();
         int bottomMargin = Math.max(dp(host.getContext(), 6),
             host.getHeight() - rootBottom + dp(host.getContext(), 6));
