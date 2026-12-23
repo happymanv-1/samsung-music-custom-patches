@@ -310,13 +310,13 @@ public final class FullPlayerReplacementExtension {
     private static void bindArtworkFromMetadata(PlayerState state, Object metadataModel) {
         if (state == null || !state.active || metadataModel == null) return;
         try {
-            Object value = readField(metadataModel, "a");
-            if (!(value instanceof MediaMetadata)) {
-                Log.w("SMusicFP", "METADATA_ARTWORK_ABORT media field is not MediaMetadata: "
-                    + (value == null ? "null" : value.getClass().getName()));
+            MediaMetadata metadata = metadataModel instanceof MediaMetadata
+                ? (MediaMetadata) metadataModel : findMediaMetadata(metadataModel);
+            if (metadata == null) {
+                Log.w("SMusicFP", "METADATA_ARTWORK_ABORT no android.media.MediaMetadata "
+                    + "inside " + metadataModel.getClass().getName());
                 return;
             }
-            MediaMetadata metadata = (MediaMetadata) value;
             Object idValue = invoke(metadataModel, "a", new Class<?>[] {});
             long audioId = idValue instanceof Number ? ((Number) idValue).longValue() : -1L;
             int cpAttrs = (int) metadata.getLong(
@@ -326,6 +326,13 @@ public final class FullPlayerReplacementExtension {
                 "com.samsung.android.app.music.metadata.ALBUM_ID"
             );
             String artworkUri = resolveSamsungArtworkUri(cpAttrs, audioId, albumId);
+            if (TextUtils.isEmpty(artworkUri)) {
+                artworkUri = firstNonEmpty(
+                    metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI),
+                    metadata.getString(MediaMetadata.METADATA_KEY_ART_URI),
+                    metadata.getString("com.samsung.android.app.music.metadata.ALBUM_ART_URI")
+                );
+            }
             if (TextUtils.isEmpty(artworkUri)) {
                 Log.w("SMusicFP", "METADATA_ARTWORK_URI_EMPTY audioId=" + audioId
                     + " cpAttrs=" + cpAttrs + " albumId=" + albumId);
@@ -405,22 +412,72 @@ public final class FullPlayerReplacementExtension {
         }
     }
 
+    private static MediaMetadata findMediaMetadata(Object model) {
+        if (model == null) return null;
+        for (Class<?> type = model.getClass(); type != null; type = type.getSuperclass()) {
+            for (Field field : type.getDeclaredFields()) {
+                try {
+                    if (java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;
+                    if (!MediaMetadata.class.isAssignableFrom(field.getType())) continue;
+                    field.setAccessible(true);
+                    Object value = field.get(model);
+                    if (value instanceof MediaMetadata) return (MediaMetadata) value;
+                } catch (Throwable error) {
+                    Log.w("SMusicFP", "METADATA_FIELD_READ_FAILED " + field.getName(), error);
+                }
+            }
+        }
+        // Some model wrappers expose MediaMetadata through a zero-argument accessor.
+        for (Method method : model.getClass().getDeclaredMethods()) {
+            if (method.getParameterTypes().length != 0
+                || !MediaMetadata.class.isAssignableFrom(method.getReturnType())) continue;
+            try {
+                method.setAccessible(true);
+                Object value = method.invoke(model);
+                if (value instanceof MediaMetadata) return (MediaMetadata) value;
+            } catch (Throwable error) {
+                Log.w("SMusicFP", "METADATA_ACCESSOR_FAILED " + method.getName(), error);
+            }
+        }
+        return null;
+    }
+
+    private static String firstNonEmpty(String... values) {
+        if (values == null) return null;
+        for (String value : values) {
+            if (!TextUtils.isEmpty(value)) return value;
+        }
+        return null;
+    }
+
     private static String resolveSamsungArtworkUri(int cpAttrs, long audioId, long albumId) {
         try {
             Class<?> loader = Class.forName(
                 "com.samsung.android.app.musiclibrary.ui.imageloader.a"
             );
-            Method method = loader.getDeclaredMethod(
-                "d", int.class, long.class, long.class
-            );
-            method.setAccessible(true);
-            Object result = method.invoke(null, cpAttrs, audioId, albumId);
-            return result instanceof String ? (String) result : null;
+            for (Method method : loader.getDeclaredMethods()) {
+                Class<?>[] parameters = method.getParameterTypes();
+                if (!method.getName().equals("d") || parameters.length != 3
+                    || parameters[0] != int.class
+                    || parameters[1] != long.class
+                    || parameters[2] != long.class
+                    || !java.lang.reflect.Modifier.isStatic(method.getModifiers())) continue;
+                method.setAccessible(true);
+                Object result = method.invoke(null, cpAttrs, audioId, albumId);
+                if (result instanceof Uri) return result.toString();
+                if (result instanceof String) return (String) result;
+                if (result != null) {
+                    String candidate = result.toString();
+                    if (candidate.startsWith("content://")
+                        || candidate.startsWith("file://")
+                        || candidate.startsWith("android.resource://")) return candidate;
+                }
+            }
         } catch (Throwable error) {
             Log.e("SMusicFP", "Samsung imageloader.a.d(cpAttrs,audioId,albumId) failed",
                 error);
-            return null;
         }
+        return null;
     }
 
     private static Bitmap decodeArtworkUri(Context context, String artworkUri) {
@@ -3053,7 +3110,8 @@ public final class FullPlayerReplacementExtension {
                 }
             }
         }
-        return mixColor(best, Color.rgb(62, 111, 130), 0.12f);
+        // Keep the sampled artwork hue; do not bias warm album covers toward teal.
+        return best;
     }
 
     private static Drawable makeBackdropScrim(int accent) {
@@ -3090,7 +3148,11 @@ public final class FullPlayerReplacementExtension {
             state.backdropScrim.setBackground(makeBackdropScrim(accent));
         }
         if (state.artworkCard != null) {
-            state.artworkCard.setBackground(makeArtworkCardBackground(accent));
+            state.artworkCard.setBackgroundColor(Color.TRANSPARENT);
+        }
+        if (state.ambientGlow != null) {
+            int muted = mixColor(accent, Color.BLACK, 0.38f);
+            state.ambientGlow.setPalette(accent, muted);
         }
     }
 
