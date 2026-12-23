@@ -1592,11 +1592,10 @@ public final class FullPlayerReplacementExtension {
         FrameLayout lyricsCard = new FrameLayout(context);
         lyricsCard.setClipChildren(false);
         lyricsCard.setClipToPadding(false);
-        lyricsCard.setBackground(glassBackground(
-            Color.argb(62, 92, 136, 155),
-            Color.argb(82, 238, 247, 255),
-            dp(context, 46)
+        lyricsCard.setBackground(liquidGlassBackground(
+            context, dp(context, 46), state.artworkAccentColor
         ));
+        lyricsCard.setElevation(dp(context, 4));
         state.lyricsCard = lyricsCard;
 
         TextView lyricsText = new AnimatedLyricsTextView(context);
@@ -1708,12 +1707,11 @@ public final class FullPlayerReplacementExtension {
         // Keep the outline for elevation, but never clip the primary circular control to it.
         dock.setClipToOutline(false);
         dock.setOutlineProvider(roundOutline(dp(context, 38)));
-        dock.setBackground(glassBackground(
-            Color.argb(70, 196, 216, 233),
-            Color.argb(110, 241, 248, 255),
-            dp(context, 38)
+        dock.setBackground(liquidGlassBackground(
+            context, dp(context, 38), state.artworkAccentColor
         ));
-        dock.setElevation(dp(context, 5));
+        dock.setElevation(dp(context, 8));
+        state.transportDock = dock;
         LinearLayout transport = new LinearLayout(context);
         transport.setOrientation(LinearLayout.HORIZONTAL);
         transport.setGravity(Gravity.CENTER);
@@ -1936,7 +1934,12 @@ public final class FullPlayerReplacementExtension {
             disc.setColor(Color.WHITE);
             disc.setStroke(dp(context, 1), Color.argb(120, 255, 255, 255));
             slot.setBackground(disc);
-            slot.setElevation(dp(context, 4));
+            slot.setElevation(dp(context, 6));
+            SoftCircleGlowView playGlow = new SoftCircleGlowView(context);
+            FrameLayout.LayoutParams glowParams = new FrameLayout.LayoutParams(
+                dp(context, 78), dp(context, 78), Gravity.CENTER
+            );
+            slot.addView(playGlow, glowParams);
         }
         LinearLayout.LayoutParams slotParams = primary
             ? new LinearLayout.LayoutParams(
@@ -4364,6 +4367,18 @@ public final class FullPlayerReplacementExtension {
             state.backgroundContainer.setBackgroundColor(Color.TRANSPARENT);
         }
         if (state.ambientGlow != null) state.ambientGlow.setPalette(accent, muted);
+        if (state.artworkGlow != null) state.artworkGlow.setColor(accent);
+        Context context = state.surface == null ? null : state.surface.getContext();
+        if (context != null && state.lyricsCard != null) {
+            state.lyricsCard.setBackground(liquidGlassBackground(
+                context, dp(context, 46), accent
+            ));
+        }
+        if (context != null && state.transportDock != null) {
+            state.transportDock.setBackground(liquidGlassBackground(
+                context, dp(context, 38), accent
+            ));
+        }
     }
 
     private static TextView makeTimeLabel(Context context, int gravity) {
@@ -4375,6 +4390,26 @@ public final class FullPlayerReplacementExtension {
             "sans-serif-medium", android.graphics.Typeface.NORMAL
         ));
         return label;
+    }
+
+    private static Drawable liquidGlassBackground(
+        Context context, int radius, int tintColor
+    ) {
+        int top = mixColor(Color.WHITE, tintColor, 0.12f);
+        int middle = mixColor(Color.WHITE, tintColor, 0.16f);
+        int bottom = mixColor(Color.WHITE, tintColor, 0.18f);
+        GradientDrawable drawable = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[] {
+                Color.argb(44, Color.red(top), Color.green(top), Color.blue(top)),
+                Color.argb(28, Color.red(middle), Color.green(middle), Color.blue(middle)),
+                Color.argb(14, Color.red(bottom), Color.green(bottom), Color.blue(bottom))
+            }
+        );
+        drawable.setShape(GradientDrawable.RECTANGLE);
+        drawable.setCornerRadius(radius);
+        drawable.setStroke(dp(context, 1), Color.argb(72, 255, 255, 255));
+        return drawable;
     }
 
     private static Drawable glassBackground(int fill, int stroke, int radius) {
