@@ -274,9 +274,13 @@ public final class FullPlayerReplacementExtension {
         int commonHeight = commonRoot.getHeight();
         int artworkHeight = views.albumPager.getHeight();
         int stableHeight = Math.max(rootHeight, commonHeight);
-        boolean expanded = sceneHeight > 0 && stableHeight > 0
-            && (stableHeight >= sceneHeight * 0.55f
-                || artworkHeight >= dp(sceneHost.getContext(), 180));
+        // A sceneHost/commonRoot can span the whole screen even while it only
+        // contains the Mini Player. Require a genuinely expanded album pager as
+        // well; this prevents a full-height outer container from fooling the gate.
+        boolean expanded = sceneHeight > 0
+            && artworkHeight >= dp(sceneHost.getContext(), 160)
+            && (stableHeight >= sceneHeight * 0.45f
+                || artworkHeight >= sceneHeight * 0.24f);
         if (!root.isAttachedToWindow() || !expanded) {
             retryResolve(controller, sceneHost, generation, attempt,
                 previousHeight, stableLayouts,
@@ -328,6 +332,8 @@ public final class FullPlayerReplacementExtension {
             }
         }
         if (albumPager == null) return null;
+        Log.d(TAG, "Album pager candidates=" + albumCandidates.size()
+            + "; selected=" + albumPager.getWidth() + "x" + albumPager.getHeight());
 
         TextView title = asTextView(findNearestVisibleView(sceneHost, TITLE_ID, albumPager));
         TextView artist = asTextView(findNearestVisibleView(sceneHost, ARTIST_ID, albumPager));
@@ -1111,6 +1117,15 @@ public final class FullPlayerReplacementExtension {
 
     private static void hideNative(PlayerState state, View view) {
         if (view == null) return;
+        // Never set INVISIBLE on a native ancestor that already contains the
+        // replacement surface; doing so would hide our new player together with
+        // Samsung's album transition container.
+        if (view instanceof ViewGroup && state.surface != null
+            && isDescendant((ViewGroup) view, state.surface)) {
+            Log.d(TAG, "Skipped hiding native ancestor of replacement surface: "
+                + view.getClass().getName());
+            return;
+        }
         for (HiddenViewRecord record : state.hiddenViews) {
             if (record.view == view) return;
         }
