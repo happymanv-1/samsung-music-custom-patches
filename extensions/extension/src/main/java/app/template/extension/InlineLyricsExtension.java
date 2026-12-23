@@ -3051,7 +3051,9 @@ public final class InlineLyricsExtension {
      */
     public static void setExternalLyricsTarget(ViewGroup root, TextView target) {
         if (root == null || target == null) return;
-        runOnMain(() -> bindExternalLyricsTargetOnMain(root, target));
+        Runnable bind = () -> bindExternalLyricsTargetOnMain(root, target);
+        if (Looper.myLooper() == Looper.getMainLooper()) bind.run();
+        else MAIN.post(bind);
     }
 
     private static void bindExternalLyricsTargetOnMain(ViewGroup root, TextView target) {
