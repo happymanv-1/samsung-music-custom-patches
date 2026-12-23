@@ -3,7 +3,6 @@ package app.template.patches.samsungmusic
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.patch
 import app.template.patches.shared.Constants.SAMSUNG_MUSIC
-import com.android.tools.smali.dexlib2.Opcode
 
 private const val EXTENSION_CLASS = "Lapp/template/extension/InlineLyricsExtension;"
 
@@ -40,7 +39,7 @@ private val happyManSettingsPatch = patch(default = false) {
 @Suppress("unused")
 val inlineSyncedLyricsPatch = patch(
     name = "Inline synchronized lyrics",
-    description = "Displays synchronized or plain lyrics inside Now Playing and opens a separate live-synced lyrics screen when tapped.",
+    description = "Displays synchronized or plain lyrics inside Now Playing and opens a separate live-synced lyrics screen when the lyrics capsule is tapped. Album-art taps retain Samsung's stock behavior.",
     default = false
 ) {
     compatibleWith(SAMSUNG_MUSIC)
@@ -83,21 +82,7 @@ val inlineSyncedLyricsPatch = patch(
             "invoke-static { p0 }, $EXTENSION_CLASS->onFullPlayerReleased(Ljava/lang/Object;)V"
         )
 
-        // FullPlayer.k.u() creates the G9(action=21) album-art callback. Install the
-        // Samsung no-op callback at the factory's return point, after Samsung assigns G9.
-        val lyricsFactory = FullPlayerLyricsControllerFactoryFingerprint.method
-        val factoryInstructions = lyricsFactory.implementation?.instructions
-            ?: error("FullPlayer.k.u() has no implementation")
-        val returnObjectIndex = factoryInstructions.indexOfLast {
-            it.opcode == Opcode.RETURN_OBJECT
-        }
-        check(returnObjectIndex >= 0) {
-            "Could not find RETURN_OBJECT in FullPlayer.k.u()"
-        }
-        lyricsFactory.addInstructions(
-            returnObjectIndex,
-            "invoke-static { p0 }, $EXTENSION_CLASS->onAlbumViewCallbackInstalled(Ljava/lang/Object;)V"
-        )
+
 
     }
 }
