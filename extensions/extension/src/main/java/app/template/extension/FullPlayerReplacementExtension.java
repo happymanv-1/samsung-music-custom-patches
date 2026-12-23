@@ -25,6 +25,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.ViewOutlineProvider;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -47,9 +48,9 @@ import java.util.regex.Pattern;
  * Replaces the native Full Player content area while preserving Samsung's real
  * controller-owned action views, SeekBar, media session and lyrics lifecycle.
  *
- * The native toolbar is left in its original hierarchy. The old content branches
- * are made INVISIBLE only after the actual native action/seek views are moved to
- * the replacement layout. No proxy buttons or forwarded click events are used.
+ * The native toolbar is left in its original hierarchy. Only the old artwork/metadata
+ * views are hidden after real controller-owned actions and the SeekBar are moved.
+ * Duplicate queue access is forwarded to the existing native Queue view.
  */
 @SuppressWarnings({"unused", "WeakerAccess"})
 public final class FullPlayerReplacementExtension {
@@ -341,7 +342,6 @@ public final class FullPlayerReplacementExtension {
         hideNative(state, root.findViewById(ALBUM_TRANSITION_ID));
         hideNative(state, titleSource);
         hideNative(state, artistSource);
-        hideNative(state, root.findViewById(REPEAT_ID));
         for (WeakReference<TextView> timeLabel : state.nativeTimeLabels) {
             hideNative(state, timeLabel.get());
         }
@@ -501,7 +501,7 @@ public final class FullPlayerReplacementExtension {
         ));
         state.lyricsCard = lyricsCard;
 
-        TextView lyricsText = new TextView(context);
+        TextView lyricsText = new AnimatedLyricsTextView(context);
         lyricsText.setGravity(Gravity.CENTER);
         lyricsText.setTextAlignment(View.TEXT_ALIGNMENT_CENTER);
         lyricsText.setTextDirection(View.TEXT_DIRECTION_FIRST_STRONG);
@@ -571,8 +571,8 @@ public final class FullPlayerReplacementExtension {
         addNativeButton(state, actions, queueButton, 48, Color.WHITE, false);
         addNativeButton(state, actions, favoriteButton, 48, Color.rgb(245, 104, 119), false);
         addNativeButton(state, actions, addPlaylistButton, 48, Color.WHITE, false);
-        addForwardingAction(actions, addPlaylistButton, ActionGlyphView.GLYPH_PLUS,
-            "Add to playlist", 48);
+        addNativeButton(state, actions, root.findViewById(REPEAT_ID), 48,
+            Color.WHITE, false);
 
         // Original seek listener and progress value are retained; only the drawable and placement change.
         LinearLayout seekColumn = new LinearLayout(context);
@@ -668,6 +668,33 @@ public final class FullPlayerReplacementExtension {
         });
     }
 
+    private static final class AnimatedLyricsTextView extends TextView {
+        AnimatedLyricsTextView(Context context) {
+            super(context);
+        }
+
+        @Override
+        public void setText(CharSequence text, BufferType type) {
+            boolean changed = getText() != null
+                && !android.text.TextUtils.equals(getText(), text)
+                && getWidth() > 0 && isShown();
+            if (changed) {
+                animate().cancel();
+                setTranslationY(dp(getContext(), 5));
+                setAlpha(0.54f);
+            }
+            super.setText(text, type);
+            if (changed) {
+                animate()
+                    .translationY(0.0f)
+                    .alpha(1.0f)
+                    .setDuration(190L)
+                    .setInterpolator(new DecelerateInterpolator())
+                    .start();
+            }
+        }
+    }
+
     private static final class ActionGlyphView extends View {
         static final int GLYPH_PLUS = 1;
         static final int GLYPH_QUEUE = 2;
@@ -749,6 +776,7 @@ public final class FullPlayerReplacementExtension {
             PREVIOUS_ID,
             PLAY_PAUSE_ID,
             NEXT_ID,
+            REPEAT_ID,
             SEEK_BAR_ID
         };
         for (int id : ids) {
@@ -1025,6 +1053,8 @@ public final class FullPlayerReplacementExtension {
         restoreHiddenViews(state);
         restoreSeekBarAppearance(state);
 
+        if (state.artworkImage != null) state.artworkImage.setImageDrawable(null);
+        if (state.backdropImage != null) state.backdropImage.setImageDrawable(null);
         if (state.lastArtworkBitmap != null && !state.lastArtworkBitmap.isRecycled()) {
             state.lastArtworkBitmap.recycle();
             state.lastArtworkBitmap = null;
