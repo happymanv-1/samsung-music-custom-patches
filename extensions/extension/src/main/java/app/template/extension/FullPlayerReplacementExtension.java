@@ -116,6 +116,8 @@ public final class FullPlayerReplacementExtension {
         final WeakReference<ViewGroup> sceneHost;
         final WeakReference<ViewGroup> root;
         final WeakReference<ViewGroup> contentRoot;
+        WeakReference<ViewGroup> nativeContentRoot = new WeakReference<>(null);
+        int nativeTopInsetPx;
         WeakReference<View> nativeArtworkRoot = new WeakReference<>(null);
         final ArrayList<NativeActionMirror> actionMirrors = new ArrayList<>();
         final ArrayList<HiddenViewRecord> hiddenViews = new ArrayList<>();
@@ -470,6 +472,8 @@ public final class FullPlayerReplacementExtension {
 
         LinkedHashSet<View> contentBranches = collectContentBranches(nativeContentRoot, anchors);
         int nativeTopInsetPx = findToolbarBottom(nativeContentRoot, contentBranches);
+        state.nativeContentRoot = new WeakReference<>(nativeContentRoot);
+        state.nativeTopInsetPx = nativeTopInsetPx;
         state.topInsetPx = offsetInsetToStackHost(
             nativeContentRoot, surfaceHost, nativeTopInsetPx
         );
@@ -541,11 +545,13 @@ public final class FullPlayerReplacementExtension {
         // Do not call bringToFront(): native sheets and menu layers must retain their order.
         state.rootLayoutListener = (view, left, top, right, bottom,
             oldLeft, oldTop, oldRight, oldBottom) -> {
+                updateSurfaceStackGeometry(state);
                 updateExpandedVisibility(state);
                 layoutArtwork(state);
             };
         root.addOnLayoutChangeListener(state.rootLayoutListener);
-        tintNativeToolbarIconsWhite(state, root, contentRoot);
+        updateSurfaceStackGeometry(state);
+        tintNativeToolbarIconsWhite(state, root, surfaceHost);
         updateExpandedVisibility(state);
 
         InlineLyricsExtension.setExternalLyricsTarget(root, state.lyricsText);
@@ -2162,6 +2168,52 @@ public final class FullPlayerReplacementExtension {
             + " hostTop=" + hostLocation[1]
             + " nativeInset=" + nativeInsetPx + " hostInset=" + Math.max(0, result));
         return Math.max(0, result);
+    }
+
+    /**
+     * Keeps the overlay geometrically attached to controller_root when Samsung
+     * expands, collapses, or drags the Full Player inside its outer stack host.
+     */
+    private static void updateSurfaceStackGeometry(PlayerState state) {
+        if (state == null || state.surface == null) return;
+        ViewGroup root = state.root.get();
+        ViewGroup nativeRoot = state.nativeContentRoot.get();
+        ViewGroup host = state.contentRoot.get();
+        if (root == null || nativeRoot == null || host == null
+            || state.surface.getParent() != host) return;
+
+        int[] rootLocation = new int[2];
+        int[] nativeLocation = new int[2];
+        int[] hostLocation = new int[2];
+        root.getLocationInWindow(rootLocation);
+        nativeRoot.getLocationInWindow(nativeLocation);
+        host.getLocationInWindow(hostLocation);
+
+        int topMargin = Math.max(0,
+            nativeLocation[1] - hostLocation[1] + state.nativeTopInsetPx);
+        int rootTop = rootLocation[1] - hostLocation[1];
+        int rootBottom = rootTop + root.getHeight();
+        int bottomMargin = Math.max(dp(host.getContext(), 6),
+            host.getHeight() - rootBottom + dp(host.getContext(), 6));
+
+        ViewGroup.LayoutParams raw = state.surface.getLayoutParams();
+        if (!(raw instanceof ViewGroup.MarginLayoutParams)) {
+            Log.w(TAG, "SURFACE_GEOMETRY unsupported params="
+                + (raw == null ? "null" : raw.getClass().getName()));
+            return;
+        }
+        ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) raw;
+        if (params.topMargin != topMargin || params.bottomMargin != bottomMargin) {
+            params.topMargin = topMargin;
+            params.bottomMargin = bottomMargin;
+            state.surface.setLayoutParams(params);
+            state.topInsetPx = topMargin;
+            Log.i("SMusicFP", "SURFACE_GEOMETRY_UPDATED rootTop=" + rootTop
+                + " rootHeight=" + root.getHeight()
+                + " hostHeight=" + host.getHeight()
+                + " topMargin=" + topMargin
+                + " bottomMargin=" + bottomMargin);
+        }
     }
 
     private static View directChildUnder(ViewGroup host, View descendant) {
