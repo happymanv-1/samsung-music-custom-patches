@@ -1072,6 +1072,14 @@ public final class FullPlayerReplacementExtension {
 
     private static View findNativeClickTarget(View source, ViewGroup root) {
         if (source == null) return null;
+        if (source.hasOnClickListeners()) return source;
+        if (hasOnTouchListener(source)) return source;
+
+        // Some resource ids identify the button container, while Samsung attaches
+        // the action listener to the nested ImageButton/ImageView below that id.
+        View descendant = findDescendantActionHandler(source);
+        if (descendant != null) return descendant;
+
         View current = source;
         View touchCandidate = null;
         while (current != null) {
@@ -1093,6 +1101,18 @@ public final class FullPlayerReplacementExtension {
             current = parent instanceof View ? (View) parent : null;
         }
         return source;
+    }
+
+    private static View findDescendantActionHandler(View source) {
+        if (!(source instanceof ViewGroup)) return null;
+        ViewGroup group = (ViewGroup) source;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (child.hasOnClickListeners() || hasOnTouchListener(child)) return child;
+            View nested = findDescendantActionHandler(child);
+            if (nested != null) return nested;
+        }
+        return null;
     }
 
     private static boolean hasOnTouchListener(View view) {
@@ -1440,10 +1460,22 @@ public final class FullPlayerReplacementExtension {
         if (description == null && view instanceof ImageView) {
             description = ((ImageView) view).getContentDescription();
         }
-        if (description == null) return null;
-        String value = description.toString().toLowerCase(java.util.Locale.ROOT);
-        if (value.contains("pause")) return Boolean.TRUE;
-        if (value.contains("play")) return Boolean.FALSE;
+        if (description != null) {
+            String value = description.toString().trim().toLowerCase(java.util.Locale.ROOT);
+            if (value.equals("pause") || value.startsWith("pause ")
+                || value.contains("pause playback")) return Boolean.TRUE;
+            if (value.equals("play") || value.startsWith("play ")
+                || value.contains("start playback")) return Boolean.FALSE;
+        }
+        ImageView icon = findActionIconImage(view);
+        if (icon != null && icon != view && icon.getContentDescription() != null) {
+            String value = icon.getContentDescription().toString()
+                .trim().toLowerCase(java.util.Locale.ROOT);
+            if (value.equals("pause") || value.startsWith("pause ")
+                || value.contains("pause playback")) return Boolean.TRUE;
+            if (value.equals("play") || value.startsWith("play ")
+                || value.contains("start playback")) return Boolean.FALSE;
+        }
         return null;
     }
 
@@ -1783,6 +1815,12 @@ public final class FullPlayerReplacementExtension {
     }
 
     private static void updateTimeLabels(PlayerState state) {
+        if (state.isUserSeeking || state.hasPendingSeek) {
+            state.elapsedText.setText(formatTime(state.pendingSeekProgress));
+            state.durationText.setText(formatTime(state.nativeSeekBar == null
+                ? 0 : state.nativeSeekBar.getMax()));
+            return;
+        }
         if (state.nativeTimeLabels.size() >= 2) {
             ArrayList<TextView> ordered = new ArrayList<>();
             for (WeakReference<TextView> ref : state.nativeTimeLabels) {
