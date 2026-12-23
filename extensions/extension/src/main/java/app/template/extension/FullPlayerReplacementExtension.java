@@ -936,11 +936,11 @@ public final class FullPlayerReplacementExtension {
     ) {
         if (state == null || root == null || contentRoot == null) return;
         int[] rootLocation = new int[2];
-        contentRoot.getLocationInWindow(rootLocation);
-        int limit = Math.max(dp(contentRoot.getContext(), 76),
-            Math.min(dp(contentRoot.getContext(), 136), state.topInsetPx + dp(contentRoot.getContext(), 20)));
+        root.getLocationInWindow(rootLocation);
+        int limit = Math.max(dp(root.getContext(), 76),
+            Math.min(dp(root.getContext(), 136), state.topInsetPx + dp(root.getContext(), 20)));
         ArrayList<ImageView> icons = new ArrayList<>();
-        collectToolbarIconImages(contentRoot, contentRoot, rootLocation[1], limit, icons);
+        collectToolbarIconImages(root, root, rootLocation[1], limit, icons);
         for (ImageView icon : icons) {
             boolean recorded = false;
             for (ToolbarTintRecord item : state.toolbarTintRecords) {
@@ -1114,9 +1114,15 @@ public final class FullPlayerReplacementExtension {
         }
         int originalVisibility = originalView.getVisibility();
         float originalAlpha = originalView.getAlpha();
-        if (originalVisibility != View.VISIBLE && clickTarget == originalView) {
+        int ownerVisibility = clickTarget.getVisibility();
+        float ownerAlpha = clickTarget.getAlpha();
+        if (originalVisibility != View.VISIBLE) {
             originalView.setVisibility(View.VISIBLE);
             originalView.setAlpha(1.0f);
+        }
+        if (clickTarget != originalView && ownerVisibility != View.VISIBLE) {
+            clickTarget.setVisibility(View.VISIBLE);
+            clickTarget.setAlpha(1.0f);
         }
         boolean clicked = false;
         try {
@@ -1130,9 +1136,13 @@ public final class FullPlayerReplacementExtension {
             Log.e("SMusicFP", "NATIVE_ACTION_DISPATCH_FAILED source="
                 + describeView(originalView) + " owner=" + describeView(clickTarget), error);
         } finally {
-            if (originalVisibility != View.VISIBLE && clickTarget == originalView) {
+            if (originalVisibility != View.VISIBLE) {
                 originalView.setAlpha(originalAlpha);
                 originalView.setVisibility(originalVisibility);
+            }
+            if (clickTarget != originalView && ownerVisibility != View.VISIBLE) {
+                clickTarget.setAlpha(ownerAlpha);
+                clickTarget.setVisibility(ownerVisibility);
             }
         }
         return clicked;
