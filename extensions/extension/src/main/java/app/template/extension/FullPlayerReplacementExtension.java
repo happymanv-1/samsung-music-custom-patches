@@ -1564,8 +1564,10 @@ public final class FullPlayerReplacementExtension {
         mirror.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                if (!fromUser || state.nativeSeekBar == null) return;
-                state.nativeSeekBar.setProgress(progress);
+                if (!fromUser) return;
+                state.isUserSeeking = true;
+                state.hasPendingSeek = true;
+                state.pendingSeekProgress = progress;
                 if (state.elapsedText != null) {
                     state.elapsedText.setText(formatTime(progress));
                 }
@@ -1576,13 +1578,29 @@ public final class FullPlayerReplacementExtension {
 
             @Override
             public void onStartTrackingTouch(SeekBar bar) {
-                state.seekTracking = true;
+                state.isUserSeeking = true;
+                state.hasPendingSeek = true;
+                state.pendingSeekProgress = bar.getProgress();
+                state.seekSyncHoldUntilUptimeMs = Long.MAX_VALUE;
+                Log.i("SMusicFP", "SEEK_DRAG_START position=" + bar.getProgress()
+                    + " nativeProgress=" + (state.nativeSeekBar == null
+                        ? -1 : state.nativeSeekBar.getProgress()));
             }
 
             @Override
             public void onStopTrackingTouch(SeekBar bar) {
-                state.seekTracking = false;
-                forwardSeekToNative(state.nativeSeekBar, bar.getProgress());
+                int targetMs = bar.getProgress();
+                state.isUserSeeking = false;
+                state.hasPendingSeek = true;
+                state.pendingSeekProgress = targetMs;
+                state.seekSyncHoldUntilUptimeMs = SystemClock.uptimeMillis() + 3200L;
+                boolean dispatched = InlineLyricsExtension.seekFromCustomPlayer(targetMs);
+                Log.i("SMusicFP", "SEEK_COMMIT targetMs=" + targetMs
+                    + " dispatchedToSamsungPlayerSource=" + dispatched
+                    + " source=seekTo/seek");
+                if (!dispatched) {
+                    Log.e("SMusicFP", "SEEK_COMMIT_FAILED: Samsung player source seek API unavailable");
+                }
                 refresh(state, false);
             }
         });
@@ -1590,37 +1608,6 @@ public final class FullPlayerReplacementExtension {
             LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 30)
         ));
         state.mirrorSeekBar = mirror;
-    }
-
-    private static void forwardSeekToNative(SeekBar nativeSeek, int progress) {
-        if (nativeSeek == null || !nativeSeek.isEnabled()) return;
-        nativeSeek.setProgress(progress);
-        int max = Math.max(1, nativeSeek.getMax());
-        int usableWidth = Math.max(1, nativeSeek.getWidth()
-            - nativeSeek.getPaddingLeft() - nativeSeek.getPaddingRight());
-        float fraction = Math.max(0.0f, Math.min(1.0f, progress / (float) max));
-        float x = nativeSeek.getPaddingLeft() + fraction * usableWidth;
-        float y = Math.max(1.0f, nativeSeek.getHeight() / 2.0f);
-        long downTime = SystemClock.uptimeMillis();
-        dispatchNativeSeekEvent(nativeSeek, MotionEvent.ACTION_DOWN, downTime,
-            SystemClock.uptimeMillis(), x, y);
-        dispatchNativeSeekEvent(nativeSeek, MotionEvent.ACTION_MOVE, downTime,
-            SystemClock.uptimeMillis(), x, y);
-        dispatchNativeSeekEvent(nativeSeek, MotionEvent.ACTION_UP, downTime,
-            SystemClock.uptimeMillis(), x, y);
-    }
-
-    private static void dispatchNativeSeekEvent(
-        SeekBar target, int action, long downTime, long eventTime, float x, float y
-    ) {
-        MotionEvent event = MotionEvent.obtain(
-            downTime, eventTime, action, x, y, 0
-        );
-        try {
-            target.dispatchTouchEvent(event);
-        } finally {
-            event.recycle();
-        }
     }
 
     private static void layoutArtwork(PlayerState state) {
@@ -1711,15 +1698,8 @@ public final class FullPlayerReplacementExtension {
                 }
             }
 
+            synchronizeSeekMirror(state);
             updateTimeLabels(state);
-            if (state.nativeSeekBar != null && state.mirrorSeekBar != null
-                && !state.seekTracking) {
-                SeekBar nativeSeek = state.nativeSeekBar;
-                state.mirrorSeekBar.setMax(Math.max(1, nativeSeek.getMax()));
-                state.mirrorSeekBar.setSecondaryProgress(nativeSeek.getSecondaryProgress());
-                state.mirrorSeekBar.setProgress(nativeSeek.getProgress());
-                state.mirrorSeekBar.setEnabled(nativeSeek.isEnabled());
-            }
             for (NativeActionMirror mirror : state.actionMirrors) {
                 mirror.syncFromNative(false);
             }
@@ -1735,6 +1715,43 @@ public final class FullPlayerReplacementExtension {
         } finally {
             state.refreshing = false;
         }
+    }
+
+    private static void synchronizeSeekMirror(PlayerState state) {
+        if (state == null || state.nativeSeekBar == null || state.mirrorSeekBar == null) return;
+        SeekBar nativeSeek = state.nativeSeekBar;
+        SeekBar mirror = state.mirrorSeekBar;
+        int nativeProgress = nativeSeek.getProgress();
+        int max = Math.max(1, nativeSeek.getMax());
+        mirror.setMax(max);
+        mirror.setSecondaryProgress(nativeSeek.getSecondaryProgress());
+        mirror.setEnabled(nativeSeek.isEnabled());
+
+        if (state.isUserSeeking) {
+            mirror.setProgress(Math.min(max, state.pendingSeekProgress));
+            return;
+        }
+
+        if (state.hasPendingSeek) {
+            int target = Math.min(max, state.pendingSeekProgress);
+            int tolerance = Math.max(1200, Math.round(max * 0.012f));
+            boolean nativeReachedTarget = Math.abs(nativeProgress - target) <= tolerance;
+            boolean timedOut = SystemClock.uptimeMillis() >= state.seekSyncHoldUntilUptimeMs;
+            if (nativeReachedTarget) {
+                state.hasPendingSeek = false;
+                Log.i("SMusicFP", "SEEK_SYNC_CONFIRMED native=" + nativeProgress
+                    + " target=" + target);
+            } else if (!timedOut) {
+                mirror.setProgress(target);
+                return;
+            } else {
+                state.hasPendingSeek = false;
+                Log.e("SMusicFP", "SEEK_SYNC_TIMEOUT native=" + nativeProgress
+                    + " target=" + target + "; allowing OEM state to resynchronize");
+            }
+        }
+
+        mirror.setProgress(nativeProgress);
     }
 
     private static void updateTimeLabels(PlayerState state) {
@@ -1753,7 +1770,9 @@ public final class FullPlayerReplacementExtension {
         }
         SeekBar seek = state.nativeSeekBar;
         if (seek != null) {
-            state.elapsedText.setText(formatTime(seek.getProgress()));
+            int progress = (state.isUserSeeking || state.hasPendingSeek)
+                ? state.pendingSeekProgress : seek.getProgress();
+            state.elapsedText.setText(formatTime(progress));
             state.durationText.setText(formatTime(seek.getMax()));
         }
     }
