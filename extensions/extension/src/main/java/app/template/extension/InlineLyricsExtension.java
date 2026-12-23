@@ -2536,9 +2536,12 @@ public final class InlineLyricsExtension {
         // Exact fallback from chip.f.seek(long): service-v3.a.b -> player/x.a
         // -> player/k.b -> player/source/v.h(int).
         try {
-            Object playerRepository = readStaticField(
-                "com.samsung.android.app.musiclibrary.core.service.v3.a", "b"
+            // The singleton accessor is field a on service.v3.a. Its player.x
+            // instance is field b; player.x.a is player.k; player.k.b is source.v.
+            Object service = readStaticField(
+                "com.samsung.android.app.musiclibrary.core.service.v3.a", "a"
             );
+            Object playerRepository = readField(service, "b");
             Object player = readField(playerRepository, "a");
             Object source = readField(player, "b");
             Method seek = findMethod(source.getClass(), "h", new Class<?>[] { int.class });
@@ -3190,21 +3193,17 @@ public final class InlineLyricsExtension {
     }
 
     /**
-     * Mirrors the same source chain found in Lyrics V3's time-to-line lookup:
-     * service-v3.a.b -> player.x.a -> player.k.b -> player.source.v.position().
-     */
-    /** Uses the same player-position repository path as Samsung's LyricsPosition helper. */
-    /**
-     * Mirrors Samsung's exact LyricsPosition.c() access chain:
-     * service.v3.a.b (repository/player/x) -> x.a (player/k)
-     * -> k.b (player/source/v) -> source.position().
+     * Mirrors Samsung Music 16.2.46.0's exact player-position repository chain:
+     * service.v3.a singleton field a -> its player.x field b -> player.x.a
+     * (player.k) -> player.k.b (player.source.v) -> source.position().
      */
     private static long readPlayerPositionMs() throws Exception {
-        Object repositoryAccessor = readStaticField(
-            "com.samsung.android.app.musiclibrary.core.service.v3.a", "b"
+        Object service = readStaticField(
+            "com.samsung.android.app.musiclibrary.core.service.v3.a", "a"
         );
-        Object playerRepository = readField(repositoryAccessor, "a");
-        Object source = readField(playerRepository, "b");
+        Object playerRepository = readField(service, "b");
+        Object player = readField(playerRepository, "a");
+        Object source = readField(player, "b");
         Object position = invoke(source, "position", new Class<?>[]{});
         long value = ((Number) position).longValue();
         latestPlayerPositionMs = value;
