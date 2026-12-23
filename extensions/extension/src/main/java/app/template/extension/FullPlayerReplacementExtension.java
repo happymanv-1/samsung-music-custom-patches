@@ -83,6 +83,8 @@ public final class FullPlayerReplacementExtension {
         new WeakHashMap<>();
     private static final int CONTROLLER_ROOT_ID = 0x7f0b01b7;
     private static final int BACKGROUND_CONTAINER_ID = 0x7f0b00c7;
+    private static final int BACKGROUND_VIEW_ID = 0x7f0b00c9;
+    private static final int PLAYER_TOOLBAR_ID = 0x7f0b0463;
     private static final int NAVIGATION_BAR_BG_ID = 0x7f0b03fa;
 
     private static final int ALBUM_PAGER_ID = 0x7f0b02b3;
@@ -161,6 +163,7 @@ public final class FullPlayerReplacementExtension {
         final ArrayList<WeakReference<TextView>> nativeTimeLabels = new ArrayList<>();
         final WeakHashMap<TextView, CharSequence> textAnimationTargets = new WeakHashMap<>();
 
+        FrameLayout backdropLayer;
         FrameLayout surface;
         ImageView backdropImage;
         View backdropScrim;
@@ -1185,10 +1188,19 @@ public final class FullPlayerReplacementExtension {
         }
 
         View albumPager = root.findViewById(ALBUM_PAGER_ID);
+        View toolbarView = root.findViewById(PLAYER_TOOLBAR_ID);
+        View nativeBackgroundView = root.findViewById(BACKGROUND_VIEW_ID);
         View titleSource = root.findViewById(TITLE_ID);
         View artistSource = root.findViewById(ARTIST_ID);
         SeekBar seek = (SeekBar) root.findViewById(SEEK_BAR_ID);
         logNativeViewInventory(root);
+        if (toolbarView == null) {
+            Log.e(TAG, "ROOT_LOOKUP required player_toolbar id=0x"
+                + Integer.toHexString(PLAYER_TOOLBAR_ID) + " is missing");
+            retryResolve(controller, sceneHost, generation, attempt,
+                "Samsung player_toolbar view is unavailable");
+            return;
+        }
 
         ArrayList<View> anchors = new ArrayList<>();
         Collections.addAll(anchors,
@@ -1214,16 +1226,26 @@ public final class FullPlayerReplacementExtension {
             backgroundContainer = root.findViewById(BACKGROUND_CONTAINER_ID);
         }
         ViewGroup surfaceHost = findSurfaceStackHost(
-            sceneHost, root, nativeContentRoot, anchors, backgroundContainer
+            sceneHost, root, nativeContentRoot, anchors, backgroundContainer, toolbarView
         );
         Log.i("SMusicFP", "CONTENT_ROOT common=" + describeView(commonRoot)
             + " nativeSelected=" + describeView(nativeContentRoot)
             + " stackHost=" + describeView(surfaceHost)
-            + " background=" + describeView(backgroundContainer));
+            + " backgroundContainer=" + describeView(backgroundContainer)
+            + " backgroundView=" + describeView(nativeBackgroundView)
+            + " toolbar=" + describeView(toolbarView)
+            + " toolbarInStackHost=" + (surfaceHost != null
+                && isDescendant(surfaceHost, toolbarView)));
+        logViewAncestry("controller_root", root);
+        logViewAncestry("player_toolbar", toolbarView);
+        logViewAncestry("background_container", backgroundContainer);
+        logViewAncestry("background_view", nativeBackgroundView);
+        logDirectChildOrder("controller_root", root);
         if (nativeContentRoot == null || nativeContentRoot.getWidth() <= 0
             || nativeContentRoot.getHeight() <= 0
             || surfaceHost == null || surfaceHost.getWidth() <= 0
-            || surfaceHost.getHeight() <= 0) {
+            || surfaceHost.getHeight() <= 0
+            || !isDescendant(surfaceHost, toolbarView)) {
             Log.e("SMusicFP", "CONTENT_ROOT_NOT_READY native="
                 + describeView(nativeContentRoot)
                 + " stackHost=" + describeView(surfaceHost)
@@ -1260,22 +1282,25 @@ public final class FullPlayerReplacementExtension {
         Object knownMetadata = LATEST_METADATA_BY_CONTROLLER.get(controller);
         if (knownMetadata != null) bindArtworkFromMetadata(state, knownMetadata);
 
-        LinkedHashSet<View> contentBranches = collectContentBranches(nativeContentRoot, anchors);
-        makeToolbarBandTransparent(state, nativeContentRoot, contentBranches);
+        // The OEM toolbar is a sibling of the merged album/controller contents inside
+        // controller_root. Measure its real bottom in controller_root coordinates;
+        // never infer the top edge from the first child of a lower content subtree.
+        LinkedHashSet<View> rootContentBranches = collectContentBranches(root, anchors);
+        makeToolbarBandTransparent(state, root, rootContentBranches);
         makeExplicitToolbarContainersTransparent(state, root);
-        int nativeTopInsetPx = findToolbarBottom(nativeContentRoot, contentBranches);
-        state.nativeContentRoot = new WeakReference<>(nativeContentRoot);
+        int nativeTopInsetPx = findToolbarBottom(root, toolbarView);
+        state.nativeContentRoot = new WeakReference<>(root);
         state.nativeTopInsetPx = nativeTopInsetPx;
-        state.topInsetPx = offsetInsetToStackHost(
-            nativeContentRoot, surfaceHost, nativeTopInsetPx
-        );
-        Log.i("SMusicFP", "CONTENT_GEOMETRY nativeContentRoot="
-            + describeView(nativeContentRoot)
+        state.topInsetPx = offsetInsetToStackHost(root, surfaceHost, nativeTopInsetPx);
+        logViewAncestry("anchor_content_root", nativeContentRoot);
+        Log.i("SMusicFP", "CONTENT_GEOMETRY chromeRoot=" + describeView(root)
+            + " anchorContentRoot=" + describeView(nativeContentRoot)
             + " stackHost=" + describeView(surfaceHost)
-            + " rootChildCount=" + nativeContentRoot.getChildCount()
-            + " anchorBranches=" + contentBranches.size()
-            + " nativeTopInsetPx=" + nativeTopInsetPx
-            + " stackTopInsetPx=" + state.topInsetPx);
+            + " rootChildCount=" + root.getChildCount()
+            + " anchorBranches=" + rootContentBranches.size()
+            + " toolbarBottomPx=" + nativeTopInsetPx
+            + " customSurfaceTopPx=" + state.topInsetPx
+            + " artClearanceDp=14");
 
         findNativeTimeLabels(root, seek, state.nativeTimeLabels);
         for (WeakReference<TextView> labelRef : state.nativeTimeLabels) {
