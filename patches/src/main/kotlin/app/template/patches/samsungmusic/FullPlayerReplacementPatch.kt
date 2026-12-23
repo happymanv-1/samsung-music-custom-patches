@@ -36,7 +36,10 @@ val fullPlayerReplacementPatch = patch(
 
         FullPlayerMetadataChangedFingerprint.method.addInstructions(
             0,
-            "invoke-static { p0 }, $FULL_PLAYER_REPLACEMENT_EXTENSION->onTrackChanged(Ljava/lang/Object;)V"
+            """
+                invoke-static { p0, p1 }, $FULL_PLAYER_REPLACEMENT_EXTENSION->onMetadata(Ljava/lang/Object;Ljava/lang/Object;)V
+                invoke-static { p0 }, $FULL_PLAYER_REPLACEMENT_EXTENSION->onTrackChanged(Ljava/lang/Object;)V
+            """.trimIndent()
         )
 
         FullPlayerPlaybackStateChangedFingerprint.method.addInstructions(
