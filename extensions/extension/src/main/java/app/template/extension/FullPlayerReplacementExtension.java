@@ -464,7 +464,9 @@ public final class FullPlayerReplacementExtension {
         activeState = state;
 
         LinkedHashSet<View> contentBranches = collectContentBranches(root, anchors);
-        state.topInsetPx = findToolbarBottom(root, contentBranches);
+        state.topInsetPx = Math.max(
+            findToolbarBottom(root, contentBranches), findToolbarBottomFromIcons(root)
+        );
         Log.i("SMusicFP", "BODY_OVERLAY_GEOMETRY controllerRoot=" + describeView(root)
             + " sceneHost=" + describeView(sceneHost)
             + " rootChildCount=" + root.getChildCount()
@@ -2264,6 +2266,22 @@ public final class FullPlayerReplacementExtension {
             current = parent instanceof View ? (View) parent : null;
         }
         return false;
+    }
+
+    private static int findToolbarBottomFromIcons(ViewGroup root) {
+        if (root == null) return 0;
+        int[] rootLocation = new int[2];
+        root.getLocationInWindow(rootLocation);
+        ArrayList<ImageView> toolbarIcons = new ArrayList<>();
+        collectToolbarIconImages(root, root, rootLocation[1], dp(root.getContext(), 136), toolbarIcons);
+        int bottom = 0;
+        for (ImageView icon : toolbarIcons) {
+            int[] location = new int[2];
+            icon.getLocationInWindow(location);
+            bottom = Math.max(bottom, location[1] + icon.getHeight() - rootLocation[1]);
+        }
+        if (bottom <= 0) return dp(root.getContext(), 68);
+        return Math.max(dp(root.getContext(), 68), bottom + dp(root.getContext(), 18));
     }
 
     private static int findToolbarBottom(
