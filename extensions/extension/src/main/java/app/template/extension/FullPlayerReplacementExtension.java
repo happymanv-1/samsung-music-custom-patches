@@ -514,13 +514,15 @@ public final class FullPlayerReplacementExtension {
             hideNative(state, timeLabel.get());
         }
 
-        promoteSurfaceToFront(state, "after-native-hide");
+        // Keep the custom content as the backmost native content child. OEM toolbar
+        // controls and transient popup/menu layers therefore remain above it.
         state.rootLayoutListener = (view, left, top, right, bottom,
             oldLeft, oldTop, oldRight, oldBottom) -> {
                 updateExpandedVisibility(state);
-                promoteSurfaceToFront(state, "root-layout");
+                layoutArtwork(state);
             };
         root.addOnLayoutChangeListener(state.rootLayoutListener);
+        tintNativeToolbarIconsWhite(state, root, contentRoot);
         updateExpandedVisibility(state);
 
         InlineLyricsExtension.setExternalLyricsTarget(root, state.lyricsText);
@@ -548,36 +550,6 @@ public final class FullPlayerReplacementExtension {
         return result;
     }
 
-    private static void promoteSurfaceToFront(PlayerState state, String reason) {
-        if (state == null || state.surface == null) {
-            Log.e("SMusicFP", "PROMOTE_FAILED missing surface reason=" + reason);
-            return;
-        }
-        ViewGroup parent = state.contentRoot.get();
-        if (parent == null || state.surface.getParent() != parent) {
-            Log.e("SMusicFP", "PROMOTE_FAILED wrong parent reason=" + reason
-                + " parent=" + describeView(parent)
-                + " surface=" + describeView(state.surface));
-            return;
-        }
-        float maxSiblingZ = 0.0f;
-        for (int i = 0; i < parent.getChildCount(); i++) {
-            View child = parent.getChildAt(i);
-            if (child != state.surface) maxSiblingZ = Math.max(maxSiblingZ, child.getZ());
-        }
-        float wantedElevation = maxSiblingZ + dp(parent.getContext(), 16);
-        state.surface.setElevation(wantedElevation);
-        state.surface.setTranslationZ(dp(parent.getContext(), 1));
-        state.surface.setVisibility(View.VISIBLE);
-        state.surface.bringToFront();
-        parent.invalidate();
-        Log.i("SMusicFP", "SURFACE_PROMOTED reason=" + reason
-            + " siblingMaxZ=" + maxSiblingZ
-            + " surface=" + describeView(state.surface)
-            + " lp=" + describeLayoutParams(state.surface)
-            + " childIndex=" + parent.indexOfChild(state.surface)
-            + " parentChildCount=" + parent.getChildCount());
-    }
     private static boolean buildReplacementSurface(
         PlayerState state, ViewGroup root, ViewGroup contentRoot
     ) {
@@ -595,6 +567,8 @@ public final class FullPlayerReplacementExtension {
         surface.setClipToPadding(false);
         surface.setBackgroundColor(Color.TRANSPARENT);
         surface.setClickable(false);
+        surface.setElevation(0.0f);
+        surface.setTranslationZ(0.0f);
         surface.setFocusable(false);
         state.surface = surface;
 
@@ -902,7 +876,9 @@ public final class FullPlayerReplacementExtension {
             + " topInsetPx=" + state.topInsetPx
             + " requestedVisibility=" + surface.getVisibility());
         try {
-            contentRoot.addView(surface, surfaceParams);
+            // Index 0 puts the replacement behind Samsung's toolbar and popup/menu
+            // siblings. Individual legacy content views are hidden after insertion.
+            contentRoot.addView(surface, 0, surfaceParams);
         } catch (Throwable addError) {
             Log.e("SMusicFP", "SURFACE_ADD_EXCEPTION parent="
                 + describeView(contentRoot) + " params=" + describeLayoutParams(surface),
@@ -1331,7 +1307,8 @@ public final class FullPlayerReplacementExtension {
             enforceNativeHidden(state);
             if (state.lyricsText != null && state.lyricsCard != null) {
                 state.lyricsCard.setVisibility(
-                    state.lyricsText.getVisibility() == View.VISIBLE ? View.VISIBLE : View.GONE
+                    state.lyricsText.getVisibility() == View.VISIBLE
+                        ? View.VISIBLE : View.INVISIBLE
                 );
             }
         } catch (RuntimeException error) {
@@ -1460,7 +1437,17 @@ public final class FullPlayerReplacementExtension {
         state.actionMirrors.clear();
 
         if (state.artworkImage != null) state.artworkImage.setImageDrawable(null);
+        if (state.artworkBackdropImage != null) {
+            state.artworkBackdropImage.setImageDrawable(null);
+        }
         if (state.backdropImage != null) state.backdropImage.setImageDrawable(null);
+        for (ToolbarTintRecord record : state.toolbarTintRecords) {
+            if (record.view != null) {
+                record.view.setColorFilter(record.colorFilter);
+                record.view.setAlpha(record.alpha);
+            }
+        }
+        state.toolbarTintRecords.clear();
         if (state.lastArtworkBitmap != null && !state.lastArtworkBitmap.isRecycled()) {
             state.lastArtworkBitmap.recycle();
             state.lastArtworkBitmap = null;
