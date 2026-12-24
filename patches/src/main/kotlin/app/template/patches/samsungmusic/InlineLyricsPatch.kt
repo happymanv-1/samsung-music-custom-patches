@@ -113,3 +113,5 @@ val miniPlayerGlassPatch = patch(
         )
     }
 }
+
+internal fun inlineSyncedLyricsDependency() = inlineSyncedLyricsPatch
