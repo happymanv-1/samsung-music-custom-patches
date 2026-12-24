@@ -3,13 +3,26 @@ name: Release
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
+      - dev
+  pull_request:
+    branches:
+      - dev
 
 jobs:
   release:
     name: Release
+    # Serialize semantic-release only. Keep PR candidate builds independent.
+    concurrency:
+      group: release-${{ github.ref }}
+      cancel-in-progress: false
+    timeout-minutes: 30
     permissions:
       contents: write
       packages: write
+      issues: write
+      pull-requests: write
       id-token: write
       attestations: write
     runs-on: ubuntu-latest
@@ -35,7 +48,7 @@ jobs:
         run: npm install
 
       # Semantic release runs its own Gradle build command.
-      # Only dev and main branch will generate a release as specified by .releaserc
+      # Only dev and main branch generate releases; other eligible commits still run the build check.
       - name: Release
         uses: cycjimmy/semantic-release-action@v8
         id: release
@@ -45,6 +58,9 @@ jobs:
 
       - name: Attest
         if: steps.release.outputs.new_release_published == 'true'
+        # GitHub Attestations are unavailable for user-owned private repositories.
+        # Keep artifact publication successful; attestation can run after repository visibility changes.
+        continue-on-error: true
         uses: actions/attest-build-provenance@v4
         with:
           subject-name: 'Morphe Patches ${{ steps.release.outputs.new_release_git_tag }}'
@@ -57,6 +73,33 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./gradlew :patches:buildAndroid clean --no-daemon
+
+  # Validate development pull requests without running semantic-release or publishing artifacts.
+  verify-pull-request:
+    name: Verify pull request
+    if: ${{ github.event_name == 'pull_request' }}
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - name: Build candidate Morphe bundle
+        run: ./gradlew -Pversion=1.0.0-dev.59 :patches:buildAndroid --no-daemon
+
+      - name: Upload Dev59 read-only album tap audit candidate bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: dev59-phase1-album-tap-audit-mpp
+          path: patches/build/libs/patches-1.0.0-dev.59.mpp
+          if-no-files-found: error
+          retention-days: 7
 
   # Keeps dev in sync with every change to main, with or without a release.
   # This must run after the release job, because release commits do not trigger workflows.

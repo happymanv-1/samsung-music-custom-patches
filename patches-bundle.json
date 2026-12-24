@@ -1,7 +1,7 @@
 {
-  "created_at": "",
-  "description": "",
-  "download_url": "",
+  "created_at": "2026-12-22T20:57:35",
+  "description": "## [1.0.0-dev.50](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.0.0-dev.49...v1.0.0-dev.50) (2026-12-22)\n\n### 🐛 Bug Fixes\n\n* **player:** enable Full Player replacement by default ([a9719ea](https://github.com/happymanv-1/samsung-music-custom-patches/commit/a9719ea16c7c864e619378cb1e69f5b28bfd0f9b))",
+  "download_url": "https://github.com/happymanv-1/samsung-music-custom-patches/releases/download/v1.0.0-dev.50/patches-1.0.0-dev.50.mpp",
   "signature_download_url": "",
-  "version": ""
+  "version": "1.0.0-dev.50"
 }
