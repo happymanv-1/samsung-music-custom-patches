@@ -9,6 +9,7 @@ on:
   pull_request:
     branches:
       - dev
+      - main
 
 jobs:
   release:
@@ -74,7 +75,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./gradlew :patches:buildAndroid clean --no-daemon
 
-  # Validate development pull requests without running semantic-release or publishing artifacts.
+  # Validate dev and stable-release pull requests without publishing; main pushes publish through semantic-release.
   verify-pull-request:
     name: Verify pull request
     if: ${{ github.event_name == 'pull_request' }}
@@ -90,21 +91,56 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
-      - name: Build candidate Morphe bundle
-        run: ./gradlew -Pversion=1.0.0-dev.72 :patches:buildAndroid --no-daemon
+      - name: Build stable 1.0.0 Morphe bundle and generate patch catalogue
+        run: ./gradlew -Pversion=1.0.0 :patches:buildAndroid :patches:generatePatchesList --no-daemon
+
+      - name: Verify the three public patches and release metadata
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          catalogue = json.loads(Path("patches-list.json").read_text(encoding="utf-8"))
+          expected = {
+              "Redesigned Full Player": (
+                  "Modern Full Player with dynamic album-art colors, synced inline lyrics, floating hearts animation, and rounded glass controls."
+              ),
+              "Dynamic Library Theme": (
+                  "Calm artwork-tinted matte Library cards with a Theme picker and live preview inside Happy Man settings."
+              ),
+              "Mini Player Liquid Glass": (
+                  "Adds a subtle artwork-tinted frosted glass style to the floating Mini Player."
+              ),
+          }
+          patches = catalogue.get("patches", [])
+          actual = {item.get("name"): item for item in patches}
+          assert catalogue.get("version") == "1.0.0", catalogue.get("version")
+          assert set(actual) == set(expected), sorted(actual)
+          assert len(patches) == 3, len(patches)
+          for name, description in expected.items():
+              item = actual[name]
+              assert item.get("description") == description, (name, item.get("description"))
+              assert item.get("default") is True, (name, item.get("default"))
+              combined = name + " " + description
+              for jargon in ("0x7f", "ViewPager2", "OEM SeekBar", "ContentFrameLayout",
+                             "diagnostics", "read-only", "Aurora Glass experience"):
+                  assert jargon.lower() not in combined.lower(), (name, jargon)
+          print("Verified exactly three user-facing patches, exact descriptions, stable version 1.0.0, and default-enabled status.")
+          PY
 
       - name: Generate MPP SHA-256
         run: |
           cd patches/build/libs
-          sha256sum patches-1.0.0-dev.72.mpp | tee patches-1.0.0-dev.72.mpp.sha256
+          sha256sum patches-1.0.0.mpp | tee patches-1.0.0.mpp.sha256
 
-      - name: Upload Dev72 Library matte themes bundle and checksum
+      - name: Upload official 1.0.0 release candidate
         uses: actions/upload-artifact@v4
         with:
-          name: dev72-library-matte-themes-mpp
+          name: samsung-music-patches-1.0.0
           path: |
-            patches/build/libs/patches-1.0.0-dev.72.mpp
-            patches/build/libs/patches-1.0.0-dev.72.mpp.sha256
+            patches/build/libs/patches-1.0.0.mpp
+            patches/build/libs/patches-1.0.0.mpp.sha256
+            patches-list.json
           if-no-files-found: error
           retention-days: 7
 
