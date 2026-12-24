@@ -36,12 +36,7 @@ private val happyManSettingsPatch = patch(default = false) {
     }
 }
 
-@Suppress("unused")
-val inlineSyncedLyricsPatch = patch(
-    name = "Inline synchronized lyrics",
-    description = "Displays synchronized or plain lyrics inside Now Playing and opens a separate live-synced lyrics screen when the lyrics capsule is tapped. Album-art taps retain Samsung's stock behavior.",
-    default = false
-) {
+private val inlineSyncedLyricsPatch = patch(default = false) {
     compatibleWith(SAMSUNG_MUSIC)
     dependsOn(happyManSettingsPatch)
 
@@ -93,8 +88,8 @@ val inlineSyncedLyricsPatch = patch(
 @Suppress("unused")
 val miniPlayerGlassPatch = patch(
     name = "Mini Player Liquid Glass",
-    description = "Applies a restrained artwork-tinted glass surface to the native Mini Player and restores its original appearance when the scene closes.",
-    default = false
+    description = "Adds a subtle artwork-tinted frosted glass style to the floating Mini Player.",
+    default = true
 ) {
     compatibleWith(SAMSUNG_MUSIC)
     dependsOn(happyManSettingsPatch)
