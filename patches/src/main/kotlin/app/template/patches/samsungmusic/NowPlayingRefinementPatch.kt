@@ -13,12 +13,7 @@ private const val NOW_PLAYING_EXTENSION =
  * This patch is isolated from InlineLyricsPatch: it does not hook the lyrics model,
  * lyrics visibility, player-position callbacks, seek requests, or the lyrics Dialog.
  */
-@Suppress("unused")
-val nowPlayingRefinementPatch = patch(
-    name = "Now Playing refinement",
-    description = "Adds artwork-tinted seek feedback, soft rounded album artwork, and subtle native control ripples.",
-    default = false
-) {
+private val nowPlayingRefinementPatch = patch(default = false) {
     compatibleWith(SAMSUNG_MUSIC)
     extendWith("extensions/extension.mpe")
 
