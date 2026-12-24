@@ -43,3 +43,5 @@ private val nowPlayingRefinementPatch = patch(default = false) {
         )
     }
 }
+
+internal fun nowPlayingRefinementDependency() = nowPlayingRefinementPatch
