@@ -15,12 +15,7 @@ private const val FULL_PLAYER_LAYOUT_EXTENSION =
  * transport-row bounds.
  * The independent lyrics overlay and all lyrics / playback / seek callbacks are untouched.
  */
-@Suppress("unused")
-val fullPlayerLayoutRefinementPatch = patch(
-    name = "Full Player layout refinement",
-    description = "Places one compact glass capsule behind the measured native transport row without changing button sizes, positions, or click behaviour.",
-    default = false
-) {
+private val fullPlayerLayoutRefinementPatch = patch(default = false) {
     compatibleWith(SAMSUNG_MUSIC)
     extendWith("extensions/extension.mpe")
 
