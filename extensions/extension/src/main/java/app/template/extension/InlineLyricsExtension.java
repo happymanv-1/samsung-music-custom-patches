@@ -976,7 +976,7 @@ public final class InlineLyricsExtension {
             }
 
             Log.i(TAG, "motion-probe playback-state callback=" + stateDescription
-                + " " + FullPlayerDiag.correlationToken(root));
+                + " root@" + Integer.toHexString(System.identityHashCode(root)));
             final String capturedState = stateDescription;
             final long generation = ++motionProbeGeneration;
             final long[] sampleDelays = {0L, 90L, 220L, 430L};
@@ -1005,7 +1005,7 @@ public final class InlineLyricsExtension {
         StringBuilder snapshot = new StringBuilder(512);
         snapshot.append("motion-probe sample=").append(sampleDelayMs)
             .append("ms state=").append(playbackState)
-            .append(' ').append(FullPlayerDiag.correlationToken(root))
+            .append(" root@").append(Integer.toHexString(System.identityHashCode(root)))
             .append(" rootSize=").append(root.getWidth()).append("x").append(root.getHeight())
             .append(" rootWindow=(").append(rootLocation[0]).append(',')
             .append(rootLocation[1]).append(") ");
