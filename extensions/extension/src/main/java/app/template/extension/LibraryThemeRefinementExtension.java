@@ -62,6 +62,9 @@ public final class LibraryThemeRefinementExtension {
     private static final String TAG = "LibraryTheme";
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static WeakReference<Object> activeMiniPlayerAlbumController =
+        new WeakReference<>(null);
+    private static long miniPlayerArtworkGeneration;
 
     private static final int TOOLBAR_ID = 0x7f0b0648;
     // Exact IDs resolved from resources.arsc for Samsung Music 16.2.46.0.
@@ -398,6 +401,49 @@ public final class LibraryThemeRefinementExtension {
             AuroraMeshDrawable.setGlobalMotionEnabled(motionEnabled);
             state.auroraBackground.setMotionEnabled(motionEnabled);
             Log.i(TAG, "Static artwork-derived Aurora background attached to My Music");
+        }
+    }
+
+    /**
+     * Track the Mini Player's album switcher as an artwork source even when the
+     * optional Mini Player glass appearance is disabled. This keeps Dynamic
+     * Library Theme self-contained and does not alter the Mini Player views.
+     */
+    public static void onMiniPlayerCreated(Object controller) {
+        if (controller == null) return;
+        MAIN.postDelayed(() -> {
+            try {
+                Object albumController = readObfuscatedField(controller, "m");
+                if (albumController != null) onMiniPlayerAlbumUpdated(albumController);
+            } catch (Throwable error) {
+                Log.w(TAG, "Could not resolve current Mini Player album source", error);
+            }
+        }, 180L);
+    }
+
+    /** Called after Samsung starts loading a different Mini Player album. */
+    public static void onMiniPlayerAlbumUpdated(Object albumController) {
+        if (albumController == null) return;
+        activeMiniPlayerAlbumController = new WeakReference<>(albumController);
+        long generation = ++miniPlayerArtworkGeneration;
+        MAIN.postDelayed(() -> sampleMiniPlayerArtwork(albumController, generation), 420L);
+        MAIN.postDelayed(() -> sampleMiniPlayerArtwork(albumController, generation), 860L);
+    }
+
+    private static void sampleMiniPlayerArtwork(Object albumController, long generation) {
+        if (generation != miniPlayerArtworkGeneration
+            || activeMiniPlayerAlbumController.get() != albumController) return;
+        try {
+            Object albumSwitcher = readObfuscatedField(albumController, "a");
+            Object currentView = invokePreferenceMethod(
+                albumSwitcher, "getCurrentView", new Class<?>[0]
+            );
+            if (currentView instanceof ImageView) {
+                Drawable artwork = ((ImageView) currentView).getDrawable();
+                if (artwork != null) updateActiveArtwork(artwork);
+            }
+        } catch (Throwable error) {
+            Log.w(TAG, "Could not sample Mini Player artwork for Dynamic Library Theme", error);
         }
     }
 
