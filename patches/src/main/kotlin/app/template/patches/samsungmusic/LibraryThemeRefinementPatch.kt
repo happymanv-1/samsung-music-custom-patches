@@ -44,20 +44,30 @@ private val happyManLibraryThemeSettingsPatch = patch(default = false) {
  */
 @Suppress("unused")
 val libraryThemeRefinementPatch = patch(
-    name = "Library theme refinement",
-    description = "Adds matte, artwork-aware Library surfaces, a Happy Man Theme section, softly rounded artwork and clearer active My Music tab typography without changing native row bounds or touch targets.",
-    default = false
+    name = "Dynamic Library Theme",
+    description = "Calm artwork-tinted matte Library cards with a Theme picker and live preview inside Happy Man settings.",
+    default = true
 ) {
     compatibleWith(SAMSUNG_MUSIC)
     dependsOn(happyManLibraryThemeSettingsPatch)
     extendWith("extensions/extension.mpe")
 
     execute {
-        // x0(View, Bundle, boolean) is the verified My Music view-setup method.
-        // Capture the root View immediately; runtime styling is deferred until layout.
+        // Attach the native Library styling and Theme settings entry.
         MyMusicTabViewSetupFingerprint.method.addInstructions(
             0,
             "invoke-static { p1 }, $LIBRARY_THEME_EXTENSION->attach(Landroid/view/View;)V"
+        )
+
+        // Maintain the active cover colour without requiring either the Full Player
+        // redesign or Mini Player glass patch to be enabled.
+        MiniPlayerCreateUiFingerprint.method.addInstructions(
+            0,
+            "invoke-static { p0 }, $LIBRARY_THEME_EXTENSION->onMiniPlayerCreated(Ljava/lang/Object;)V"
+        )
+        MiniPlayerAlbumUpdatedFingerprint.method.addInstructions(
+            0,
+            "invoke-static { p0 }, $LIBRARY_THEME_EXTENSION->onMiniPlayerAlbumUpdated(Ljava/lang/Object;)V"
         )
     }
 }
