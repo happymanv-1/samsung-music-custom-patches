@@ -1,53 +1,75 @@
 # Samsung Music Custom Patches
 
-The official **1.0.0** Morphe patch collection for Samsung Music.
+An independent community-made **Morphe patch source** that gives Samsung Music a cleaner, more modern look while keeping the familiar music experience.
+
+This is a third-party project maintained separately from Samsung and the Morphe team. It is not an official Samsung or Morphe product.
 
 **Target app:** Samsung Music  
-**Package:** `com.sec.android.app.music`  
-**Verified baseline:** `16.2.46.0` (`1624600200`)  
-**Minimum SDK:** 28
+**Android package:** `com.sec.android.app.music`  
+**Verified version:** `16.2.46.0` (`1624600200`)
 
-## Public patches
+<a href="https://morphe.software/add-source?github=happymanv-1/samsung-music-custom-patches">
+  <img src=".github/assets/add-to-morphe.svg" alt="Add this patch source to Morphe" height="48">
+</a>
 
-The release contains exactly three user-facing patches. All three are enabled by default, and each can be switched independently in Morphe Manager.
+Or add the repository manually in Morphe Manager:
 
-### Redesigned Full Player
+```text
+https://github.com/happymanv-1/samsung-music-custom-patches
+```
+
+## What you get
+
+The bundle contains three independent, user-selectable patches. They are enabled by default, but you can turn each one off in Morphe Manager.
+
+### 1. Redesigned Full Player
 
 Modern Full Player with dynamic album-art colors, synced inline lyrics, floating hearts animation, and rounded glass controls.
 
-Includes the complete Full Player design, synchronized lyric experience, artwork-aware refinements, and rounded transport treatment.
+The complete Full Player experience combines the redesigned player, synchronized lyrics, artwork-aware refinements, and the rounded transport layout.
 
-### Dynamic Library Theme
+### 2. Dynamic Library Theme
 
 Calm artwork-tinted matte Library cards with a Theme picker and live preview inside Happy Man settings.
 
-Keeps the existing rounded Library card boundary and offers Dynamic Matte, Charcoal Matte, Midnight, Warm Dark, Deep Forest, and AMOLED Black. The artwork-driven header glow remains separate from the matte card.
+The Library card keeps its rounded shape and offers six styles: Dynamic Matte, Charcoal Matte, Midnight, Warm Dark, Deep Forest, and AMOLED Black. The preview updates as you choose a style.
 
-### Mini Player Liquid Glass
+### 3. Mini Player Liquid Glass
 
 Adds a subtle artwork-tinted frosted glass style to the floating Mini Player.
 
-This option is independent of the Full Player and Library theme.
+This is a standalone appearance option, so you can enable or disable it independently of the Full Player and Library themes.
 
-## Happy Man settings
+## Add the source to Morphe Manager
 
-The existing **Appearance** entry continues to control Mini Player and lyrics glass appearance. The **Theme** entry controls the Library card theme and provides a live preview of the Library and Mini Player. Choose a preset and select **Apply & Restart App** to apply it cleanly.
+**One tap:** open the [Add to Morphe link](https://morphe.software/add-source?github=happymanv-1/samsung-music-custom-patches). Morphe Manager will ask you to confirm adding this repository as a patch source.
+
+**Manual method:**
+1. Open Morphe Manager and go to **Sources**.
+2. Tap **+**, choose **Remote**, and enter the repository URL above.
+3. Confirm the source, then open it to view the available patches for Samsung Music.
+
+When you add the GitHub repository as a remote source, Morphe Manager can retrieve later bundle updates from the same source.
 
 ## Compatibility
 
-- Samsung Music `16.2.46.0` is the verified target.
-- Other Samsung Music versions are not assumed compatible.
-- Keep the original Samsung Music installation and media data backed up before patching.
+- Verified against Samsung Music **16.2.46.0** (`1624600200`).
+- Other Samsung Music versions have not been declared compatible unless a future release says so.
+- Use a compatible Samsung Music APK in Morphe Manager and review the patch choices before applying them.
 
-## Build
+## Patch catalogue
 
-Build the Morphe patch bundle with:
+<!-- PATCHES_START -->
 
-```bash
-./gradlew -Pversion=1.0.0 :patches:buildAndroid --no-daemon
-```
+_The patch catalogue is generated from the release metadata and refreshed by the release workflow._
 
-The generated `.mpp` file is placed under `patches/build/libs/`.
+<!-- PATCHES_END -->
+
+## Support and trust
+
+For a bug report or suggestion, use the [GitHub Issues](https://github.com/happymanv-1/samsung-music-custom-patches/issues) page.
+
+This repository is an independently maintained third-party patch source. Community patches are maintained by their authors; Morphe does not review or take responsibility for third-party bundles. Only add sources you trust.
 
 ## License
 
