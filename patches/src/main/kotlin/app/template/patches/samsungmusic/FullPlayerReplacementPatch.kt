@@ -17,12 +17,14 @@ private const val FULL_PLAYER_REPLACEMENT_EXTENSION =
  */
 @Suppress("unused")
 val fullPlayerReplacementPatch = patch(
-    name = "Full Player replacement",
-    description = "Replaces the Full Player content area with a clean artwork, metadata, synced-lyrics, actions, seek and transport layout. Keeps Samsung's native top toolbar, every original action View and the OEM SeekBar in their original parents; independent controls mirror state and forward clicks/seeks to the native views.",
+    name = "Redesigned Full Player",
+    description = "Modern Full Player with dynamic album-art colors, synced inline lyrics, floating hearts animation, and rounded glass controls.",
     default = true
 ) {
     compatibleWith(SAMSUNG_MUSIC)
     dependsOn(inlineSyncedLyricsPatch)
+    dependsOn(fullPlayerLayoutRefinementPatch)
+    dependsOn(nowPlayingRefinementPatch)
     extendWith("extensions/extension.mpe")
 
     execute {
