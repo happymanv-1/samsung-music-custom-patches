@@ -41,3 +41,5 @@ private val fullPlayerLayoutRefinementPatch = patch(default = false) {
         )
     }
 }
+
+internal fun fullPlayerLayoutDependency() = fullPlayerLayoutRefinementPatch
