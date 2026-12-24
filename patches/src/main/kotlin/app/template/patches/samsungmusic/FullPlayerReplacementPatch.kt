@@ -22,9 +22,9 @@ val fullPlayerReplacementPatch = patch(
     default = true
 ) {
     compatibleWith(SAMSUNG_MUSIC)
-    dependsOn(inlineSyncedLyricsPatch)
-    dependsOn(fullPlayerLayoutRefinementPatch)
-    dependsOn(nowPlayingRefinementPatch)
+    dependsOn(inlineSyncedLyricsDependency())
+    dependsOn(fullPlayerLayoutDependency())
+    dependsOn(nowPlayingRefinementDependency())
     extendWith("extensions/extension.mpe")
 
     execute {
