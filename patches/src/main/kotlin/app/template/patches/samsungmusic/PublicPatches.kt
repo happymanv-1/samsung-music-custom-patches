@@ -5,6 +5,12 @@ import app.morphe.patcher.patch.patch
 import app.template.patches.shared.Constants.SAMSUNG_MUSIC
 
 private const val EXTENSION_CLASS = "Lapp/template/extension/InlineLyricsExtension;"
+private const val FULL_PLAYER_REPLACEMENT_EXTENSION =
+    "Lapp/template/extension/FullPlayerReplacementExtension;"
+private const val FULL_PLAYER_LAYOUT_EXTENSION =
+    "Lapp/template/extension/FullPlayerLayoutRefinementExtension;"
+private const val NOW_PLAYING_EXTENSION =
+    "Lapp/template/extension/NowPlayingRefinementExtension;"
 
 private val happyManSettingsPatch = patch(default = false) {
     compatibleWith(SAMSUNG_MUSIC)
