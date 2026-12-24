@@ -134,8 +134,6 @@ public final class InlineLyricsExtension {
 
     private static long fullPlayerAttachGeneration;
     private static boolean fullPlayerSceneActive;
-    private static long lastMotionProbeDispatchUptimeMs;
-    private static long motionProbeGeneration;
     private static String lastNoLyricsDiagnosticSignature;
 
     private static int glassBlurRadiusDp = 18;
@@ -944,105 +942,6 @@ public final class InlineLyricsExtension {
         } catch (Exception ignored) {
             // Metadata inspection is best-effort; do not affect playback.
         }
-    }
-
-    /**
-     * Observer-only playback-state probe. It samples Samsung's artwork/metadata
-     * views around state transitions without changing their properties or layout.
-     */
-    public static void onPlaybackStateChanged(Object controller, Object state) {
-        if (controller == null) return;
-        MAIN.post(() -> {
-            if (activeFullPlayerController.get() != controller || !fullPlayerSceneActive) return;
-            ViewGroup root = fullPlayerRootRef.get();
-            if (root == null || !root.isAttachedToWindow()) return;
-
-            long now = SystemClock.uptimeMillis();
-            // The native callback may be delivered more than once for the same
-            // transition. Keep diagnostic sampling bounded and off the hot path.
-            if (now - lastMotionProbeDispatchUptimeMs < 550L) return;
-            lastMotionProbeDispatchUptimeMs = now;
-
-            String stateDescription;
-            try {
-                stateDescription = state == null
-                    ? "null"
-                    : state.getClass().getName() + ":" + String.valueOf(state);
-            } catch (Throwable ignored) {
-                stateDescription = state == null ? "null" : state.getClass().getName();
-            }
-            if (stateDescription.length() > 180) {
-                stateDescription = stateDescription.substring(0, 180);
-            }
-
-            Log.i(TAG, "motion-probe playback-state callback=" + stateDescription
-                + " " + FullPlayerDiag.correlationToken(root));
-            final String capturedState = stateDescription;
-            final long generation = ++motionProbeGeneration;
-            final long[] sampleDelays = {0L, 90L, 220L, 430L};
-            for (long delay : sampleDelays) {
-                Runnable sample = () -> {
-                    if (generation != motionProbeGeneration
-                        || !fullPlayerSceneActive
-                        || fullPlayerRootRef.get() != root
-                        || !root.isAttachedToWindow()) return;
-                    logPlayerMotionSnapshot(root, capturedState, delay);
-                };
-                if (delay == 0L) {
-                    sample.run();
-                } else {
-                    MAIN.postDelayed(sample, delay);
-                }
-            }
-        });
-    }
-
-    private static void logPlayerMotionSnapshot(
-        ViewGroup root, String playbackState, long sampleDelayMs
-    ) {
-        int[] rootLocation = new int[2];
-        root.getLocationInWindow(rootLocation);
-        StringBuilder snapshot = new StringBuilder(512);
-        snapshot.append("motion-probe sample=").append(sampleDelayMs)
-            .append("ms state=").append(playbackState)
-            .append(' ').append(FullPlayerDiag.correlationToken(root))
-            .append(" rootSize=").append(root.getWidth()).append("x").append(root.getHeight())
-            .append(" rootWindow=(").append(rootLocation[0]).append(',')
-            .append(rootLocation[1]).append(") ");
-        appendMotionView(snapshot, "albumPager",
-            root.findViewById(ALBUM_VIEW_PAGER_VIEW_ID));
-        appendMotionView(snapshot, "albumTransition",
-            root.findViewById(ALBUM_TRANSITION_VIEW_ID));
-        appendMotionView(snapshot, "title",
-            root.findViewById(PLAYER_TITLE_VIEW_ID));
-        appendMotionView(snapshot, "artist",
-            root.findViewById(ARTIST_VIEW_ID));
-        appendMotionView(snapshot, "lyricsCard", activeText);
-        Log.i(TAG, snapshot.toString());
-    }
-
-    private static void appendMotionView(StringBuilder out, String name, View view) {
-        out.append(name).append('=');
-        if (view == null) {
-            out.append("<missing> ");
-            return;
-        }
-        int[] location = new int[2];
-        view.getLocationInWindow(location);
-        out.append("{x=").append(view.getX())
-            .append(",y=").append(view.getY())
-            .append(",tx=").append(view.getTranslationX())
-            .append(",ty=").append(view.getTranslationY())
-            .append(",left=").append(view.getLeft())
-            .append(",top=").append(view.getTop())
-            .append(",w=").append(view.getWidth())
-            .append(",h=").append(view.getHeight())
-            .append(",winX=").append(location[0])
-            .append(",winY=").append(location[1])
-            .append(",alpha=").append(view.getAlpha())
-            .append(",visibility=").append(view.getVisibility())
-            .append(",attached=").append(view.isAttachedToWindow())
-            .append("} ");
     }
 
     /** Called after Samsung Music finishes loading a lyric model. */
