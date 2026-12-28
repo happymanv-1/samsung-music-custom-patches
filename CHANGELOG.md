@@ -1,3 +1,13 @@
+## [1.3.0-dev.6](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.3.0-dev.5...v1.3.0-dev.6) (2026-12-28)
+
+### ✨ New Features
+
+* **widgets:** provide generated previews on Android 15+ ([dc0fab6](https://github.com/happymanv-1/samsung-music-custom-patches/commit/dc0fab61b4e0c50f2e66d42281f7aadcb8fdde35))
+
+### 🐛 Bug Fixes
+
+* **widgets:** fit medium player controls within 4x2 height ([02d7d39](https://github.com/happymanv-1/samsung-music-custom-patches/commit/02d7d39de08f66f913a9b0b85affec6cd4a5c6b5))
+
 ## [1.3.0-dev.5](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.3.0-dev.4...v1.3.0-dev.5) (2026-12-28)
 
 ### 🐛 Bug Fixes
