@@ -1,3 +1,9 @@
+## [1.3.0-dev.3](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.3.0-dev.2...v1.3.0-dev.3) (2026-12-28)
+
+### 🐛 Bug Fixes
+
+* **widgets:** disable unverified home screen widgets by default ([662aad3](https://github.com/happymanv-1/samsung-music-custom-patches/commit/662aad35490ff10f6a9c4ce304805280ad5e40ce))
+
 ## [1.3.0-dev.2](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.3.0-dev.1...v1.3.0-dev.2) (2026-12-28)
 
 ### 🐛 Bug Fixes
