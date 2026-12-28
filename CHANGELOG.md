@@ -1,3 +1,9 @@
+## [1.3.0-dev.5](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.3.0-dev.4...v1.3.0-dev.5) (2026-12-28)
+
+### 🐛 Bug Fixes
+
+* **widgets:** preserve compact player height across corner radius changes ([edbd806](https://github.com/happymanv-1/samsung-music-custom-patches/commit/edbd806cddf1304ca60e631fc1bebc9fe99f850a))
+
 ## [1.3.0-dev.4](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.3.0-dev.3...v1.3.0-dev.4) (2026-12-28)
 
 ### ✨ New Features
