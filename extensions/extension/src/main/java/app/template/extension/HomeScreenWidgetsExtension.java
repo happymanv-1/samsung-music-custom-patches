@@ -102,6 +102,7 @@ public final class HomeScreenWidgetsExtension {
     private static volatile PlaybackState mediaPlaybackState;
     private static volatile String currentTrackKey = "";
     private static volatile boolean widgetLyricsReady;
+    private static volatile boolean widgetPreviewsAttempted;
     private static boolean sessionPollScheduled;
     private static SharedPreferences observedPreferences;
     private static final SharedPreferences.OnSharedPreferenceChangeListener WIDGET_PREFS_LISTENER =
@@ -1418,6 +1419,92 @@ public final class HomeScreenWidgetsExtension {
         static Context get() { return context; }
     }
 
+    /**
+     * Android 15+ prefers generated RemoteViews previews. The XML previewLayout
+     * and previewImage remain the fallback for older launchers and rate limits.
+     */
+    private static void installWidgetPreviews(Context context) {
+        if (context == null || Build.VERSION.SDK_INT < 35 || widgetPreviewsAttempted) return;
+        widgetPreviewsAttempted = true;
+        AppWidgetManager manager = AppWidgetManager.getInstance(context);
+        try {
+            Method setPreview = AppWidgetManager.class.getMethod(
+                "setWidgetPreview", ComponentName.class, int.class, RemoteViews.class
+            );
+            int category = AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN;
+            boolean pair = applyGeneratedPreview(context, manager, setPreview,
+                TYPE_PAIR, category);
+            boolean lyrics = applyGeneratedPreview(context, manager, setPreview,
+                TYPE_LYRICS, category);
+            boolean vinyl = applyGeneratedPreview(context, manager, setPreview,
+                TYPE_VINYL, category);
+            Log.i(TAG, "WIDGET_PREVIEWS pair=" + pair + " lyrics=" + lyrics
+                + " vinyl=" + vinyl + " xmlFallback=true");
+        } catch (Throwable error) {
+            Log.w(TAG, "GENERATED_WIDGET_PREVIEW_UNAVAILABLE; using XML previews", error);
+        }
+    }
+
+    private static boolean applyGeneratedPreview(
+        Context context, AppWidgetManager manager, Method setPreview,
+        int type, int category
+    ) {
+        try {
+            String layoutName = type == TYPE_PAIR ? "hm_widget_glass_pair_compact"
+                : type == TYPE_LYRICS ? "hm_widget_lyrics_glass" : "hm_widget_vinyl_glass";
+            int layout = resourceId(context, "layout", layoutName);
+            int width = type == TYPE_PAIR ? 250 : 260;
+            int height = type == TYPE_PAIR ? 56 : 180;
+            RemoteViews preview = new RemoteViews(context.getPackageName(), layout);
+            SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            String theme = prefs.getString(key(type, "theme"), themes(type)[0]);
+            int radius = clamp(prefs.getInt(key(type, "radius"),
+                type == TYPE_PAIR ? 24 : 28), 8, 32);
+            int opacity = clamp(prefs.getInt(key(type, "opacity"),
+                type == TYPE_PAIR ? 65 : type == TYPE_LYRICS ? 75 : 70), 0, 100);
+            preview.setImageViewBitmap(resourceId(context, "id", "widget_background"),
+                createSurface(context, type, theme, radius, opacity, width, height));
+            Bitmap cover = getArtwork(context);
+            if (type == TYPE_VINYL) {
+                preview.setImageViewBitmap(resourceId(context, "id", "vinyl_artwork"),
+                    circularCrop(cover, 144));
+                preview.setImageViewBitmap(resourceId(context, "id", "vinyl_disc"),
+                    getVinylDisc());
+            } else {
+                preview.setImageViewBitmap(resourceId(context, "id", "widget_artwork"), cover);
+            }
+            preview.setTextViewText(resourceId(context, "id", "widget_title"), "Now playing");
+            preview.setTextViewText(resourceId(context, "id", "widget_artist"), "Samsung Music");
+            try {
+                preview.setTextViewText(resourceId(context, "id", "widget_play"), "Ⅱ");
+            } catch (Throwable ignored) {}
+            if (type == TYPE_LYRICS) {
+                String[] samples = {
+                    "Synchronized lyrics preview",
+                    "Current line appears here",
+                    "Next line follows playback",
+                    " "
+                };
+                for (int i = 0; i < samples.length; i++) {
+                    int id = resourceId(context, "id", "widget_lyric_" + (i + 1));
+                    preview.setTextViewText(id, samples[i]);
+                    preview.setViewVisibility(id, i < 3 ? View.VISIBLE : View.GONE);
+                }
+            }
+            Object result = setPreview.invoke(manager,
+                new ComponentName(context, providerClass(type)), category, preview);
+            boolean accepted = Boolean.TRUE.equals(result);
+            if (!accepted) {
+                Log.w(TAG, "WIDGET_PREVIEW_RATE_LIMITED type=" + type
+                    + "; XML preview fallback remains enabled");
+            }
+            return accepted;
+        } catch (Throwable error) {
+            Log.w(TAG, "WIDGET_PREVIEW_FAILED type=" + type, error);
+            return false;
+        }
+    }
+
     /** Makes the target app context available without restoring a stale track snapshot. */
     public static void registerContext(Context context) {
         if (context == null) return;
@@ -1428,6 +1515,7 @@ public final class HomeScreenWidgetsExtension {
             prefs.registerOnSharedPreferenceChangeListener(WIDGET_PREFS_LISTENER);
         }
         getArtwork(context);
+        installWidgetPreviews(context);
         if (Build.VERSION.SDK_INT >= 37) {
             refreshOwnMediaSession(context);
             startMediaSessionPolling(context);
