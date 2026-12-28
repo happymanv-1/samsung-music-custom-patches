@@ -1,0 +1,5 @@
+<resources>
+    <string name="widget_pair_description">Compact glass music controls and progress.</string>
+    <string name="widget_lyrics_description">Synchronized lyrics with playback controls.</string>
+    <string name="widget_vinyl_description">Retro vinyl artwork and playback controls.</string>
+</resources>
