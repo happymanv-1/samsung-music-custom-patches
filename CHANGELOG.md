@@ -1,3 +1,9 @@
+## [1.3.0-dev.1](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.2.0...v1.3.0-dev.1) (2026-12-28)
+
+### ✨ New Features
+
+* **widgets:** add three independent home-screen widgets ([df3bca7](https://github.com/happymanv-1/samsung-music-custom-patches/commit/df3bca7df5c7f2f430e3443d3b4683099217ce63))
+
 ## [1.2.0](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.1.1...v1.2.0) (2026-12-28)
 
 ### ✨ New Features
