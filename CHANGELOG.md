@@ -1,3 +1,9 @@
+## [1.3.0-dev.7](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.3.0-dev.6...v1.3.0-dev.7) (2026-12-28)
+
+### 🐛 Bug Fixes
+
+* **widgets:** close compact player content layout ([9fb30fe](https://github.com/happymanv-1/samsung-music-custom-patches/commit/9fb30fea4ffff4feae070895aa95c1779898aadf))
+
 ## [1.3.0-dev.6](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.3.0-dev.5...v1.3.0-dev.6) (2026-12-28)
 
 ### ✨ New Features
