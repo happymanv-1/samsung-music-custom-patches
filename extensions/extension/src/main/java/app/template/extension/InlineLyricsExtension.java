@@ -999,6 +999,65 @@ public final class InlineLyricsExtension {
         MAIN.postDelayed(InlineLyricsExtension::refreshLyricsPanelArtwork, 220L);
     }
 
+
+
+    /**
+     * Returns a small window around the currently synchronized lyric line for
+     * RemoteViews. The leading U+0001 marker identifies the active line so the
+     * widget can highlight it without adding custom views to the launcher.
+     */
+    public static String[] getHomeScreenWidgetLyrics(int requestedLines) {
+        int maxLines = Math.max(2, Math.min(4, requestedLines));
+        Object model = lyricsModel;
+        if (model == null) return new String[0];
+
+        try {
+            int count = ((Number) invoke(model, "getCount", new Class<?>[]{})).intValue();
+            if (count <= 0) return new String[0];
+
+            int activeIndex = -1;
+            Object syncedValue = invoke(model, "I", new Class<?>[]{});
+            boolean synced = !(syncedValue instanceof Boolean)
+                || ((Boolean) syncedValue).booleanValue();
+
+            if (synced) {
+                Object controller = activeFullPlayerController.get();
+                if (controller != null) {
+                    Object lyricsController = readField(controller, "s");
+                    Object positionHelper = readField(lyricsController, "p");
+                    Object timingModel = readField(positionHelper, "b");
+                    long position = readPlayerPositionMs();
+                    activeIndex = ((Number) invoke(
+                        timingModel, "u0", new Class<?>[]{long.class}, position
+                    )).intValue();
+                }
+            }
+
+            int visibleCount = Math.min(maxLines, count);
+            int start;
+            if (activeIndex >= 0 && activeIndex < count) {
+                start = Math.max(0, activeIndex - visibleCount / 2);
+                start = Math.min(start, Math.max(0, count - visibleCount));
+            } else {
+                start = 0;
+            }
+
+            ArrayList<String> result = new ArrayList<>();
+            for (int i = start; i < Math.min(count, start + visibleCount); i++) {
+                Object line = invoke(model, "t0", new Class<?>[]{int.class}, i);
+                if (line == null) continue;
+                String value = stripLeadingLrcTimestamps(line.toString().trim());
+                if (value.isEmpty()) continue;
+                if (i == activeIndex) value = "\u0001" + value;
+                result.add(value);
+            }
+            return result.toArray(new String[0]);
+        } catch (Throwable error) {
+            Log.w(TAG, "Could not read synchronized lines for the Home Screen widget", error);
+            return new String[0];
+        }
+    }
+
     /** Clears the active model when a new track starts. */
     public static void clearLyrics() {
         lyricsModel = null;
