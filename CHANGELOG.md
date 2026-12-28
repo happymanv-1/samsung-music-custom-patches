@@ -1,3 +1,10 @@
+## [1.3.0-dev.2](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.3.0-dev.1...v1.3.0-dev.2) (2026-12-28)
+
+### 🐛 Bug Fixes
+
+* **widgets:** inject widget resources and providers into target APK ([6fa1512](https://github.com/happymanv-1/samsung-music-custom-patches/commit/6fa1512a595cdcb71b331a2d91ebba6ed3198a55))
+* **widgets:** load bundled layouts from the patch classloader ([8e95424](https://github.com/happymanv-1/samsung-music-custom-patches/commit/8e954245f28935b3a993f3ab9b4573b968f544ad))
+
 ## [1.3.0-dev.1](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.2.0...v1.3.0-dev.1) (2026-12-28)
 
 ### ✨ New Features
