@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
+import android.appwidget.AppWidgetProviderInfo;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -34,6 +35,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Process;
 import android.util.Log;
 import android.util.TypedValue;
 import android.widget.Toast;
@@ -46,6 +48,7 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Locale;
+import java.util.List;
 import java.util.Map;
 
 import org.ungoogled.samsungmusic.widget.GlassPairWidgetProvider;
@@ -102,6 +105,7 @@ public final class HomeScreenWidgetsExtension {
         };
 
     private static final Map<String, Bitmap> SURFACE_CACHE = new HashMap<>();
+    private static final Map<String, Integer> APP_RESOURCE_IDS = new HashMap<>();
     private static Bitmap vinylDiscBitmap;
 
     private HomeScreenWidgetsExtension() {}
@@ -376,19 +380,50 @@ public final class HomeScreenWidgetsExtension {
     }
 
     private static void requestPin(Context context, int type) {
-        AppWidgetManager manager = AppWidgetManager.getInstance(context);
+        Context appContext = context.getApplicationContext();
+        AppWidgetManager manager = AppWidgetManager.getInstance(appContext);
+        Class<?> providerClass = providerClass(type);
+        ComponentName provider = new ComponentName(appContext, providerClass);
+
+        List<AppWidgetProviderInfo> installed =
+            manager.getInstalledProvidersForPackage(appContext.getPackageName(), Process.myUserHandle());
+        boolean registeredForHomeScreen = false;
+        for (AppWidgetProviderInfo info : installed) {
+            if (provider.equals(info.provider)
+                && (info.widgetCategory & AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN) != 0) {
+                registeredForHomeScreen = true;
+                break;
+            }
+        }
+        if (!registeredForHomeScreen) {
+            Log.e(TAG, "PIN_ABORT provider is not registered as a home-screen widget: "
+                + provider.flattenToShortString() + "; registeredProviders=" + installed.size());
+            Toast.makeText(context,
+                "This widget is missing from Samsung Music's registered providers. Update the Home Screen Widgets patch.",
+                Toast.LENGTH_LONG).show();
+            return;
+        }
+
         if (!manager.isRequestPinAppWidgetSupported()) {
             Toast.makeText(context, "This launcher does not support widget pinning.",
                 Toast.LENGTH_LONG).show();
             return;
         }
-        Class<?> provider = type == TYPE_PAIR ? GlassPairWidgetProvider.class
-            : type == TYPE_LYRICS ? LyricsGlassWidgetProvider.class
-            : VinylGlassWidgetProvider.class;
-        boolean requested = manager.requestPinAppWidget(
-            new ComponentName(context, provider), null, null);
-        if (!requested) {
-            Toast.makeText(context, "The launcher declined the widget pin request.",
+
+        try {
+            boolean requested = manager.requestPinAppWidget(provider, null, null);
+            if (!requested) {
+                Log.e(TAG, "PIN_NOT_SUBMITTED provider=" + provider.flattenToShortString()
+                    + "; launcher support was true; check profile restrictions or app-lock policy");
+                Toast.makeText(context,
+                    "Android could not submit the widget pin request. Check profile restrictions or app-lock settings.",
+                    Toast.LENGTH_LONG).show();
+            } else {
+                Log.i(TAG, "PIN_REQUEST_SUBMITTED provider=" + provider.flattenToShortString());
+            }
+        } catch (IllegalStateException error) {
+            Log.e(TAG, "PIN_REQUEST_REQUIRES_FOREGROUND", error);
+            Toast.makeText(context, "Open Samsung Music in the foreground, then try again.",
                 Toast.LENGTH_LONG).show();
         }
     }
@@ -488,10 +523,10 @@ public final class HomeScreenWidgetsExtension {
             int minHeight = options == null ? 0
                 : options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0);
             int layout = type == TYPE_PAIR
-                ? (minHeight >= 90 ? R.layout.widget_glass_pair_medium
-                    : R.layout.widget_glass_pair_compact)
-                : type == TYPE_LYRICS ? R.layout.widget_lyrics_glass
-                : R.layout.widget_vinyl_glass;
+                ? (minHeight >= 90 ? resourceId(context, "layout", "hm_widget_glass_pair_medium")
+                    : resourceId(context, "layout", "hm_widget_glass_pair_compact"))
+                : type == TYPE_LYRICS ? resourceId(context, "layout", "hm_widget_lyrics_glass")
+                : resourceId(context, "layout", "hm_widget_vinyl_glass");
             RemoteViews views = new RemoteViews(context.getPackageName(), layout);
             SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
             String theme = prefs.getString(key(type, "theme"), themes(type)[0]);
@@ -503,30 +538,30 @@ public final class HomeScreenWidgetsExtension {
             int primaryText = light ? Color.rgb(29, 31, 35) : Color.WHITE;
             int secondaryText = light ? Color.rgb(74, 77, 82) : Color.rgb(206, 211, 220);
 
-            views.setImageViewBitmap(R.id.widget_background,
+            views.setImageViewBitmap(resourceId(context, "id", "widget_background"),
                 createSurface(context, type, theme, radius, opacity));
             Bitmap cover = getArtwork(context);
             if (type == TYPE_VINYL) {
-                views.setImageViewBitmap(R.id.vinyl_artwork, circularCrop(cover, 144));
+                views.setImageViewBitmap(resourceId(context, "id", "vinyl_artwork"), circularCrop(cover, 144));
             } else {
-                views.setImageViewBitmap(R.id.widget_artwork, cover);
+                views.setImageViewBitmap(resourceId(context, "id", "widget_artwork"), cover);
             }
-            views.setTextViewText(R.id.widget_title, currentTitle);
-            views.setTextViewText(R.id.widget_artist, currentArtist);
-            setTextColors(views, primaryText, secondaryText);
+            views.setTextViewText(resourceId(context, "id", "widget_title"), currentTitle);
+            views.setTextViewText(resourceId(context, "id", "widget_artist"), currentArtist);
+            setTextColors(views, context, primaryText, secondaryText);
             setProgress(views, context);
 
-            setAction(views, context, id, R.id.widget_prev, WidgetActionReceiver.ACTION_PREVIOUS);
-            setAction(views, context, id, R.id.widget_play, WidgetActionReceiver.ACTION_PLAY_PAUSE);
-            setAction(views, context, id, R.id.widget_next, WidgetActionReceiver.ACTION_NEXT);
-            if (layout == R.layout.widget_glass_pair_compact) {
-                setAction(views, context, id, R.id.widget_shuffle, WidgetActionReceiver.ACTION_OPEN_PLAYER);
-                setAction(views, context, id, R.id.widget_repeat, WidgetActionReceiver.ACTION_OPEN_PLAYER);
-                views.setTextViewText(R.id.widget_play, isPlaying ? "Ⅱ" : "▶");
-            } else if (layout == R.layout.widget_glass_pair_medium) {
-                setAction(views, context, id, R.id.widget_shuffle, WidgetActionReceiver.ACTION_OPEN_PLAYER);
-                setAction(views, context, id, R.id.widget_repeat, WidgetActionReceiver.ACTION_OPEN_PLAYER);
-                views.setTextViewText(R.id.widget_play, isPlaying ? "Ⅱ" : "▶");
+            setAction(views, context, id, resourceId(context, "id", "widget_prev"), WidgetActionReceiver.ACTION_PREVIOUS);
+            setAction(views, context, id, resourceId(context, "id", "widget_play"), WidgetActionReceiver.ACTION_PLAY_PAUSE);
+            setAction(views, context, id, resourceId(context, "id", "widget_next"), WidgetActionReceiver.ACTION_NEXT);
+            if (layout == resourceId(context, "layout", "hm_widget_glass_pair_compact")) {
+                setAction(views, context, id, resourceId(context, "id", "widget_shuffle"), WidgetActionReceiver.ACTION_OPEN_PLAYER);
+                setAction(views, context, id, resourceId(context, "id", "widget_repeat"), WidgetActionReceiver.ACTION_OPEN_PLAYER);
+                views.setTextViewText(resourceId(context, "id", "widget_play"), isPlaying ? "Ⅱ" : "▶");
+            } else if (layout == resourceId(context, "layout", "hm_widget_glass_pair_medium")) {
+                setAction(views, context, id, resourceId(context, "id", "widget_shuffle"), WidgetActionReceiver.ACTION_OPEN_PLAYER);
+                setAction(views, context, id, resourceId(context, "id", "widget_repeat"), WidgetActionReceiver.ACTION_OPEN_PLAYER);
+                views.setTextViewText(resourceId(context, "id", "widget_play"), isPlaying ? "Ⅱ" : "▶");
                 String[] pairLyrics;
                 try { pairLyrics = InlineLyricsExtension.getHomeScreenWidgetLyrics(2); }
                 catch (Throwable ignored) { pairLyrics = new String[0]; }
@@ -539,22 +574,22 @@ public final class HomeScreenWidgetsExtension {
                     }
                     if (pairLine.isEmpty()) pairLine = line;
                 }
-                views.setTextViewText(R.id.widget_lyric_1, pairLine);
+                views.setTextViewText(resourceId(context, "id", "widget_lyric_1"), pairLine);
             } else if (type == TYPE_LYRICS) {
-                views.setTextViewText(R.id.widget_play, isPlaying ? "Ⅱ" : "▶");
+                views.setTextViewText(resourceId(context, "id", "widget_play"), isPlaying ? "Ⅱ" : "▶");
                 int lines = clamp(prefs.getInt(key(TYPE_LYRICS, "lines"), 3), 2, 4);
                 int textSize = clamp(prefs.getInt(key(TYPE_LYRICS, "text_size"), 16), 11, 24);
-                views.setTextViewTextSize(R.id.widget_lyric_1, TypedValue.COMPLEX_UNIT_SP, textSize);
-                views.setTextViewTextSize(R.id.widget_lyric_2, TypedValue.COMPLEX_UNIT_SP, textSize);
-                views.setTextViewTextSize(R.id.widget_lyric_3, TypedValue.COMPLEX_UNIT_SP, textSize);
-                views.setTextViewTextSize(R.id.widget_lyric_4, TypedValue.COMPLEX_UNIT_SP, textSize);
+                views.setTextViewTextSize(resourceId(context, "id", "widget_lyric_1"), TypedValue.COMPLEX_UNIT_SP, textSize);
+                views.setTextViewTextSize(resourceId(context, "id", "widget_lyric_2"), TypedValue.COMPLEX_UNIT_SP, textSize);
+                views.setTextViewTextSize(resourceId(context, "id", "widget_lyric_3"), TypedValue.COMPLEX_UNIT_SP, textSize);
+                views.setTextViewTextSize(resourceId(context, "id", "widget_lyric_4"), TypedValue.COMPLEX_UNIT_SP, textSize);
                 setLyricsLineViews(views, context, lines);
             } else {
-                views.setTextViewText(R.id.widget_play, isPlaying ? "Ⅱ" : "▶");
+                views.setTextViewText(resourceId(context, "id", "widget_play"), isPlaying ? "Ⅱ" : "▶");
                 int rotation = prefs.getBoolean(key(TYPE_VINYL, "rotation"), true) && isPlaying
                     ? (int) ((android.os.SystemClock.elapsedRealtime() / 1000L * 6L) % 360L) : 0;
-                views.setImageViewBitmap(R.id.vinyl_disc, getVinylDisc());
-                views.setFloat(R.id.vinyl_disc, "setRotation", rotation);
+                views.setImageViewBitmap(resourceId(context, "id", "vinyl_disc"), getVinylDisc());
+                views.setFloat(resourceId(context, "id", "vinyl_disc"), "setRotation", rotation);
             }
             setOpenPlayer(views, context, id, type);
             manager.updateAppWidget(id, views);
@@ -563,9 +598,9 @@ public final class HomeScreenWidgetsExtension {
         }
     }
 
-    private static void setTextColors(RemoteViews views, int primary, int secondary) {
-        int[] primaryIds = { R.id.widget_title };
-        int[] secondaryIds = { R.id.widget_artist, R.id.widget_time_position, R.id.widget_time_duration };
+    private static void setTextColors(RemoteViews views, Context context, int primary, int secondary) {
+        int[] primaryIds = { resourceId(context, "id", "widget_title") };
+        int[] secondaryIds = { resourceId(context, "id", "widget_artist"), resourceId(context, "id", "widget_time_position"), resourceId(context, "id", "widget_time_duration") };
         for (int id : primaryIds) {
             try { views.setTextColor(id, primary); } catch (Throwable ignored) {}
         }
@@ -580,11 +615,11 @@ public final class HomeScreenWidgetsExtension {
         if (duration <= 0L) duration = readDuration();
         int progress = duration <= 0L ? 0 : (int) Math.max(0,
             Math.min(1000L, position * 1000L / duration));
-        try { views.setProgressBar(R.id.widget_progress, 1000, progress, false); }
+        try { views.setProgressBar(resourceId(context, "id", "widget_progress"), 1000, progress, false); }
         catch (Throwable ignored) {}
         try {
-            views.setTextViewText(R.id.widget_time_position, formatTime(position));
-            views.setTextViewText(R.id.widget_time_duration, formatTime(duration));
+            views.setTextViewText(resourceId(context, "id", "widget_time_position"), formatTime(position));
+            views.setTextViewText(resourceId(context, "id", "widget_time_duration"), formatTime(duration));
         } catch (Throwable ignored) {}
     }
 
@@ -595,7 +630,7 @@ public final class HomeScreenWidgetsExtension {
         } catch (Throwable ignored) {
             lines = new String[0];
         }
-        int[] ids = { R.id.widget_lyric_1, R.id.widget_lyric_2, R.id.widget_lyric_3, R.id.widget_lyric_4 };
+        int[] ids = { resourceId(context, "id", "widget_lyric_1"), resourceId(context, "id", "widget_lyric_2"), resourceId(context, "id", "widget_lyric_3"), resourceId(context, "id", "widget_lyric_4") };
         for (int i = 0; i < ids.length; i++) {
             if (i < count && i < lines.length && lines[i] != null && !lines[i].isEmpty()) {
                 String text = lines[i];
@@ -613,7 +648,7 @@ public final class HomeScreenWidgetsExtension {
         }
         if (count == 1) {
             try {
-                if (lines.length > 0) views.setTextViewText(R.id.widget_lyric_1, lines[0].replace(String.valueOf((char) 1), ""));
+                if (lines.length > 0) views.setTextViewText(resourceId(context, "id", "widget_lyric_1"), lines[0].replace(String.valueOf((char) 1), ""));
             } catch (Throwable ignored) {}
         }
     }
@@ -635,7 +670,7 @@ public final class HomeScreenWidgetsExtension {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             PendingIntent pending = PendingIntent.getActivity(context, widgetId * 97 + type,
                 intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-            views.setOnClickPendingIntent(R.id.widget_title, pending);
+            views.setOnClickPendingIntent(resourceId(context, "id", "widget_title"), pending);
         } catch (Throwable ignored) {}
     }
 
@@ -1016,6 +1051,21 @@ public final class HomeScreenWidgetsExtension {
     private static String formatTime(long millis) {
         long seconds = Math.max(0L, millis / 1000L);
         return String.format(Locale.ROOT, "%d:%02d", seconds / 60L, seconds % 60L);
+    }
+
+    private static int resourceId(Context context, String type, String name) {
+        String key = context.getPackageName() + ":" + type + "/" + name;
+        synchronized (APP_RESOURCE_IDS) {
+            Integer cached = APP_RESOURCE_IDS.get(key);
+            if (cached != null) return cached;
+            int id = context.getResources().getIdentifier(name, type, context.getPackageName());
+            if (id == 0) {
+                throw new IllegalStateException("Missing patched app resource " + type + "/" + name
+                    + " in " + context.getPackageName());
+            }
+            APP_RESOURCE_IDS.put(key, id);
+            return id;
+        }
     }
 
     private static int clamp(int value, int min, int max) {

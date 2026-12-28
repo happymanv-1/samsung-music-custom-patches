@@ -13,19 +13,18 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:padding="9dp">
+        android:padding="11dp">
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1"
+            android:layout_height="45dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
             <ImageView
                 android:id="@+id/widget_artwork"
-                android:layout_width="58dp"
-                android:layout_height="58dp"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
                 android:scaleType="centerCrop"
                 android:contentDescription="Album artwork" />
 
@@ -34,8 +33,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:orientation="vertical"
-                android:paddingStart="9dp"
-                android:paddingEnd="5dp">
+                android:paddingStart="9dp">
 
                 <TextView
                     android:id="@+id/widget_title"
@@ -45,7 +43,7 @@
                     android:maxLines="1"
                     android:text="Nothing playing"
                     android:textColor="#FFFFFFFF"
-                    android:textSize="13sp"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -55,22 +53,86 @@
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:text="Samsung Music"
-                    android:textColor="#BFC7D2"
-                    android:textSize="11sp" />
+                    android:textColor="#C5CBD5"
+                    android:textSize="10sp" />
             </LinearLayout>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/hm_widget_badge"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:paddingTop="4dp"
+                android:paddingBottom="4dp"
+                android:text="LYRICS"
+                android:textColor="#FFFFFFFF"
+                android:textSize="9sp"
+                android:textStyle="bold" />
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/widget_lyric_1"
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="Lyrics appear here while a song is playing"
-            android:textColor="#E6EDF6"
-            android:textSize="11sp"
-            android:paddingTop="3dp"
-            android:paddingBottom="3dp" />
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:orientation="vertical"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp">
+
+            <TextView
+                android:id="@+id/widget_lyric_1"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="Lyrics will appear here"
+                android:textColor="#B7C0CD"
+                android:textSize="16sp"
+                android:gravity="center_vertical"
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp" />
+
+            <TextView
+                android:id="@+id/widget_lyric_2"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text=""
+                android:textColor="#FFFFFFFF"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                android:gravity="center_vertical"
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp" />
+
+            <TextView
+                android:id="@+id/widget_lyric_3"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text=""
+                android:textColor="#B7C0CD"
+                android:textSize="16sp"
+                android:gravity="center_vertical"
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp" />
+
+            <TextView
+                android:id="@+id/widget_lyric_4"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text=""
+                android:textColor="#B7C0CD"
+                android:textSize="16sp"
+                android:gravity="center_vertical"
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp" />
+        </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -83,7 +145,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="0:00"
-                android:textColor="#BFC7D2"
+                android:textColor="#C5CBD5"
                 android:textSize="9sp" />
 
             <ProgressBar
@@ -92,8 +154,8 @@
                 android:layout_width="0dp"
                 android:layout_height="3dp"
                 android:layout_weight="1"
-                android:layout_marginStart="6dp"
-                android:layout_marginEnd="6dp"
+                android:layout_marginStart="7dp"
+                android:layout_marginEnd="7dp"
                 android:max="1000"
                 android:progress="0"
                 android:progressTint="#FFFFFFFF"
@@ -104,64 +166,44 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="0:00"
-                android:textColor="#BFC7D2"
+                android:textColor="#C5CBD5"
                 android:textSize="9sp" />
         </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="30dp"
+            android:layout_height="32dp"
             android:gravity="center"
             android:orientation="horizontal">
 
             <TextView
-                android:id="@+id/widget_shuffle"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:gravity="center"
-                android:text="⤨"
-                android:textColor="#D8DEE8"
-                android:textSize="14sp" />
-
-            <TextView
                 android:id="@+id/widget_prev"
-                android:layout_width="42dp"
+                android:layout_width="56dp"
                 android:layout_height="match_parent"
                 android:gravity="center"
                 android:text="|◀"
                 android:textColor="#FFFFFFFF"
-                android:textSize="14sp" />
+                android:textSize="15sp" />
 
             <TextView
                 android:id="@+id/widget_play"
-                android:layout_width="38dp"
-                android:layout_height="28dp"
-                android:background="@drawable/widget_play_pill"
+                android:layout_width="42dp"
+                android:layout_height="29dp"
+                android:background="@drawable/hm_widget_play_pill"
                 android:gravity="center"
                 android:text="▶"
                 android:textColor="#FFFFFFFF"
-                android:textSize="14sp"
+                android:textSize="15sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/widget_next"
-                android:layout_width="42dp"
+                android:layout_width="56dp"
                 android:layout_height="match_parent"
                 android:gravity="center"
                 android:text="▶|"
                 android:textColor="#FFFFFFFF"
-                android:textSize="14sp" />
-
-            <TextView
-                android:id="@+id/widget_repeat"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:gravity="center"
-                android:text="↻"
-                android:textColor="#D8DEE8"
-                android:textSize="14sp" />
+                android:textSize="15sp" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>
