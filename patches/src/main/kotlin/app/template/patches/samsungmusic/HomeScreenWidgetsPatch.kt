@@ -13,8 +13,6 @@ private const val HOME_WIDGETS_EXTENSION =
     "Lapp/template/extension/HomeScreenWidgetsExtension;"
 private const val INLINE_LYRICS_EXTENSION =
     "Lapp/template/extension/InlineLyricsExtension;"
-private const val HOME_WIDGET_CONFIG_ACTIVITY =
-    "org.ungoogled.samsungmusic.widget.HomeWidgetConfigureActivity"
 
 /**
  * The .mpe format contributes extension DEX files only. Home-screen widget
@@ -31,6 +29,9 @@ private object HomeScreenWidgetResourceFiles {
         "drawable/hm_widget_play_pill.xml",
         "drawable/hm_widget_badge.xml",
         "drawable/hm_widget_tonearm.xml",
+        "drawable/hm_widget_preview_pair.xml",
+        "drawable/hm_widget_preview_lyrics.xml",
+        "drawable/hm_widget_preview_vinyl.xml",
         "xml/hm_widget_glass_pair_info.xml",
         "xml/hm_widget_lyrics_glass_info.xml",
         "xml/hm_widget_vinyl_glass_info.xml"
@@ -116,17 +117,14 @@ private val homeScreenWidgetsManifestPatch = resourcePatch {
                 providerMetadata.setAttribute("android:resource", provider.providerXml)
             }
 
-            val configureActivity = findDirectChild(
-                application, "activity", HOME_WIDGET_CONFIG_ACTIVITY
-            ) ?: manifest.createElement("activity").also(application::appendChild)
+            // Explicit widget-control PendingIntents target this internal receiver.
+            val actionReceiverClass = "org.ungoogled.samsungmusic.widget.WidgetActionReceiver"
+            val actionReceiver = findDirectChild(
+                application, "receiver", actionReceiverClass
+            ) ?: manifest.createElement("receiver").also(application::appendChild)
+            actionReceiver.setAttribute("android:name", actionReceiverClass)
+            actionReceiver.setAttribute("android:exported", "false")
 
-            configureActivity.setAttribute("android:name", HOME_WIDGET_CONFIG_ACTIVITY)
-            configureActivity.setAttribute("android:exported", "true")
-            configureActivity.setAttribute("android:excludeFromRecents", "true")
-            configureActivity.setAttribute(
-                "android:theme",
-                "@android:style/Theme.Translucent.NoTitleBar"
-            )
         }
     }
 }

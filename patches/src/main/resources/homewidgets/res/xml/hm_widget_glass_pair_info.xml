@@ -3,8 +3,12 @@
     android:minHeight="56dp"
     android:minResizeWidth="250dp"
     android:minResizeHeight="56dp"
+    android:maxResizeHeight="132dp"
+    android:targetCellWidth="4"
+    android:targetCellHeight="1"
     android:initialLayout="@layout/hm_widget_glass_pair_compact"
-    android:configure="org.ungoogled.samsungmusic.widget.HomeWidgetConfigureActivity"
+    android:previewLayout="@layout/hm_widget_glass_pair_compact"
+    android:previewImage="@drawable/hm_widget_preview_pair"
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen"
     android:updatePeriodMillis="0" />

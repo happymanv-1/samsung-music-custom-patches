@@ -1,4 +1,5 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:padding="0dp">
@@ -11,6 +12,7 @@
         android:contentDescription="@null" />
 
     <LinearLayout
+        android:id="@+id/widget_content"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:gravity="center_vertical"
@@ -59,15 +61,6 @@
         </LinearLayout>
 
         <TextView
-            android:id="@+id/widget_shuffle"
-            android:layout_width="25dp"
-            android:layout_height="40dp"
-            android:gravity="center"
-            android:text="⤨"
-            android:textColor="#D8DEE8"
-            android:textSize="15sp" />
-
-        <TextView
             android:id="@+id/widget_prev"
             android:layout_width="28dp"
             android:layout_height="40dp"
@@ -96,16 +89,6 @@
             android:textColor="#FFFFFFFF"
             android:textSize="13sp" />
 
-        <TextView
-            android:id="@+id/widget_repeat"
-            android:layout_width="25dp"
-            android:layout_height="40dp"
-            android:gravity="center"
-            android:text="↻"
-            android:textColor="#D8DEE8"
-            android:textSize="15sp" />
-    </LinearLayout>
-
     <TextView
         android:id="@+id/widget_time_position"
         android:layout_width="1dp"
@@ -126,6 +109,8 @@
         android:layout_width="match_parent"
         android:layout_height="2dp"
         android:layout_gravity="bottom"
+        android:layout_marginStart="28dp"
+        android:layout_marginEnd="28dp"
         android:max="1000"
         android:progress="0"
         android:progressTint="#DFFFFFFF"
