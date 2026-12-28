@@ -1,1 +1,49 @@
-<manifest/>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver
+            android:name="org.ungoogled.samsungmusic.widget.GlassPairWidgetProvider"
+            android:exported="true"
+            android:label="Samsung Glass Pair">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_glass_pair_info" />
+        </receiver>
+
+        <receiver
+            android:name="org.ungoogled.samsungmusic.widget.LyricsGlassWidgetProvider"
+            android:exported="true"
+            android:label="Lyrics Glass Widget">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_lyrics_glass_info" />
+        </receiver>
+
+        <receiver
+            android:name="org.ungoogled.samsungmusic.widget.VinylGlassWidgetProvider"
+            android:exported="true"
+            android:label="Vinyl Retro Glass">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_vinyl_glass_info" />
+        </receiver>
+
+        <receiver
+            android:name="org.ungoogled.samsungmusic.widget.WidgetActionReceiver"
+            android:exported="false" />
+
+        <activity
+            android:name="org.ungoogled.samsungmusic.widget.HomeWidgetConfigureActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+    </application>
+</manifest>

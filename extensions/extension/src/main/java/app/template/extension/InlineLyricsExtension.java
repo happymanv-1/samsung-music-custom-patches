@@ -108,6 +108,8 @@ public final class InlineLyricsExtension {
     private static WeakReference<Object> activeMiniPlayerController = new WeakReference<>(null);
     private static WeakReference<Object> activeMiniPlayerAlbumController = new WeakReference<>(null);
     private static WeakReference<Object> activeFullPlayerController = new WeakReference<>(null);
+    // Retain the last widget data controller after the Full Player view is dismissed.
+    private static volatile Object homeWidgetLyricsController;
     private static WeakReference<ViewGroup> fullPlayerRootRef = new WeakReference<>(null);
     // The DEX lifecycle receives the outer scene host; all player lookups use controller_root.
     private static WeakReference<ViewGroup> fullPlayerSceneHostRef = new WeakReference<>(null);
@@ -1001,6 +1003,19 @@ public final class InlineLyricsExtension {
 
 
 
+    /** Captures only the player controller needed by the independent Lyrics widget. */
+    public static void captureHomeWidgetController(Object controller) {
+        if (controller == null) return;
+        homeWidgetLyricsController = controller;
+        activeFullPlayerController = new WeakReference<>(controller);
+    }
+
+    /** The data controller can outlive the Full Player view for background widgets. */
+    public static void releaseHomeWidgetController(Object controller) {
+        // Keep the last controller reference until a replacement is captured. This
+        // preserves the synchronized lyric timing model while playback continues.
+    }
+
     /**
      * Returns a small window around the currently synchronized lyric line for
      * RemoteViews. The leading U+0001 marker identifies the active line so the
@@ -1022,6 +1037,7 @@ public final class InlineLyricsExtension {
 
             if (synced) {
                 Object controller = activeFullPlayerController.get();
+                if (controller == null) controller = homeWidgetLyricsController;
                 if (controller != null) {
                     Object lyricsController = readField(controller, "s");
                     Object positionHelper = readField(lyricsController, "p");

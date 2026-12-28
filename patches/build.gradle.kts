@@ -14,7 +14,7 @@ group = "dev.happymanv.samsungmusic"
 patches {
     about {
         name = "Samsung Music Custom Patches"
-        description = "Modern Full Player, artwork-aware Library themes, and subtle Mini Player glass for Samsung Music."
+        description = "Modern Full Player, artwork-aware Library themes, subtle Mini Player glass, and three custom home-screen widgets for Samsung Music."
         source = "https://github.com/happymanv-1/samsung-music-custom-patches"
         author = "happymanv-1"
         contact = "https://github.com/happymanv-1"
