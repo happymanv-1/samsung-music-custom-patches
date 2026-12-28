@@ -21,6 +21,9 @@ import android.graphics.Shader;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.media.MediaMetadata;
+import android.media.session.MediaController;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -33,6 +36,8 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Build;
+import android.os.SystemClock;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
@@ -93,6 +98,10 @@ public final class HomeScreenWidgetsExtension {
     private static volatile int artworkAccent = Color.rgb(80, 104, 126);
     private static boolean tickerScheduled;
     private static volatile long rotationEpochMs;
+    private static volatile MediaController activeMediaController;
+    private static volatile PlaybackState mediaPlaybackState;
+    private static volatile String currentTrackKey = "";
+    private static boolean sessionPollScheduled;
     private static SharedPreferences observedPreferences;
     private static final SharedPreferences.OnSharedPreferenceChangeListener WIDGET_PREFS_LISTENER =
         (preferences, changedKey) -> {
@@ -437,31 +446,9 @@ public final class HomeScreenWidgetsExtension {
         MAIN.post(() -> {
             try {
                 MediaMetadata metadata = findMediaMetadata(metadataModel);
-                if (metadata != null) {
-                    String title = metadata.getString(MediaMetadata.METADATA_KEY_TITLE);
-                    String artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST);
-                    if (artist == null) artist = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST);
-                    currentTitle = emptyFallback(title, "Unknown track");
-                    currentArtist = emptyFallback(artist, "Unknown artist");
-                    durationMs = Math.max(0L,
-                        metadata.getLong(MediaMetadata.METADATA_KEY_DURATION));
-                    Bitmap image = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
-                    if (image == null) image = metadata.getBitmap(MediaMetadata.METADATA_KEY_ART);
-                    if (image == null) image = metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
-                    if (image == null) {
-                        String uri = firstNonEmpty(
-                            metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI),
-                            metadata.getString(MediaMetadata.METADATA_KEY_ART_URI),
-                            metadata.getString("com.samsung.android.app.music.metadata.ALBUM_ART_URI")
-                        );
-                        image = decodeArtworkUri(metadataModel, uri);
-                    }
-                    if (image == null || image.isRecycled()) image = placeholderArtwork();
-                    artworkBitmap = scaleArtwork(image, 256);
-                    artworkAccent = sampleAccent(artworkBitmap);
-                    persistArtwork(metadataModel, artworkBitmap);
-                    persistTrack(metadataModel);
-                }
+                if (metadata != null) applyMediaMetadata(AppContextHolder.get(), metadata, true);
+                else Log.w(TAG, "Samsung metadata hook fired without a MediaMetadata object: "
+                    + metadataModel.getClass().getName());
             } catch (Throwable error) {
                 Log.w(TAG, "Could not read Samsung Music metadata for widgets", error);
             }
@@ -472,9 +459,11 @@ public final class HomeScreenWidgetsExtension {
 
     public static void onPlaybackStateChanged(Object playbackState) {
         MAIN.post(() -> {
-            Boolean value = readPlaying(playbackState);
-            if (value != null) isPlaying = value;
-            if (isPlaying) rotationEpochMs = android.os.SystemClock.elapsedRealtime();
+            if (activeMediaController == null) {
+                Boolean value = readPlaying(playbackState);
+                if (value != null) isPlaying = value;
+            }
+            if (isPlaying) rotationEpochMs = SystemClock.elapsedRealtime();
             updateAllFromAnyContext(playbackState);
             startTickerIfNeeded(playbackState);
         });
@@ -483,6 +472,221 @@ public final class HomeScreenWidgetsExtension {
     public static void onLyricsLoaded(Object ignoredModel) {
         MAIN.postDelayed(() -> updateAllFromAnyContext(ignoredModel), 140L);
     }
+
+    /**
+     * Android 17 exposes the app's own active media-session tokens without
+     * MEDIA_CONTENT_CONTROL. This uses Samsung Music's actual media session,
+     * rather than synthesizing generic media keys.
+     *
+     * Reflection keeps the extension linkable on API 28-36, where this API
+     * does not exist; those releases continue to use the Samsung player hooks.
+     */
+    private static void refreshOwnMediaSession(Context context) {
+        if (context == null || Build.VERSION.SDK_INT < 37) return;
+        try {
+            Object manager = context.getSystemService("media_session");
+            if (manager == null) {
+                Log.w(TAG, "MEDIA_SESSION_MANAGER_UNAVAILABLE");
+                return;
+            }
+            Method getTokens = manager.getClass().getMethod(
+                "getActiveSessionsForPackage", String.class
+            );
+            Object value = getTokens.invoke(manager, MUSIC_PACKAGE);
+            if (!(value instanceof List)) {
+                Log.w(TAG, "MEDIA_SESSION_TOKENS_UNAVAILABLE");
+                return;
+            }
+
+            MediaController selected = null;
+            for (Object tokenValue : (List<?>) value) {
+                if (!(tokenValue instanceof MediaSession.Token)) continue;
+                MediaController candidate = new MediaController(
+                    context, (MediaSession.Token) tokenValue
+                );
+                if (!MUSIC_PACKAGE.equals(candidate.getPackageName())) continue;
+                PlaybackState state = candidate.getPlaybackState();
+                if (selected == null) selected = candidate;
+                if (state != null && state.getState() == PlaybackState.STATE_PLAYING) {
+                    selected = candidate;
+                    break;
+                }
+            }
+
+            MediaController previous = activeMediaController;
+            if (selected == null) {
+                if (previous != null) {
+                    try { previous.unregisterCallback(MEDIA_SESSION_CALLBACK); }
+                    catch (Throwable ignored) {}
+                    activeMediaController = null;
+                    mediaPlaybackState = null;
+                    resetAfterMediaSessionEnded(context);
+                    Log.i(TAG, "MEDIA_SESSION_DISCONNECTED package=" + MUSIC_PACKAGE);
+                }
+                return;
+            }
+
+            boolean sameSession = previous != null
+                && previous.getSessionToken().equals(selected.getSessionToken());
+            if (!sameSession) {
+                if (previous != null) {
+                    try { previous.unregisterCallback(MEDIA_SESSION_CALLBACK); }
+                    catch (Throwable ignored) {}
+                }
+                activeMediaController = selected;
+                selected.registerCallback(MEDIA_SESSION_CALLBACK, MAIN);
+                Log.i(TAG, "MEDIA_SESSION_CONNECTED package=" + selected.getPackageName()
+                    + " tag=" + selected.getTag());
+            } else {
+                selected = previous;
+            }
+
+            MediaMetadata metadata = selected.getMetadata();
+            if (metadata != null) applyMediaMetadata(context, metadata, false);
+            applyMediaPlaybackState(selected.getPlaybackState());
+        } catch (SecurityException error) {
+            Log.e(TAG, "MEDIA_SESSION_ACCESS_DENIED for own package", error);
+        } catch (Throwable error) {
+            Log.w(TAG, "MEDIA_SESSION_REFRESH_FAILED", error);
+        }
+    }
+
+    private static final MediaController.Callback MEDIA_SESSION_CALLBACK =
+        new MediaController.Callback() {
+            @Override
+            public void onMetadataChanged(MediaMetadata metadata) {
+                Context context = AppContextHolder.get();
+                if (context == null || metadata == null) return;
+                applyMediaMetadata(context, metadata, true);
+                updateAllInternal(context);
+            }
+
+            @Override
+            public void onPlaybackStateChanged(PlaybackState state) {
+                Context context = AppContextHolder.get();
+                applyMediaPlaybackState(state);
+                if (context != null) {
+                    updateAllInternal(context);
+                    startTickerIfNeeded(context);
+                }
+            }
+
+            @Override
+            public void onSessionDestroyed() {
+                Context context = AppContextHolder.get();
+                activeMediaController = null;
+                mediaPlaybackState = null;
+                if (context != null) {
+                    resetAfterMediaSessionEnded(context);
+                    updateAllInternal(context);
+                    startMediaSessionPolling(context);
+                }
+            }
+        };
+
+    private static void applyMediaMetadata(
+        Context context, MediaMetadata metadata, boolean forceArtworkRefresh
+    ) {
+        if (metadata == null) return;
+        try {
+            String title = emptyFallback(
+                metadata.getString(MediaMetadata.METADATA_KEY_TITLE), "Unknown track"
+            );
+            String artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST);
+            if (artist == null) artist = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST);
+            artist = emptyFallback(artist, "Unknown artist");
+            long nextDuration = Math.max(0L,
+                metadata.getLong(MediaMetadata.METADATA_KEY_DURATION));
+            String mediaId = metadata.getString(MediaMetadata.METADATA_KEY_MEDIA_ID);
+            String nextTrackKey = firstNonEmpty(mediaId,
+                title + "|" + artist + "|" + nextDuration);
+            boolean trackChanged = !nextTrackKey.equals(currentTrackKey);
+            currentTitle = title;
+            currentArtist = artist;
+            durationMs = nextDuration;
+            currentTrackKey = nextTrackKey;
+
+            if (trackChanged || forceArtworkRefresh || artworkBitmap == null
+                || artworkBitmap.isRecycled()) {
+                Bitmap image = null;
+                try { image = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART); }
+                catch (Throwable ignored) {}
+                if (image == null) {
+                    try { image = metadata.getBitmap(MediaMetadata.METADATA_KEY_ART); }
+                    catch (Throwable ignored) {}
+                }
+                if (image == null) {
+                    try { image = metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON); }
+                    catch (Throwable ignored) {}
+                }
+                String uri = firstNonEmpty(
+                    metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI),
+                    metadata.getString(MediaMetadata.METADATA_KEY_ART_URI),
+                    metadata.getString("com.samsung.android.app.music.metadata.ALBUM_ART_URI")
+                );
+                if (image == null && uri != null) image = decodeArtworkUri(metadata, uri);
+                if (image == null || image.isRecycled()) image = placeholderArtwork();
+                artworkBitmap = scaleArtwork(image, 256);
+                artworkAccent = sampleAccent(artworkBitmap);
+                clearSurfaceCache();
+                Log.i(TAG, "MEDIA_METADATA_UPDATED track=" + nextTrackKey
+                    + " artwork=" + (uri != null ? "uri-or-bitmap" : "bitmap-or-placeholder")
+                    + " durationMs=" + durationMs);
+            } else {
+                Log.d(TAG, "MEDIA_METADATA_REFRESHED track=" + nextTrackKey
+                    + " durationMs=" + durationMs);
+            }
+        } catch (Throwable error) {
+            Log.w(TAG, "MEDIA_METADATA_PARSE_FAILED", error);
+        }
+    }
+
+    private static void applyMediaPlaybackState(PlaybackState state) {
+        mediaPlaybackState = state;
+        if (state == null) return;
+        int value = state.getState();
+        isPlaying = value == PlaybackState.STATE_PLAYING;
+        if (isPlaying) rotationEpochMs = SystemClock.elapsedRealtime();
+        Log.d(TAG, "MEDIA_PLAYBACK_STATE state=" + value
+            + " positionMs=" + state.getPosition()
+            + " speed=" + state.getPlaybackSpeed());
+    }
+
+    private static void resetAfterMediaSessionEnded(Context context) {
+        currentTitle = "Nothing playing";
+        currentArtist = "Open Samsung Music to start playback";
+        currentTrackKey = "";
+        durationMs = 0L;
+        isPlaying = false;
+        mediaPlaybackState = null;
+        artworkBitmap = placeholderArtwork();
+        artworkAccent = sampleAccent(artworkBitmap);
+        clearSurfaceCache();
+        if (context != null) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .remove("widget_current_title")
+                .remove("widget_current_artist")
+                .remove("widget_current_duration")
+                .apply();
+        }
+    }
+
+    private static void startMediaSessionPolling(Context context) {
+        if (context == null || Build.VERSION.SDK_INT < 37 || sessionPollScheduled
+            || !hasActiveWidgets(context)) return;
+        sessionPollScheduled = true;
+        MAIN.postDelayed(MEDIA_SESSION_POLL, isPlaying ? 1_500L : 3_500L);
+    }
+
+    private static final Runnable MEDIA_SESSION_POLL = () -> {
+        sessionPollScheduled = false;
+        Context context = AppContextHolder.get();
+        if (context == null || !hasActiveWidgets(context)) return;
+        refreshOwnMediaSession(context);
+        updateAllInternal(context);
+        startTickerIfNeeded(context);
+        startMediaSessionPolling(context);
+    };
 
     private static void updateAllFromAnyContext(Object object) {
         Context context = object instanceof Context ? (Context) object : null;
@@ -497,8 +701,11 @@ public final class HomeScreenWidgetsExtension {
     /** Called by widget providers after pinning, restoration, and options changes. */
     public static void updateAll(Context context) {
         if (context == null) return;
+        AppContextHolder.set(context);
+        refreshOwnMediaSession(context);
         updateAllInternal(context);
         startTickerIfNeeded(context);
+        startMediaSessionPolling(context);
     }
 
     private static void updateAllInternal(Context context) {
@@ -520,18 +727,21 @@ public final class HomeScreenWidgetsExtension {
         if (context == null || manager == null) return;
         try {
             Bundle options = manager.getAppWidgetOptions(id);
-            int minHeight = options == null ? 0
-                : options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0);
+            int[] dimensions = resolveWidgetSizeDp(context, options, type);
+            int widthDp = dimensions[0];
+            int heightDp = dimensions[1];
+            int compactLayout = resourceId(context, "layout", "hm_widget_glass_pair_compact");
+            int mediumLayout = resourceId(context, "layout", "hm_widget_glass_pair_medium");
             int layout = type == TYPE_PAIR
-                ? (minHeight >= 90 ? resourceId(context, "layout", "hm_widget_glass_pair_medium")
-                    : resourceId(context, "layout", "hm_widget_glass_pair_compact"))
+                ? (heightDp >= 120 ? mediumLayout : compactLayout)
                 : type == TYPE_LYRICS ? resourceId(context, "layout", "hm_widget_lyrics_glass")
                 : resourceId(context, "layout", "hm_widget_vinyl_glass");
             RemoteViews views = new RemoteViews(context.getPackageName(), layout);
             SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
             String theme = prefs.getString(key(type, "theme"), themes(type)[0]);
-            int radius = clamp(prefs.getInt(key(type, "radius"),
+            int requestedRadius = clamp(prefs.getInt(key(type, "radius"),
                 type == TYPE_PAIR ? 24 : 28), 8, 32);
+            int radius = Math.max(4, Math.min(requestedRadius, Math.min(widthDp, heightDp) / 2));
             int opacity = clamp(prefs.getInt(key(type, "opacity"),
                 type == TYPE_PAIR ? 65 : type == TYPE_LYRICS ? 75 : 70), 0, 100);
             boolean light = isLightTheme(theme);
@@ -539,10 +749,19 @@ public final class HomeScreenWidgetsExtension {
             int secondaryText = light ? Color.rgb(74, 77, 82) : Color.rgb(206, 211, 220);
 
             views.setImageViewBitmap(resourceId(context, "id", "widget_background"),
-                createSurface(context, type, theme, radius, opacity));
+                createSurface(context, type, theme, radius, opacity, widthDp, heightDp));
+            int extraInset = Math.max(0, requestedRadius - 18);
+            int baseHorizontal = type == TYPE_LYRICS ? 11 : type == TYPE_VINYL ? 9 : 8;
+            int baseVertical = type == TYPE_PAIR && layout == compactLayout ? 5 : 8;
+            int horizontalInset = dp(context, baseHorizontal + Math.round(extraInset * 0.35f));
+            int verticalInset = dp(context, baseVertical + Math.round(extraInset * 0.25f));
+            views.setViewPadding(resourceId(context, "id", "widget_content"),
+                horizontalInset, verticalInset, horizontalInset, verticalInset);
+
             Bitmap cover = getArtwork(context);
             if (type == TYPE_VINYL) {
-                views.setImageViewBitmap(resourceId(context, "id", "vinyl_artwork"), circularCrop(cover, 144));
+                views.setImageViewBitmap(resourceId(context, "id", "vinyl_artwork"),
+                    circularCrop(cover, 144));
             } else {
                 views.setImageViewBitmap(resourceId(context, "id", "widget_artwork"), cover);
             }
@@ -551,17 +770,15 @@ public final class HomeScreenWidgetsExtension {
             setTextColors(views, context, primaryText, secondaryText);
             setProgress(views, context);
 
-            setAction(views, context, id, resourceId(context, "id", "widget_prev"), WidgetActionReceiver.ACTION_PREVIOUS);
-            setAction(views, context, id, resourceId(context, "id", "widget_play"), WidgetActionReceiver.ACTION_PLAY_PAUSE);
-            setAction(views, context, id, resourceId(context, "id", "widget_next"), WidgetActionReceiver.ACTION_NEXT);
-            if (layout == resourceId(context, "layout", "hm_widget_glass_pair_compact")) {
-                setAction(views, context, id, resourceId(context, "id", "widget_shuffle"), WidgetActionReceiver.ACTION_OPEN_PLAYER);
-                setAction(views, context, id, resourceId(context, "id", "widget_repeat"), WidgetActionReceiver.ACTION_OPEN_PLAYER);
-                views.setTextViewText(resourceId(context, "id", "widget_play"), isPlaying ? "Ⅱ" : "▶");
-            } else if (layout == resourceId(context, "layout", "hm_widget_glass_pair_medium")) {
-                setAction(views, context, id, resourceId(context, "id", "widget_shuffle"), WidgetActionReceiver.ACTION_OPEN_PLAYER);
-                setAction(views, context, id, resourceId(context, "id", "widget_repeat"), WidgetActionReceiver.ACTION_OPEN_PLAYER);
-                views.setTextViewText(resourceId(context, "id", "widget_play"), isPlaying ? "Ⅱ" : "▶");
+            setAction(views, context, id, resourceId(context, "id", "widget_prev"),
+                WidgetActionReceiver.ACTION_PREVIOUS);
+            setAction(views, context, id, resourceId(context, "id", "widget_play"),
+                WidgetActionReceiver.ACTION_PLAY_PAUSE);
+            setAction(views, context, id, resourceId(context, "id", "widget_next"),
+                WidgetActionReceiver.ACTION_NEXT);
+            views.setTextViewText(resourceId(context, "id", "widget_play"), isPlaying ? "Ⅱ" : "▶");
+
+            if (type == TYPE_PAIR && layout == mediumLayout) {
                 String[] pairLyrics;
                 try { pairLyrics = InlineLyricsExtension.getHomeScreenWidgetLyrics(2); }
                 catch (Throwable ignored) { pairLyrics = new String[0]; }
@@ -574,28 +791,66 @@ public final class HomeScreenWidgetsExtension {
                     }
                     if (pairLine.isEmpty()) pairLine = line;
                 }
-                views.setTextViewText(resourceId(context, "id", "widget_lyric_1"), pairLine);
+                views.setTextViewText(resourceId(context, "id", "widget_lyric_1"),
+                    pairLine.isEmpty() ? "Synced lyrics unavailable" : pairLine);
             } else if (type == TYPE_LYRICS) {
-                views.setTextViewText(resourceId(context, "id", "widget_play"), isPlaying ? "Ⅱ" : "▶");
                 int lines = clamp(prefs.getInt(key(TYPE_LYRICS, "lines"), 3), 2, 4);
                 int textSize = clamp(prefs.getInt(key(TYPE_LYRICS, "text_size"), 16), 11, 24);
-                views.setTextViewTextSize(resourceId(context, "id", "widget_lyric_1"), TypedValue.COMPLEX_UNIT_SP, textSize);
-                views.setTextViewTextSize(resourceId(context, "id", "widget_lyric_2"), TypedValue.COMPLEX_UNIT_SP, textSize);
-                views.setTextViewTextSize(resourceId(context, "id", "widget_lyric_3"), TypedValue.COMPLEX_UNIT_SP, textSize);
-                views.setTextViewTextSize(resourceId(context, "id", "widget_lyric_4"), TypedValue.COMPLEX_UNIT_SP, textSize);
+                for (int i = 1; i <= 4; i++) {
+                    views.setTextViewTextSize(resourceId(context, "id", "widget_lyric_" + i),
+                        TypedValue.COMPLEX_UNIT_SP, textSize);
+                }
                 setLyricsLineViews(views, context, lines);
-            } else {
-                views.setTextViewText(resourceId(context, "id", "widget_play"), isPlaying ? "Ⅱ" : "▶");
+            } else if (type == TYPE_VINYL) {
                 int rotation = prefs.getBoolean(key(TYPE_VINYL, "rotation"), true) && isPlaying
-                    ? (int) ((android.os.SystemClock.elapsedRealtime() / 1000L * 6L) % 360L) : 0;
+                    ? (int) ((SystemClock.elapsedRealtime() / 1000L * 6L) % 360L) : 0;
                 views.setImageViewBitmap(resourceId(context, "id", "vinyl_disc"), getVinylDisc());
                 views.setFloat(resourceId(context, "id", "vinyl_disc"), "setRotation", rotation);
             }
+
             setOpenPlayer(views, context, id, type);
             manager.updateAppWidget(id, views);
+            Log.i(TAG, "WIDGET_RENDER id=" + id + " type=" + type + " sizeDp="
+                + widthDp + "x" + heightDp + " radiusDp=" + radius
+                + " layout=" + (layout == compactLayout ? "pair-compact"
+                    : layout == mediumLayout ? "pair-medium"
+                    : type == TYPE_LYRICS ? "lyrics" : "vinyl")
+                + " session=" + (activeMediaController != null));
         } catch (Throwable error) {
             Log.e(TAG, "Widget update failed id=" + id + " type=" + type, error);
         }
+    }
+
+    private static int[] resolveWidgetSizeDp(Context context, Bundle options, int type) {
+        int fallbackWidth = type == TYPE_PAIR ? 250 : 260;
+        int fallbackHeight = type == TYPE_PAIR ? 56 : 180;
+        int width = fallbackWidth;
+        int height = fallbackHeight;
+        if (options != null) {
+            boolean landscape = context.getResources().getConfiguration().orientation
+                == Configuration.ORIENTATION_LANDSCAPE;
+            int widthKey = landscape ? AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH
+                : AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH;
+            int heightKey = landscape ? AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT
+                : AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT;
+            int resolvedWidth = options.getInt(widthKey, 0);
+            int resolvedHeight = options.getInt(heightKey, 0);
+            if (resolvedWidth <= 0) {
+                resolvedWidth = Math.max(
+                    options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0),
+                    options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0)
+                );
+            }
+            if (resolvedHeight <= 0) {
+                resolvedHeight = Math.max(
+                    options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0),
+                    options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
+                );
+            }
+            if (resolvedWidth > 0) width = resolvedWidth;
+            if (resolvedHeight > 0) height = resolvedHeight;
+        }
+        return new int[] { clamp(width, 180, 700), clamp(height, 48, 500) };
     }
 
     private static void setTextColors(RemoteViews views, Context context, int primary, int secondary) {
@@ -610,9 +865,10 @@ public final class HomeScreenWidgetsExtension {
     }
 
     private static void setProgress(RemoteViews views, Context context) {
-        long position = readPosition();
         long duration = durationMs;
         if (duration <= 0L) duration = readDuration();
+        long position = readPosition();
+        if (duration > 0L) position = Math.min(position, duration);
         int progress = duration <= 0L ? 0 : (int) Math.max(0,
             Math.min(1000L, position * 1000L / duration));
         try { views.setProgressBar(resourceId(context, "id", "widget_progress"), 1000, progress, false); }
@@ -627,10 +883,17 @@ public final class HomeScreenWidgetsExtension {
         String[] lines;
         try {
             lines = InlineLyricsExtension.getHomeScreenWidgetLyrics(count);
-        } catch (Throwable ignored) {
+        } catch (Throwable error) {
+            Log.w(TAG, "LYRICS_READ_FAILED", error);
             lines = new String[0];
         }
-        int[] ids = { resourceId(context, "id", "widget_lyric_1"), resourceId(context, "id", "widget_lyric_2"), resourceId(context, "id", "widget_lyric_3"), resourceId(context, "id", "widget_lyric_4") };
+        int[] ids = {
+            resourceId(context, "id", "widget_lyric_1"),
+            resourceId(context, "id", "widget_lyric_2"),
+            resourceId(context, "id", "widget_lyric_3"),
+            resourceId(context, "id", "widget_lyric_4")
+        };
+        boolean hasLine = false;
         for (int i = 0; i < ids.length; i++) {
             if (i < count && i < lines.length && lines[i] != null && !lines[i].isEmpty()) {
                 String text = lines[i];
@@ -638,23 +901,27 @@ public final class HomeScreenWidgetsExtension {
                 if (active) text = text.substring(1);
                 views.setTextViewText(ids[i], text);
                 views.setViewVisibility(ids[i], View.VISIBLE);
-                views.setTextColor(ids[i], active ? Color.WHITE : Color.argb(i == 0 || i == count - 1 ? 145 : 205,
-                    224, 229, 238));
-                views.setFloat(ids[i], "setAlpha", active ? 1f : (i == 0 || i == count - 1 ? 0.62f : 0.82f));
+                views.setTextColor(ids[i], active ? Color.WHITE : Color.argb(
+                    i == 0 || i == count - 1 ? 145 : 205, 224, 229, 238));
+                views.setFloat(ids[i], "setAlpha",
+                    active ? 1f : (i == 0 || i == count - 1 ? 0.62f : 0.82f));
+                hasLine = true;
             } else {
                 views.setTextViewText(ids[i], "");
                 views.setViewVisibility(ids[i], View.GONE);
             }
         }
-        if (count == 1) {
-            try {
-                if (lines.length > 0) views.setTextViewText(resourceId(context, "id", "widget_lyric_1"), lines[0].replace(String.valueOf((char) 1), ""));
-            } catch (Throwable ignored) {}
+        if (!hasLine) {
+            views.setTextViewText(ids[0], "No synced lyrics for this track");
+            views.setTextColor(ids[0], Color.rgb(183, 192, 205));
+            views.setFloat(ids[0], "setAlpha", 0.72f);
+            views.setViewVisibility(ids[0], View.VISIBLE);
         }
     }
 
     private static void setAction(RemoteViews views, Context context, int widgetId, int viewId, String action) {
         Intent intent = new Intent(context, WidgetActionReceiver.class);
+        intent.setPackage(context.getPackageName());
         intent.setAction("org.ungoogled.samsungmusic.widget." + action);
         intent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId);
         int requestCode = widgetId * 31 + action.hashCode();
@@ -667,11 +934,15 @@ public final class HomeScreenWidgetsExtension {
         try {
             Intent intent = context.getPackageManager().getLaunchIntentForPackage(MUSIC_PACKAGE);
             if (intent == null) return;
+            intent.setPackage(MUSIC_PACKAGE);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             PendingIntent pending = PendingIntent.getActivity(context, widgetId * 97 + type,
                 intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            views.setOnClickPendingIntent(resourceId(context, "id", "widget_root"), pending);
             views.setOnClickPendingIntent(resourceId(context, "id", "widget_title"), pending);
-        } catch (Throwable ignored) {}
+        } catch (Throwable error) {
+            Log.w(TAG, "Could not bind widget body click", error);
+        }
     }
 
     // ---------------------------------------------------------------------
@@ -684,6 +955,36 @@ public final class HomeScreenWidgetsExtension {
             openMusic(context);
             return;
         }
+
+        MediaController controller = activeMediaController;
+        if (controller == null && Build.VERSION.SDK_INT >= 37) {
+            refreshOwnMediaSession(context);
+            controller = activeMediaController;
+        }
+        if (controller != null && MUSIC_PACKAGE.equals(controller.getPackageName())) {
+            try {
+                MediaController.TransportControls controls = controller.getTransportControls();
+                if (WidgetActionReceiver.ACTION_PREVIOUS.equals(action)) {
+                    controls.skipToPrevious();
+                } else if (WidgetActionReceiver.ACTION_NEXT.equals(action)) {
+                    controls.skipToNext();
+                } else if (WidgetActionReceiver.ACTION_PLAY_PAUSE.equals(action)) {
+                    if (isPlaying) controls.pause();
+                    else controls.play();
+                } else {
+                    return;
+                }
+                Log.i(TAG, "MEDIA_SESSION_ACTION action=" + action);
+                MAIN.postDelayed(() -> {
+                    refreshOwnMediaSession(context);
+                    updateAllInternal(context);
+                }, 180L);
+                return;
+            } catch (Throwable error) {
+                Log.w(TAG, "MEDIA_SESSION_ACTION_FAILED; falling back to media key", error);
+            }
+        }
+
         int keyCode;
         if (WidgetActionReceiver.ACTION_PREVIOUS.equals(action)) keyCode = KeyEvent.KEYCODE_MEDIA_PREVIOUS;
         else if (WidgetActionReceiver.ACTION_NEXT.equals(action)) keyCode = KeyEvent.KEYCODE_MEDIA_NEXT;
@@ -692,14 +993,20 @@ public final class HomeScreenWidgetsExtension {
 
         try {
             AudioManager audio = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
-            if (audio == null) return;
+            if (audio == null) {
+                Log.e(TAG, "MEDIA_KEY_FALLBACK_UNAVAILABLE action=" + action);
+                return;
+            }
             long now = System.currentTimeMillis();
             audio.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0));
             audio.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0));
-            MAIN.postDelayed(() -> updateAll(context), 220L);
+            Log.i(TAG, "MEDIA_KEY_FALLBACK action=" + action);
+            MAIN.postDelayed(() -> {
+                if (Build.VERSION.SDK_INT >= 37) refreshOwnMediaSession(context);
+                updateAllInternal(context);
+            }, 250L);
         } catch (Throwable error) {
-            Log.w(TAG, "Media key dispatch failed; opening Samsung Music", error);
-            openMusic(context);
+            Log.e(TAG, "Media key dispatch failed", error);
         }
     }
 
@@ -707,8 +1014,11 @@ public final class HomeScreenWidgetsExtension {
         try {
             Intent launch = context.getPackageManager().getLaunchIntentForPackage(MUSIC_PACKAGE);
             if (launch != null) {
+                launch.setPackage(MUSIC_PACKAGE);
                 launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
                 context.startActivity(launch);
+            } else {
+                Log.e(TAG, "Samsung Music launch intent is missing");
             }
         } catch (Throwable error) {
             Log.w(TAG, "Could not open Samsung Music", error);
@@ -773,47 +1083,21 @@ public final class HomeScreenWidgetsExtension {
         Context context = AppContextHolder.get();
         if (context == null) return null;
         try (InputStream input = context.getContentResolver().openInputStream(Uri.parse(uriText))) {
-            return input == null ? null : BitmapFactory.decodeStream(input);
+            Bitmap decoded = input == null ? null : BitmapFactory.decodeStream(input);
+            if (decoded != null) {
+                Log.i(TAG, "ARTWORK_URI_DECODED scheme=" + Uri.parse(uriText).getScheme()
+                    + " size=" + decoded.getWidth() + "x" + decoded.getHeight());
+            }
+            return decoded;
         } catch (Throwable error) {
-            Log.w(TAG, "Artwork URI could not be decoded", error);
+            Log.w(TAG, "ARTWORK_URI_DECODE_FAILED uri=" + uriText, error);
             return null;
         }
-    }
-
-    private static void persistArtwork(Object model, Bitmap bitmap) {
-        Context context = AppContextHolder.get();
-        if (context == null || bitmap == null) return;
-        try (FileOutputStream output = context.openFileOutput("hm_widget_artwork.png", Context.MODE_PRIVATE)) {
-            bitmap.compress(Bitmap.CompressFormat.PNG, 90, output);
-        } catch (Throwable error) {
-            Log.w(TAG, "Artwork cache write failed", error);
-        }
-    }
-
-    private static void persistTrack(Object model) {
-        Context context = AppContextHolder.get();
-        if (context == null) return;
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString("widget_current_title", currentTitle)
-            .putString("widget_current_artist", currentArtist)
-            .putLong("widget_current_duration", durationMs)
-            .apply();
     }
 
     private static Bitmap getArtwork(Context context) {
         Bitmap value = artworkBitmap;
         if (value != null && !value.isRecycled()) return value;
-        try {
-            File file = new File(context.getFilesDir(), "hm_widget_artwork.png");
-            if (file.isFile()) {
-                value = BitmapFactory.decodeFile(file.getAbsolutePath());
-                if (value != null) {
-                    artworkBitmap = value;
-                    artworkAccent = sampleAccent(value);
-                    return value;
-                }
-            }
-        } catch (Throwable ignored) {}
         value = placeholderArtwork();
         artworkBitmap = value;
         return value;
@@ -880,12 +1164,19 @@ public final class HomeScreenWidgetsExtension {
     // Programmatic RemoteViews artwork
     // ---------------------------------------------------------------------
 
-    private static Bitmap createSurface(Context context, int type, String theme, int radius, int opacity) {
-        String cacheKey = type + "|" + theme + "|" + radius + "|" + opacity + "|" + artworkAccent;
+    private static Bitmap createSurface(
+        Context context, int type, String theme, int radiusDp, int opacity,
+        int widthDp, int heightDp
+    ) {
+        int widthPx = Math.max(1, Math.min(1200, dp(context, widthDp)));
+        int heightPx = Math.max(1, Math.min(1000, dp(context, heightDp)));
+        int safeRadiusDp = Math.max(0, Math.min(radiusDp, Math.min(widthDp, heightDp) / 2));
+        String cacheKey = type + "|" + theme + "|" + safeRadiusDp + "|" + opacity
+            + "|" + widthPx + "x" + heightPx + "|" + artworkAccent;
         synchronized (SURFACE_CACHE) {
             Bitmap cached = SURFACE_CACHE.get(cacheKey);
             if (cached != null && !cached.isRecycled()) return cached;
-            Bitmap bitmap = Bitmap.createBitmap(520, 260, Bitmap.Config.ARGB_8888);
+            Bitmap bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888);
             Canvas canvas = new Canvas(bitmap);
             int base = surfaceColor(type, theme);
             int color = blend(base, artworkAccent, theme.contains("Dynamic") ? 0.34f : 0.10f);
@@ -895,7 +1186,8 @@ public final class HomeScreenWidgetsExtension {
             drawable.setColor(Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color)));
             drawable.setStroke(Math.max(1, dp(context, 1)),
                 Color.argb(Math.min(110, alpha / 2), 255, 255, 255));
-            drawable.setCornerRadius(dp(context, radius) * 2f);
+            // The slider is already expressed in dp; do not double it.
+            drawable.setCornerRadius(dp(context, safeRadiusDp));
             drawable.setBounds(0, 0, bitmap.getWidth(), bitmap.getHeight());
             drawable.draw(canvas);
             if (SURFACE_CACHE.size() > 18) SURFACE_CACHE.clear();
@@ -957,8 +1249,27 @@ public final class HomeScreenWidgetsExtension {
     // ---------------------------------------------------------------------
 
     private static long readPosition() {
+        PlaybackState state = mediaPlaybackState;
+        if (state != null) {
+            try {
+                long position = Math.max(0L, state.getPosition());
+                if (state.getState() == PlaybackState.STATE_PLAYING) {
+                    long updatedAt = state.getLastPositionUpdateTime();
+                    if (updatedAt > 0L) {
+                        long elapsed = Math.max(0L, SystemClock.elapsedRealtime() - updatedAt);
+                        position += Math.round(elapsed * state.getPlaybackSpeed());
+                    }
+                }
+                return durationMs > 0L ? Math.min(position, durationMs) : position;
+            } catch (Throwable error) {
+                Log.w(TAG, "MEDIA_SESSION_POSITION_READ_FAILED", error);
+            }
+        }
         try { return Math.max(0L, InlineLyricsExtension.readPlayerPositionMs()); }
-        catch (Throwable ignored) { return 0L; }
+        catch (Throwable error) {
+            Log.d(TAG, "Samsung player position fallback is not ready", error);
+            return 0L;
+        }
     }
 
     private static long readDuration() {
@@ -1094,23 +1405,25 @@ public final class HomeScreenWidgetsExtension {
         static Context get() { return context; }
     }
 
-    /** Called by the config Activity to make the Application context available. */
+    /** Makes the target app context available without restoring a stale track snapshot. */
     public static void registerContext(Context context) {
+        if (context == null) return;
         AppContextHolder.set(context);
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         if (observedPreferences != prefs) {
             observedPreferences = prefs;
             prefs.registerOnSharedPreferenceChangeListener(WIDGET_PREFS_LISTENER);
         }
-        if (!isPlaying) {
+        getArtwork(context);
+        if (Build.VERSION.SDK_INT >= 37) {
+            refreshOwnMediaSession(context);
+            startMediaSessionPolling(context);
+        } else if (!isPlaying) {
             try {
                 AudioManager audio = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
                 if (audio != null) isPlaying = audio.isMusicActive();
             } catch (Throwable ignored) {}
         }
-        currentTitle = prefs.getString("widget_current_title", currentTitle);
-        currentArtist = prefs.getString("widget_current_artist", currentArtist);
-        durationMs = prefs.getLong("widget_current_duration", durationMs);
-        getArtwork(context);
     }
+
 }
