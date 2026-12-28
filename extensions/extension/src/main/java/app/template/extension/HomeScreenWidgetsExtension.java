@@ -733,7 +733,7 @@ public final class HomeScreenWidgetsExtension {
             int compactLayout = resourceId(context, "layout", "hm_widget_glass_pair_compact");
             int mediumLayout = resourceId(context, "layout", "hm_widget_glass_pair_medium");
             int layout = type == TYPE_PAIR
-                ? (heightDp >= 120 ? mediumLayout : compactLayout)
+                ? (heightDp >= 100 ? mediumLayout : compactLayout)
                 : type == TYPE_LYRICS ? resourceId(context, "layout", "hm_widget_lyrics_glass")
                 : resourceId(context, "layout", "hm_widget_vinyl_glass");
             RemoteViews views = new RemoteViews(context.getPackageName(), layout);
@@ -752,9 +752,12 @@ public final class HomeScreenWidgetsExtension {
                 createSurface(context, type, theme, radius, opacity, widthDp, heightDp));
             int extraInset = Math.max(0, requestedRadius - 18);
             int baseHorizontal = type == TYPE_LYRICS ? 11 : type == TYPE_VINYL ? 9 : 8;
-            int baseVertical = type == TYPE_PAIR && layout == compactLayout ? 5 : 8;
+            int baseVertical = type == TYPE_PAIR ? 5 : 8;
+            int verticalExtra = type == TYPE_PAIR && layout == compactLayout ? 0
+                : type == TYPE_PAIR ? Math.round(extraInset * 0.15f)
+                : Math.round(extraInset * 0.25f);
             int horizontalInset = dp(context, baseHorizontal + Math.round(extraInset * 0.35f));
-            int verticalInset = dp(context, baseVertical + Math.round(extraInset * 0.25f));
+            int verticalInset = dp(context, baseVertical + verticalExtra);
             views.setViewPadding(resourceId(context, "id", "widget_content"),
                 horizontalInset, verticalInset, horizontalInset, verticalInset);
 
