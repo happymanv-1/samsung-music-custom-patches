@@ -89,6 +89,8 @@
             android:textColor="#FFFFFFFF"
             android:textSize="13sp" />
 
+    </LinearLayout>
+
     <TextView
         android:id="@+id/widget_time_position"
         android:layout_width="1dp"
