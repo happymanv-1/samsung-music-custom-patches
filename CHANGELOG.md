@@ -1,3 +1,13 @@
+## [1.3.0-dev.4](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.3.0-dev.3...v1.3.0-dev.4) (2026-12-28)
+
+### ✨ New Features
+
+* **widgets:** source metadata and controls from media session ([2207bc0](https://github.com/happymanv-1/samsung-music-custom-patches/commit/2207bc00fccbed552ba89598bcb7d10bf95923b3))
+
+### 🐛 Bug Fixes
+
+* **widgets:** read responsive dimensions using bundle string keys ([8ac9bd4](https://github.com/happymanv-1/samsung-music-custom-patches/commit/8ac9bd4070b33f109d3062321d2efd606003f237))
+
 ## [1.3.0-dev.3](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.3.0-dev.2...v1.3.0-dev.3) (2026-12-28)
 
 ### 🐛 Bug Fixes
