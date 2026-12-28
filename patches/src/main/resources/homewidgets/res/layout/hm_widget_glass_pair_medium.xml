@@ -19,14 +19,14 @@
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="52dp"
+            android:layout_height="40dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
             <ImageView
                 android:id="@+id/widget_artwork"
-                android:layout_width="52dp"
-                android:layout_height="52dp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
                 android:scaleType="centerCrop"
                 android:contentDescription="Album artwork" />
 
@@ -64,7 +64,7 @@
         <TextView
             android:id="@+id/widget_lyric_1"
             android:layout_width="match_parent"
-            android:layout_height="20dp"
+            android:layout_height="14dp"
             android:gravity="center_vertical"
             android:ellipsize="end"
             android:maxLines="1"
@@ -74,7 +74,7 @@
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="13dp"
+            android:layout_height="10dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -110,7 +110,7 @@
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="28dp"
+            android:layout_height="20dp"
             android:gravity="center"
             android:orientation="horizontal">
 
@@ -126,8 +126,8 @@
 
             <TextView
                 android:id="@+id/widget_play"
-                android:layout_width="38dp"
-                android:layout_height="26dp"
+                android:layout_width="34dp"
+                android:layout_height="18dp"
                 android:background="@drawable/hm_widget_play_pill"
                 android:gravity="center"
                 android:text="▶"
