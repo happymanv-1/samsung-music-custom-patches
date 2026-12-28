@@ -6,7 +6,6 @@ import app.morphe.patcher.patch.document
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.resourceFile
 import app.morphe.patcher.patch.resourcePatch
-import app.morphe.util.inputStreamFromBundledResource
 import app.template.patches.shared.Constants.SAMSUNG_MUSIC
 import org.w3c.dom.Element
 
@@ -23,6 +22,7 @@ private const val HOME_WIDGET_CONFIG_ACTIVITY =
  * APK being patched, not left in the extension module's AndroidManifest/res.
  */
 private object HomeScreenWidgetResourceFiles {
+    private val classLoader = HomeScreenWidgetResourceFiles::class.java.classLoader
     private val files = listOf(
         "layout/hm_widget_glass_pair_compact.xml",
         "layout/hm_widget_glass_pair_medium.xml",
@@ -38,8 +38,8 @@ private object HomeScreenWidgetResourceFiles {
 
     fun installIntoTargetApk() {
         for (relativePath in files) {
-            val bundledPath = "res/$relativePath"
-            val input = inputStreamFromBundledResource("homewidgets", bundledPath)
+            val bundledPath = "homewidgets/res/$relativePath"
+            val input = classLoader.getResourceAsStream(bundledPath)
                 ?: throw PatchException("Missing bundled Home Screen Widget resource: $bundledPath")
             val target = resourceFile("res/$relativePath", copy = false)
             target.parentFile.mkdirs()
