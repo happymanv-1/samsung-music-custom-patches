@@ -156,8 +156,8 @@ private fun findDirectChild(
 @Suppress("unused")
 val homeScreenWidgetsPatch = patch(
     name = "Home Screen Widgets",
-    description = "Adds three independently configurable home-screen widgets: Glass Pair, synchronized Lyrics Glass, and Vinyl Retro Glass.",
-    default = true
+    description = "EXPERIMENTAL — temporarily disabled by default until playback synchronization, action receiver registration, and launcher layout compatibility are validated.",
+    default = false
 ) {
     compatibleWith(SAMSUNG_MUSIC)
     dependsOn(homeScreenWidgetsManifestPatch)
