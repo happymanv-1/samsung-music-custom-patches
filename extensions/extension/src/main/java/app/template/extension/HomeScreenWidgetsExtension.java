@@ -829,9 +829,9 @@ public final class HomeScreenWidgetsExtension {
         if (options != null) {
             boolean landscape = context.getResources().getConfiguration().orientation
                 == Configuration.ORIENTATION_LANDSCAPE;
-            int widthKey = landscape ? AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH
+            String widthKey = landscape ? AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH
                 : AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH;
-            int heightKey = landscape ? AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT
+            String heightKey = landscape ? AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT
                 : AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT;
             int resolvedWidth = options.getInt(widthKey, 0);
             int resolvedHeight = options.getInt(heightKey, 0);
