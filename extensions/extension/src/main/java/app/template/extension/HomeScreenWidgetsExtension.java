@@ -101,6 +101,7 @@ public final class HomeScreenWidgetsExtension {
     private static volatile MediaController activeMediaController;
     private static volatile PlaybackState mediaPlaybackState;
     private static volatile String currentTrackKey = "";
+    private static volatile boolean widgetLyricsReady;
     private static boolean sessionPollScheduled;
     private static SharedPreferences observedPreferences;
     private static final SharedPreferences.OnSharedPreferenceChangeListener WIDGET_PREFS_LISTENER =
@@ -469,8 +470,13 @@ public final class HomeScreenWidgetsExtension {
         });
     }
 
-    public static void onLyricsLoaded(Object ignoredModel) {
-        MAIN.postDelayed(() -> updateAllFromAnyContext(ignoredModel), 140L);
+    public static void onLyricsLoaded(Object loadedModel) {
+        MAIN.post(() -> {
+            widgetLyricsReady = loadedModel != null;
+            Context context = AppContextHolder.get();
+            if (context != null) updateAllInternal(context);
+            else MAIN.postDelayed(() -> updateAllFromAnyContext(loadedModel), 140L);
+        });
     }
 
     /**
@@ -601,6 +607,7 @@ public final class HomeScreenWidgetsExtension {
             String nextTrackKey = firstNonEmpty(mediaId,
                 title + "|" + artist + "|" + nextDuration);
             boolean trackChanged = !nextTrackKey.equals(currentTrackKey);
+            if (trackChanged) widgetLyricsReady = false;
             currentTitle = title;
             currentArtist = artist;
             durationMs = nextDuration;
@@ -656,6 +663,7 @@ public final class HomeScreenWidgetsExtension {
         currentTitle = "Nothing playing";
         currentArtist = "Open Samsung Music to start playback";
         currentTrackKey = "";
+        widgetLyricsReady = false;
         durationMs = 0L;
         isPlaying = false;
         mediaPlaybackState = null;
@@ -783,7 +791,8 @@ public final class HomeScreenWidgetsExtension {
 
             if (type == TYPE_PAIR && layout == mediumLayout) {
                 String[] pairLyrics;
-                try { pairLyrics = InlineLyricsExtension.getHomeScreenWidgetLyrics(2); }
+                try { pairLyrics = widgetLyricsReady
+                    ? InlineLyricsExtension.getHomeScreenWidgetLyrics(2) : new String[0]; }
                 catch (Throwable ignored) { pairLyrics = new String[0]; }
                 String pairLine = "";
                 for (String line : pairLyrics) {
@@ -885,7 +894,8 @@ public final class HomeScreenWidgetsExtension {
     private static void setLyricsLineViews(RemoteViews views, Context context, int count) {
         String[] lines;
         try {
-            lines = InlineLyricsExtension.getHomeScreenWidgetLyrics(count);
+            lines = widgetLyricsReady
+                ? InlineLyricsExtension.getHomeScreenWidgetLyrics(count) : new String[0];
         } catch (Throwable error) {
             Log.w(TAG, "LYRICS_READ_FAILED", error);
             lines = new String[0];
