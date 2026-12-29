@@ -96,6 +96,7 @@ public final class HomeScreenWidgetsExtension {
     private static volatile long durationMs;
     private static volatile boolean isPlaying;
     private static volatile Bitmap artworkBitmap;
+    private static volatile boolean cachedTrackRestored;
     private static volatile int artworkAccent = Color.rgb(80, 104, 126);
     private static boolean tickerScheduled;
     private static volatile long rotationEpochMs;
@@ -629,6 +630,13 @@ public final class HomeScreenWidgetsExtension {
             currentArtist = artist;
             durationMs = nextDuration;
             currentTrackKey = nextTrackKey;
+            cachedTrackRestored = true;
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString("widget_current_title", title)
+                .putString("widget_current_artist", artist)
+                .putLong("widget_current_duration", nextDuration)
+                .putString("widget_current_track_key", nextTrackKey)
+                .apply();
 
             if (trackChanged || forceArtworkRefresh || artworkBitmap == null
                 || artworkBitmap.isRecycled()) {
@@ -652,6 +660,7 @@ public final class HomeScreenWidgetsExtension {
                 if (image == null || image.isRecycled()) image = placeholderArtwork();
                 artworkBitmap = scaleArtwork(image, 256);
                 artworkAccent = sampleAccent(artworkBitmap);
+                persistArtwork(context, artworkBitmap);
                 clearSurfaceCache();
                 Log.i(TAG, "MEDIA_METADATA_UPDATED track=" + nextTrackKey
                     + " artwork=" + (uri != null ? "uri-or-bitmap" : "bitmap-or-placeholder")
@@ -680,6 +689,7 @@ public final class HomeScreenWidgetsExtension {
         currentTitle = "Nothing playing";
         currentArtist = "Open Samsung Music to start playback";
         currentTrackKey = "";
+        cachedTrackRestored = true;
         durationMs = 0L;
         isPlaying = false;
         mediaPlaybackState = null;
@@ -691,7 +701,14 @@ public final class HomeScreenWidgetsExtension {
                 .remove("widget_current_title")
                 .remove("widget_current_artist")
                 .remove("widget_current_duration")
+                .remove("widget_current_track_key")
+                .remove("widget_lyrics_snapshot")
+                .remove("widget_lyrics_snapshot_track")
                 .apply();
+            File cachedArtwork = artworkCacheFile(context);
+            if (cachedArtwork.exists() && !cachedArtwork.delete()) {
+                Log.w(TAG, "Could not delete stale cached widget artwork");
+            }
         }
     }
 
@@ -1067,6 +1084,7 @@ public final class HomeScreenWidgetsExtension {
         if (context == null || action == null) return;
         Context appContext = context.getApplicationContext();
         AppContextHolder.set(appContext);
+        restoreCachedTrack(appContext);
 
         if (WidgetActionReceiver.ACTION_OPEN_PLAYER.equals(action)) {
             openMusic(appContext);
@@ -1252,9 +1270,80 @@ public final class HomeScreenWidgetsExtension {
     private static Bitmap getArtwork(Context context) {
         Bitmap value = artworkBitmap;
         if (value != null && !value.isRecycled()) return value;
+        if (context != null) {
+            value = loadPersistedArtwork(context);
+            if (value != null && !value.isRecycled()) {
+                artworkBitmap = value;
+                artworkAccent = sampleAccent(value);
+                return value;
+            }
+        }
         value = placeholderArtwork();
         artworkBitmap = value;
         return value;
+    }
+
+    private static void restoreCachedTrack(Context context) {
+        if (context == null || cachedTrackRestored) return;
+        cachedTrackRestored = true;
+        try {
+            SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            currentTitle = emptyFallback(
+                prefs.getString("widget_current_title", null), currentTitle
+            );
+            currentArtist = emptyFallback(
+                prefs.getString("widget_current_artist", null), currentArtist
+            );
+            durationMs = Math.max(0L, prefs.getLong("widget_current_duration", durationMs));
+            currentTrackKey = prefs.getString("widget_current_track_key", currentTrackKey);
+            Bitmap saved = loadPersistedArtwork(context);
+            if (saved != null && !saved.isRecycled()) {
+                artworkBitmap = saved;
+                artworkAccent = sampleAccent(saved);
+            }
+            Log.i(TAG, "RESTORED_CACHED_WIDGET_TRACK track=" + currentTrackKey
+                + " artwork=" + (artworkBitmap != null));
+        } catch (Throwable error) {
+            Log.w(TAG, "Could not restore cached widget track", error);
+        }
+    }
+
+    private static File artworkCacheFile(Context context) {
+        return new File(context.getCacheDir(), "happy_man_widget_album_art.png");
+    }
+
+    private static void persistArtwork(Context context, Bitmap bitmap) {
+        if (context == null || bitmap == null || bitmap.isRecycled()) return;
+        File temporary = new File(context.getCacheDir(), "happy_man_widget_album_art.tmp");
+        File target = artworkCacheFile(context);
+        try (FileOutputStream output = new FileOutputStream(temporary)) {
+            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
+                throw new IllegalStateException("Album-art PNG compression returned false");
+            }
+            output.flush();
+            if (target.exists() && !target.delete()) {
+                throw new IllegalStateException("Could not replace the previous artwork cache");
+            }
+            if (!temporary.renameTo(target)) {
+                throw new IllegalStateException("Could not atomically move artwork cache into place");
+            }
+        } catch (Throwable error) {
+            Log.w(TAG, "Could not persist widget album artwork", error);
+            if (temporary.exists()) temporary.delete();
+        }
+    }
+
+    private static Bitmap loadPersistedArtwork(Context context) {
+        if (context == null) return null;
+        File file = artworkCacheFile(context);
+        if (!file.isFile() || file.length() <= 0L) return null;
+        try {
+            Bitmap decoded = BitmapFactory.decodeFile(file.getAbsolutePath());
+            return decoded == null ? null : scaleArtwork(decoded, 256);
+        } catch (Throwable error) {
+            Log.w(TAG, "Could not load persisted widget artwork", error);
+            return null;
+        }
     }
 
     private static Bitmap placeholderArtwork() {
@@ -1768,6 +1857,7 @@ public final class HomeScreenWidgetsExtension {
     public static void registerContext(Context context) {
         if (context == null) return;
         AppContextHolder.set(context);
+        restoreCachedTrack(context);
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         if (observedPreferences != prefs) {
             observedPreferences = prefs;
