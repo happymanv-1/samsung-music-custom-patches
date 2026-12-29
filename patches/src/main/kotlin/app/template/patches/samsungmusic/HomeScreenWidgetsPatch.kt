@@ -125,6 +125,21 @@ private val homeScreenWidgetsManifestPatch = resourcePatch {
             actionReceiver.setAttribute("android:name", actionReceiverClass)
             actionReceiver.setAttribute("android:exported", "false")
 
+            // The progress view launches this internal Activity from a user tap.
+            // It hosts a real SeekBar because launcher RemoteViews cannot forward
+            // continuous drag coordinates to the target app.
+            val seekActivityClass =
+                "org.ungoogled.samsungmusic.widget.WidgetSeekActivity"
+            val seekActivity = findDirectChild(
+                application, "activity", seekActivityClass
+            ) ?: manifest.createElement("activity").also(application::appendChild)
+            seekActivity.setAttribute("android:name", seekActivityClass)
+            seekActivity.setAttribute("android:exported", "false")
+            seekActivity.setAttribute(
+                "android:theme", "@android:style/Theme.Material.Dialog.Alert"
+            )
+            seekActivity.setAttribute("android:excludeFromRecents", "true")
+
         }
     }
 }
