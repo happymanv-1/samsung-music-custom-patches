@@ -42,6 +42,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
 import android.util.Log;
+import android.util.Base64;
 import android.util.TypedValue;
 import android.widget.Toast;
 
@@ -101,7 +102,7 @@ public final class HomeScreenWidgetsExtension {
     private static volatile MediaController activeMediaController;
     private static volatile PlaybackState mediaPlaybackState;
     private static volatile String currentTrackKey = "";
-    private static volatile boolean widgetLyricsReady;
+    private static volatile String lastPersistedLyricsSignature = "";
     private static volatile boolean widgetPreviewsAttempted;
     private static boolean sessionPollScheduled;
     private static SharedPreferences observedPreferences;
@@ -196,8 +197,8 @@ public final class HomeScreenWidgetsExtension {
             .setTitle("Home Screen Widgets")
             .setItems(new String[] {
                 "Samsung Glass Pair  ·  4×1 / 4×2",
-                "Lyrics Glass Widget  ·  4×3 / 4×4",
-                "Vinyl Retro Glass  ·  3×3 / 4×3"
+                "Lyrics Glass Widget  ·  4×2",
+                "Vinyl Retro Glass  ·  4×2"
             }, (dialog, which) -> showWidgetSettings(context, which + 1))
             .setNegativeButton("Close", null)
             .show();
@@ -259,6 +260,7 @@ public final class HomeScreenWidgetsExtension {
         SeekBar textSize = null;
         RadioGroup lineCountGroup = null;
         Switch rotationSwitch = null;
+        Switch albumBackgroundSwitch = null;
 
         if (type == TYPE_LYRICS) {
             TextView lineLabel = label(context, "Lyrics line count");
@@ -289,6 +291,18 @@ public final class HomeScreenWidgetsExtension {
             content.addView(textSize);
             textSize.setOnSeekBarChangeListener(simpleListener(value ->
                 textSizeLabel.setText("Lyrics text size  ·  " + (value + 11) + " sp")));
+
+            albumBackgroundSwitch = new Switch(context);
+            albumBackgroundSwitch.setText("Use blurred album artwork as background");
+            albumBackgroundSwitch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            albumBackgroundSwitch.setChecked(prefs.getBoolean(key(type, "art_background"), false));
+            albumBackgroundSwitch.setPadding(0, dp(context, 12), 0, 0);
+            content.addView(albumBackgroundSwitch);
+            TextView backdropHint = label(context,
+                "Applies a softly blurred, darkened version of the current cover behind the lyrics.");
+            backdropHint.setTextSize(11);
+            backdropHint.setAlpha(0.72f);
+            content.addView(backdropHint);
         } else if (type == TYPE_VINYL) {
             LinearLayout row = new LinearLayout(context);
             row.setGravity(Gravity.CENTER_VERTICAL);
@@ -309,6 +323,7 @@ public final class HomeScreenWidgetsExtension {
         final SeekBar textSizeControl = textSize;
         final RadioGroup linesControl = lineCountGroup;
         final Switch rotationControl = rotationSwitch;
+        final Switch albumBackgroundControl = albumBackgroundSwitch;
         AlertDialog dialog = new AlertDialog.Builder(context)
             .setTitle(title(type))
             .setView(content)
@@ -320,10 +335,12 @@ public final class HomeScreenWidgetsExtension {
                     .putInt(radiusKey, radius.getProgress() + 8)
                     .putInt(opacityKey, opacity.getProgress());
                 if (type == TYPE_LYRICS) {
-                    int lines = selectedRadioValue(linesControl, 3);
+                    int lines = selectedRadioValue(linesControl, 2);
                     int size = textSizeControl == null ? 16 : textSizeControl.getProgress() + 11;
                     editor.putInt(key(type, "lines"), lines)
-                        .putInt(key(type, "text_size"), size);
+                        .putInt(key(type, "text_size"), size)
+                        .putBoolean(key(type, "art_background"),
+                            albumBackgroundControl != null && albumBackgroundControl.isChecked());
                 } else if (type == TYPE_VINYL && rotationControl != null) {
                     editor.putBoolean(key(type, "rotation"), rotationControl.isChecked());
                 }
@@ -473,8 +490,8 @@ public final class HomeScreenWidgetsExtension {
 
     public static void onLyricsLoaded(Object loadedModel) {
         MAIN.post(() -> {
-            widgetLyricsReady = loadedModel != null;
             Context context = AppContextHolder.get();
+            Log.i(TAG, "LYRICS_MODEL_UPDATED available=" + (loadedModel != null));
             if (context != null) updateAllInternal(context);
             else MAIN.postDelayed(() -> updateAllFromAnyContext(loadedModel), 140L);
         });
@@ -608,7 +625,6 @@ public final class HomeScreenWidgetsExtension {
             String nextTrackKey = firstNonEmpty(mediaId,
                 title + "|" + artist + "|" + nextDuration);
             boolean trackChanged = !nextTrackKey.equals(currentTrackKey);
-            if (trackChanged) widgetLyricsReady = false;
             currentTitle = title;
             currentArtist = artist;
             durationMs = nextDuration;
@@ -664,7 +680,6 @@ public final class HomeScreenWidgetsExtension {
         currentTitle = "Nothing playing";
         currentArtist = "Open Samsung Music to start playback";
         currentTrackKey = "";
-        widgetLyricsReady = false;
         durationMs = 0L;
         isPlaying = false;
         mediaPlaybackState = null;
@@ -748,17 +763,21 @@ public final class HomeScreenWidgetsExtension {
             RemoteViews views = new RemoteViews(context.getPackageName(), layout);
             SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
             String theme = prefs.getString(key(type, "theme"), themes(type)[0]);
-            int requestedRadius = clamp(prefs.getInt(key(type, "radius"),
-                type == TYPE_PAIR ? 24 : 28), 8, 32);
+            int requestedRadius = clamp(prefs.getInt(key(type, "radius"), 28), 8, 32);
             int radius = Math.max(4, Math.min(requestedRadius, Math.min(widthDp, heightDp) / 2));
             int opacity = clamp(prefs.getInt(key(type, "opacity"),
                 type == TYPE_PAIR ? 65 : type == TYPE_LYRICS ? 75 : 70), 0, 100);
-            boolean light = isLightTheme(theme);
+            boolean artworkBackground = type == TYPE_LYRICS
+                && prefs.getBoolean(key(TYPE_LYRICS, "art_background"), false);
+            boolean light = !artworkBackground && isLightTheme(theme);
             int primaryText = light ? Color.rgb(29, 31, 35) : Color.WHITE;
             int secondaryText = light ? Color.rgb(74, 77, 82) : Color.rgb(206, 211, 220);
 
-            views.setImageViewBitmap(resourceId(context, "id", "widget_background"),
-                createSurface(context, type, theme, radius, opacity, widthDp, heightDp));
+            Bitmap cover = getArtwork(context);
+            Bitmap background = artworkBackground
+                ? createArtworkBackdrop(context, cover, widthDp, heightDp, radius, opacity)
+                : createSurface(context, type, theme, radius, opacity, widthDp, heightDp);
+            views.setImageViewBitmap(resourceId(context, "id", "widget_background"), background);
             int extraInset = Math.max(0, requestedRadius - 18);
             int baseHorizontal = type == TYPE_LYRICS ? 11 : type == TYPE_VINYL ? 9 : 8;
             int baseVertical = type == TYPE_PAIR ? 5 : 8;
@@ -770,7 +789,6 @@ public final class HomeScreenWidgetsExtension {
             views.setViewPadding(resourceId(context, "id", "widget_content"),
                 horizontalInset, verticalInset, horizontalInset, verticalInset);
 
-            Bitmap cover = getArtwork(context);
             if (type == TYPE_VINYL) {
                 views.setImageViewBitmap(resourceId(context, "id", "vinyl_artwork"),
                     circularCrop(cover, 144));
@@ -782,19 +800,22 @@ public final class HomeScreenWidgetsExtension {
             setTextColors(views, context, primaryText, secondaryText);
             setProgress(views, context);
 
-            setAction(views, context, id, resourceId(context, "id", "widget_prev"),
+            setAction(views, context, id, type, resourceId(context, "id", "widget_prev"),
                 WidgetActionReceiver.ACTION_PREVIOUS);
-            setAction(views, context, id, resourceId(context, "id", "widget_play"),
+            setAction(views, context, id, type, resourceId(context, "id", "widget_play"),
                 WidgetActionReceiver.ACTION_PLAY_PAUSE);
-            setAction(views, context, id, resourceId(context, "id", "widget_next"),
+            setAction(views, context, id, type, resourceId(context, "id", "widget_next"),
                 WidgetActionReceiver.ACTION_NEXT);
+            if (!(type == TYPE_PAIR && layout == compactLayout)) {
+                setAction(views, context, id, type, resourceId(context, "id", "widget_seek_back"),
+                    WidgetActionReceiver.ACTION_SEEK_BACK);
+                setAction(views, context, id, type, resourceId(context, "id", "widget_seek_forward"),
+                    WidgetActionReceiver.ACTION_SEEK_FORWARD);
+            }
             views.setTextViewText(resourceId(context, "id", "widget_play"), isPlaying ? "Ⅱ" : "▶");
 
             if (type == TYPE_PAIR && layout == mediumLayout) {
-                String[] pairLyrics;
-                try { pairLyrics = widgetLyricsReady
-                    ? InlineLyricsExtension.getHomeScreenWidgetLyrics(2) : new String[0]; }
-                catch (Throwable ignored) { pairLyrics = new String[0]; }
+                String[] pairLyrics = getWidgetLyrics(context, 2);
                 String pairLine = "";
                 for (String line : pairLyrics) {
                     if (line == null || line.isEmpty()) continue;
@@ -892,15 +913,73 @@ public final class HomeScreenWidgetsExtension {
         } catch (Throwable ignored) {}
     }
 
-    private static void setLyricsLineViews(RemoteViews views, Context context, int count) {
-        String[] lines;
+    private static String[] getWidgetLyrics(Context context, int count) {
         try {
-            lines = widgetLyricsReady
-                ? InlineLyricsExtension.getHomeScreenWidgetLyrics(count) : new String[0];
+            String[] live = InlineLyricsExtension.getHomeScreenWidgetLyrics(count);
+            if (live != null && live.length > 0) {
+                persistWidgetLyrics(context, live);
+                return live;
+            }
         } catch (Throwable error) {
-            Log.w(TAG, "LYRICS_READ_FAILED", error);
-            lines = new String[0];
+            Log.w(TAG, "LYRICS_READ_FAILED; checking last parsed snapshot", error);
         }
+        return readPersistedWidgetLyrics(context, count);
+    }
+
+    /**
+     * Keeps the most recently synchronized display window across process death.
+     * Live lyrics always win; the persisted snapshot is only a cold-process fallback.
+     */
+    private static void persistWidgetLyrics(Context context, String[] lines) {
+        if (context == null || lines == null || lines.length == 0) return;
+        try {
+            StringBuilder encoded = new StringBuilder();
+            for (String line : lines) {
+                if (line == null) continue;
+                if (encoded.length() > 0) encoded.append(',');
+                encoded.append(Base64.encodeToString(
+                    line.getBytes(java.nio.charset.StandardCharsets.UTF_8), Base64.NO_WRAP));
+            }
+            String track = currentTrackKey == null ? "" : currentTrackKey;
+            String value = encoded.toString();
+            String signature = track + "|" + value;
+            if (signature.equals(lastPersistedLyricsSignature)) return;
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString("widget_lyrics_snapshot_track", track)
+                .putString("widget_lyrics_snapshot", value)
+                .apply();
+            lastPersistedLyricsSignature = signature;
+        } catch (Throwable error) {
+            Log.w(TAG, "Could not cache the latest widget lyric window", error);
+        }
+    }
+
+    private static String[] readPersistedWidgetLyrics(Context context, int count) {
+        if (context == null) return new String[0];
+        try {
+            SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            String storedTrack = prefs.getString("widget_lyrics_snapshot_track", "");
+            String activeTrack = currentTrackKey == null ? "" : currentTrackKey;
+            if (!activeTrack.isEmpty() && !activeTrack.equals(storedTrack)) return new String[0];
+            String stored = prefs.getString("widget_lyrics_snapshot", "");
+            if (stored.isEmpty()) return new String[0];
+            String[] parts = stored.split(",", -1);
+            ArrayList<String> decoded = new ArrayList<>();
+            for (String part : parts) {
+                if (part.isEmpty()) continue;
+                byte[] bytes = Base64.decode(part, Base64.NO_WRAP);
+                decoded.add(new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
+                if (decoded.size() >= Math.max(2, Math.min(4, count))) break;
+            }
+            return decoded.toArray(new String[0]);
+        } catch (Throwable error) {
+            Log.w(TAG, "Could not restore cached widget lyrics", error);
+            return new String[0];
+        }
+    }
+
+    private static void setLyricsLineViews(RemoteViews views, Context context, int count) {
+        String[] lines = getWidgetLyrics(context, count);
         int[] ids = {
             resourceId(context, "id", "widget_lyric_1"),
             resourceId(context, "id", "widget_lyric_2"),
@@ -933,12 +1012,19 @@ public final class HomeScreenWidgetsExtension {
         }
     }
 
-    private static void setAction(RemoteViews views, Context context, int widgetId, int viewId, String action) {
+    private static void setAction(
+        RemoteViews views, Context context, int widgetId, int widgetType, int viewId, String action
+    ) {
         Intent intent = new Intent(context, WidgetActionReceiver.class);
         intent.setPackage(context.getPackageName());
-        intent.setAction("org.ungoogled.samsungmusic.widget." + action);
+        intent.setAction("org.ungoogled.samsungmusic.widget.ACTION."
+            + widgetId + "." + widgetType + "." + viewId + "." + action);
+        intent.setData(Uri.parse("happyman-widget://action/" + widgetId + "/"
+            + widgetType + "/" + viewId + "/" + action));
         intent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId);
-        int requestCode = widgetId * 31 + action.hashCode();
+        intent.putExtra(WidgetActionReceiver.EXTRA_WIDGET_ACTION, action);
+        intent.putExtra(WidgetActionReceiver.EXTRA_WIDGET_TYPE, widgetType);
+        int requestCode = ((widgetId * 31) + widgetType) * 31 + viewId;
         PendingIntent pending = PendingIntent.getBroadcast(context, requestCode, intent,
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         views.setOnClickPendingIntent(viewId, pending);
@@ -946,6 +1032,20 @@ public final class HomeScreenWidgetsExtension {
 
     private static void setOpenPlayer(RemoteViews views, Context context, int widgetId, int type) {
         try {
+            MediaController controller = activeMediaController;
+            PendingIntent sessionActivity = controller != null
+                && MUSIC_PACKAGE.equals(controller.getPackageName())
+                ? controller.getSessionActivity() : null;
+            if (sessionActivity != null) {
+                // Samsung Music owns this PendingIntent and points it at its actual
+                // Now Playing destination; this avoids guessing an obfuscated Activity.
+                views.setOnClickPendingIntent(resourceId(context, "id", "widget_root"),
+                    sessionActivity);
+                views.setOnClickPendingIntent(resourceId(context, "id", "widget_title"),
+                    sessionActivity);
+                return;
+            }
+
             Intent intent = context.getPackageManager().getLaunchIntentForPackage(MUSIC_PACKAGE);
             if (intent == null) return;
             intent.setPackage(MUSIC_PACKAGE);
@@ -965,16 +1065,50 @@ public final class HomeScreenWidgetsExtension {
 
     public static void handleWidgetAction(Context context, String action) {
         if (context == null || action == null) return;
+        Context appContext = context.getApplicationContext();
+        AppContextHolder.set(appContext);
+
         if (WidgetActionReceiver.ACTION_OPEN_PLAYER.equals(action)) {
-            openMusic(context);
+            openMusic(appContext);
             return;
         }
 
+        // A widget PendingIntent cold-starts this process after Android reclaims it.
+        // Reconnect to our own session before dispatch; API 37 supports package-scoped
+        // session discovery, while older releases use AudioManager's media-key route.
         MediaController controller = activeMediaController;
         if (controller == null && Build.VERSION.SDK_INT >= 37) {
-            refreshOwnMediaSession(context);
+            refreshOwnMediaSession(appContext);
             controller = activeMediaController;
         }
+
+        if (WidgetActionReceiver.ACTION_SEEK_BACK.equals(action)
+            || WidgetActionReceiver.ACTION_SEEK_FORWARD.equals(action)) {
+            boolean backward = WidgetActionReceiver.ACTION_SEEK_BACK.equals(action);
+            if (controller != null && MUSIC_PACKAGE.equals(controller.getPackageName())) {
+                try {
+                    PlaybackState state = controller.getPlaybackState();
+                    long duration = durationMs > 0L ? durationMs : readDuration();
+                    long position = readPosition();
+                    long target = position + (backward ? -10_000L : 10_000L);
+                    target = Math.max(0L, duration > 0L ? Math.min(duration, target) : target);
+                    if (state != null
+                        && (state.getActions() & PlaybackState.ACTION_SEEK_TO) != 0L) {
+                        controller.getTransportControls().seekTo(target);
+                        Log.i(TAG, "MEDIA_SESSION_SEEK targetMs=" + target);
+                        scheduleWidgetRefresh(appContext, 180L);
+                        return;
+                    }
+                } catch (Throwable error) {
+                    Log.w(TAG, "MEDIA_SESSION_SEEK_FAILED; falling back to media key", error);
+                }
+            }
+            dispatchMediaKey(appContext, backward
+                ? KeyEvent.KEYCODE_MEDIA_REWIND : KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, action);
+            scheduleWidgetRefresh(appContext, 250L);
+            return;
+        }
+
         if (controller != null && MUSIC_PACKAGE.equals(controller.getPackageName())) {
             try {
                 MediaController.TransportControls controls = controller.getTransportControls();
@@ -989,10 +1123,7 @@ public final class HomeScreenWidgetsExtension {
                     return;
                 }
                 Log.i(TAG, "MEDIA_SESSION_ACTION action=" + action);
-                MAIN.postDelayed(() -> {
-                    refreshOwnMediaSession(context);
-                    updateAllInternal(context);
-                }, 180L);
+                scheduleWidgetRefresh(appContext, 180L);
                 return;
             } catch (Throwable error) {
                 Log.w(TAG, "MEDIA_SESSION_ACTION_FAILED; falling back to media key", error);
@@ -1004,7 +1135,11 @@ public final class HomeScreenWidgetsExtension {
         else if (WidgetActionReceiver.ACTION_NEXT.equals(action)) keyCode = KeyEvent.KEYCODE_MEDIA_NEXT;
         else if (WidgetActionReceiver.ACTION_PLAY_PAUSE.equals(action)) keyCode = KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;
         else return;
+        dispatchMediaKey(appContext, keyCode, action);
+        scheduleWidgetRefresh(appContext, 250L);
+    }
 
+    private static void dispatchMediaKey(Context context, int keyCode, String action) {
         try {
             AudioManager audio = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
             if (audio == null) {
@@ -1015,13 +1150,18 @@ public final class HomeScreenWidgetsExtension {
             audio.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0));
             audio.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0));
             Log.i(TAG, "MEDIA_KEY_FALLBACK action=" + action);
-            MAIN.postDelayed(() -> {
-                if (Build.VERSION.SDK_INT >= 37) refreshOwnMediaSession(context);
-                updateAllInternal(context);
-            }, 250L);
         } catch (Throwable error) {
-            Log.e(TAG, "Media key dispatch failed", error);
+            Log.e(TAG, "Media key dispatch failed action=" + action, error);
         }
+    }
+
+    private static void scheduleWidgetRefresh(Context context, long delayMs) {
+        MAIN.postDelayed(() -> {
+            if (Build.VERSION.SDK_INT >= 37) refreshOwnMediaSession(context);
+            updateAllInternal(context);
+            startTickerIfNeeded(context);
+            startMediaSessionPolling(context);
+        }, delayMs);
     }
 
     private static void openMusic(Context context) {
@@ -1208,6 +1348,121 @@ public final class HomeScreenWidgetsExtension {
             SURFACE_CACHE.put(cacheKey, bitmap);
             return bitmap;
         }
+    }
+
+    /**
+     * Creates a cached, low-resolution blurred cover backdrop for the Lyrics widget.
+     * RemoteViews receives a plain Bitmap; no custom launcher-side views or API-specific
+     * blur effects are required.
+     */
+    private static Bitmap createArtworkBackdrop(
+        Context context, Bitmap source, int widthDp, int heightDp, int radiusDp, int opacity
+    ) {
+        int widthPx = Math.max(1, Math.min(1200, dp(context, widthDp)));
+        int heightPx = Math.max(1, Math.min(700, dp(context, heightDp)));
+        int radiusPx = dp(context, Math.max(0, radiusDp));
+        String cacheKey = "lyrics-art|" + currentTrackKey + "|" + widthPx + "x" + heightPx
+            + "|" + radiusPx + "|" + opacity + "|" + artworkAccent;
+        synchronized (SURFACE_CACHE) {
+            Bitmap cached = SURFACE_CACHE.get(cacheKey);
+            if (cached != null && !cached.isRecycled()) return cached;
+        }
+
+        Bitmap safe = source == null || source.isRecycled() ? placeholderArtwork() : source;
+        int blurWidth = Math.max(48, Math.min(256, widthPx / 3));
+        int blurHeight = Math.max(32, Math.min(160, heightPx / 3));
+        Bitmap lowRes = Bitmap.createBitmap(blurWidth, blurHeight, Bitmap.Config.ARGB_8888);
+        Canvas lowCanvas = new Canvas(lowRes);
+        BitmapShader shader = new BitmapShader(
+            safe, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP
+        );
+        float scale = Math.max(
+            blurWidth / (float) safe.getWidth(), blurHeight / (float) safe.getHeight()
+        );
+        android.graphics.Matrix matrix = new android.graphics.Matrix();
+        matrix.setScale(scale, scale);
+        matrix.postTranslate(
+            (blurWidth - safe.getWidth() * scale) / 2f,
+            (blurHeight - safe.getHeight() * scale) / 2f
+        );
+        shader.setLocalMatrix(matrix);
+        Paint coverPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        coverPaint.setShader(shader);
+        lowCanvas.drawRect(0, 0, blurWidth, blurHeight, coverPaint);
+
+        Bitmap blurred = boxBlur(lowRes, Math.max(4, Math.min(12, Math.min(blurWidth, blurHeight) / 6)));
+        lowRes.recycle();
+
+        Bitmap result = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(result);
+        RectF bounds = new RectF(0, 0, widthPx, heightPx);
+        android.graphics.Path clip = new android.graphics.Path();
+        clip.addRoundRect(bounds, radiusPx, radiusPx, android.graphics.Path.Direction.CW);
+        canvas.save();
+        canvas.clipPath(clip);
+        Paint imagePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        canvas.drawBitmap(blurred, null, bounds, imagePaint);
+        blurred.recycle();
+
+        Paint tint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        tint.setColor(Color.argb(28, Color.red(artworkAccent),
+            Color.green(artworkAccent), Color.blue(artworkAccent)));
+        canvas.drawRect(bounds, tint);
+
+        Paint shade = new Paint(Paint.ANTI_ALIAS_FLAG);
+        int shadeAlpha = clamp(92 + Math.round(opacity * 1.25f), 92, 220);
+        shade.setColor(Color.argb(shadeAlpha, 5, 8, 14));
+        canvas.drawRoundRect(bounds, radiusPx, radiusPx, shade);
+        canvas.restore();
+
+        synchronized (SURFACE_CACHE) {
+            if (SURFACE_CACHE.size() > 18) clearSurfaceCache();
+            SURFACE_CACHE.put(cacheKey, result);
+        }
+        return result;
+    }
+
+    /** Two-pass box blur on a small bitmap; work is cached per track and widget size. */
+    private static Bitmap boxBlur(Bitmap source, int radius) {
+        int width = source.getWidth();
+        int height = source.getHeight();
+        int length = width * height;
+        int[] input = new int[length];
+        int[] horizontal = new int[length];
+        int[] output = new int[length];
+        source.getPixels(input, 0, width, 0, 0, width, height);
+
+        int window = radius * 2 + 1;
+        for (int y = 0; y < height; y++) {
+            int row = y * width;
+            for (int x = 0; x < width; x++) {
+                long a = 0L, r = 0L, g = 0L, b = 0L;
+                for (int k = -radius; k <= radius; k++) {
+                    int color = input[row + clamp(x + k, 0, width - 1)];
+                    a += Color.alpha(color); r += Color.red(color);
+                    g += Color.green(color); b += Color.blue(color);
+                }
+                horizontal[row + x] = Color.argb((int) (a / window), (int) (r / window),
+                    (int) (g / window), (int) (b / window));
+            }
+        }
+
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                long a = 0L, r = 0L, g = 0L, b = 0L;
+                for (int k = -radius; k <= radius; k++) {
+                    int color = horizontal[clamp(y + k, 0, height - 1) * width + x];
+                    a += Color.alpha(color); r += Color.red(color);
+                    g += Color.green(color); b += Color.blue(color);
+                }
+                output[y * width + x] = Color.argb((int) (a / window), (int) (r / window),
+                    (int) (g / window), (int) (b / window));
+            }
+        }
+
+        Bitmap blurred = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        blurred.setPixels(output, 0, width, 0, 0, width, height);
+        return blurred;
     }
 
     private static int surfaceColor(int type, String theme) {
@@ -1453,18 +1708,22 @@ public final class HomeScreenWidgetsExtension {
             String layoutName = type == TYPE_PAIR ? "hm_widget_glass_pair_compact"
                 : type == TYPE_LYRICS ? "hm_widget_lyrics_glass" : "hm_widget_vinyl_glass";
             int layout = resourceId(context, "layout", layoutName);
-            int width = type == TYPE_PAIR ? 250 : 260;
-            int height = type == TYPE_PAIR ? 56 : 180;
+            int width = 250;
+            int height = type == TYPE_PAIR ? 56 : 126;
             RemoteViews preview = new RemoteViews(context.getPackageName(), layout);
             SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
             String theme = prefs.getString(key(type, "theme"), themes(type)[0]);
-            int radius = clamp(prefs.getInt(key(type, "radius"),
-                type == TYPE_PAIR ? 24 : 28), 8, 32);
+            int radius = clamp(prefs.getInt(key(type, "radius"), 28), 8, 32);
             int opacity = clamp(prefs.getInt(key(type, "opacity"),
                 type == TYPE_PAIR ? 65 : type == TYPE_LYRICS ? 75 : 70), 0, 100);
-            preview.setImageViewBitmap(resourceId(context, "id", "widget_background"),
-                createSurface(context, type, theme, radius, opacity, width, height));
             Bitmap cover = getArtwork(context);
+            boolean artworkBackground = type == TYPE_LYRICS
+                && prefs.getBoolean(key(TYPE_LYRICS, "art_background"), false);
+            Bitmap previewBackground = artworkBackground
+                ? createArtworkBackdrop(context, cover, width, height, radius, opacity)
+                : createSurface(context, type, theme, radius, opacity, width, height);
+            preview.setImageViewBitmap(resourceId(context, "id", "widget_background"),
+                previewBackground);
             if (type == TYPE_VINYL) {
                 preview.setImageViewBitmap(resourceId(context, "id", "vinyl_artwork"),
                     circularCrop(cover, 144));
