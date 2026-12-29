@@ -1031,21 +1031,35 @@ public final class InlineLyricsExtension {
             if (count <= 0) return new String[0];
 
             int activeIndex = -1;
-            Object syncedValue = invoke(model, "I", new Class<?>[]{});
-            boolean synced = !(syncedValue instanceof Boolean)
-                || ((Boolean) syncedValue).booleanValue();
+            boolean synced = true;
+            try {
+                Object syncedValue = invoke(model, "I", new Class<?>[]{});
+                synced = !(syncedValue instanceof Boolean)
+                    || ((Boolean) syncedValue).booleanValue();
+            } catch (Throwable error) {
+                // A missing sync-state accessor must not hide otherwise readable lyric rows.
+                Log.w(TAG, "Could not read lyric sync flag; displaying parsed rows", error);
+            }
 
             if (synced) {
                 Object controller = activeFullPlayerController.get();
                 if (controller == null) controller = homeWidgetLyricsController;
                 if (controller != null) {
-                    Object lyricsController = readField(controller, "s");
-                    Object positionHelper = readField(lyricsController, "p");
-                    Object timingModel = readField(positionHelper, "b");
-                    long position = readPlayerPositionMs();
-                    activeIndex = ((Number) invoke(
-                        timingModel, "u0", new Class<?>[]{long.class}, position
-                    )).intValue();
+                    try {
+                        Object lyricsController = readField(controller, "s");
+                        Object positionHelper = readField(lyricsController, "p");
+                        Object timingModel = readField(positionHelper, "b");
+                        long position = readPlayerPositionMs();
+                        activeIndex = ((Number) invoke(
+                            timingModel, "u0", new Class<?>[]{long.class}, position
+                        )).intValue();
+                    } catch (Throwable error) {
+                        // Timing/controller state can temporarily be unavailable while the
+                        // player view is detached. Still return the parsed lyrics, starting
+                        // at the beginning, instead of reporting a false "no lyrics" state.
+                        Log.w(TAG, "Could not resolve active widget lyric line; using row fallback",
+                            error);
+                    }
                 }
             }
 
