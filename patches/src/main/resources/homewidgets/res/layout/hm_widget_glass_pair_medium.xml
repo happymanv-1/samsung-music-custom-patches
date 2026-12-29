@@ -87,15 +87,7 @@
                 android:textColor="#BFC7D2"
                 android:textSize="8sp" />
 
-            <TextView
-                android:id="@+id/widget_seek_back"
-                android:layout_width="28dp"
-                android:layout_height="22dp"
-                android:background="@drawable/hm_widget_badge"
-                android:gravity="center"
-                android:text="−10"
-                android:textColor="#E9EDF3"
-                android:textSize="8sp" />
+            
 
             <ProgressBar
                 android:id="@+id/widget_progress"
@@ -110,15 +102,7 @@
                 android:progressTint="#FFFFFFFF"
                 android:progressBackgroundTint="#55FFFFFF" />
 
-            <TextView
-                android:id="@+id/widget_seek_forward"
-                android:layout_width="28dp"
-                android:layout_height="22dp"
-                android:background="@drawable/hm_widget_badge"
-                android:gravity="center"
-                android:text="+10"
-                android:textColor="#E9EDF3"
-                android:textSize="8sp" />
+            
 
             <TextView
                 android:id="@+id/widget_time_duration"
