@@ -42,7 +42,7 @@
                 android:paddingStart="8dp"
                 android:paddingEnd="4dp">
 
-                <TextView
+<TextView
                     android:id="@+id/widget_title"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -53,7 +53,7 @@
                     android:textSize="12sp"
                     android:textStyle="bold" />
 
-                <TextView
+<TextView
                     android:id="@+id/widget_artist"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -64,7 +64,7 @@
                     android:textSize="10sp" />
             </LinearLayout>
 
-            <TextView
+<TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="@drawable/hm_widget_badge"
@@ -84,10 +84,10 @@
             android:layout_weight="1"
             android:gravity="center_vertical"
             android:orientation="vertical"
-            android:paddingTop="2dp"
-            android:paddingBottom="2dp">
+            android:paddingTop="0dp"
+            android:paddingBottom="0dp">
 
-            <TextView
+<TextView
                 android:id="@+id/widget_lyric_1"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -100,7 +100,7 @@
                 android:gravity="center_vertical"
  />
 
-            <TextView
+<TextView
                 android:id="@+id/widget_lyric_2"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -114,7 +114,7 @@
                 android:gravity="center_vertical"
  />
 
-            <TextView
+<TextView
                 android:id="@+id/widget_lyric_3"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -127,7 +127,7 @@
                 android:gravity="center_vertical"
  />
 
-            <TextView
+<TextView
                 android:id="@+id/widget_lyric_4"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -147,7 +147,7 @@
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <TextView
+<TextView
                 android:id="@+id/widget_time_position"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -155,9 +155,8 @@
                 android:textColor="#C5CBD5"
                 android:textSize="8sp" />
 
-            
 
-            <ProgressBar
+<ProgressBar
                 android:id="@+id/widget_progress"
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="0dp"
@@ -170,9 +169,8 @@
                 android:progressTint="#FFFFFFFF"
                 android:progressBackgroundTint="#55FFFFFF" />
 
-            
 
-            <TextView
+<TextView
                 android:id="@+id/widget_time_duration"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -188,7 +186,7 @@
             android:gravity="center"
             android:orientation="horizontal">
 
-            <TextView
+<TextView
                 android:id="@+id/widget_prev"
                 android:layout_width="48dp"
                 android:layout_height="match_parent"
@@ -197,7 +195,7 @@
                 android:textColor="#FFFFFFFF"
                 android:textSize="14sp" />
 
-            <TextView
+<TextView
                 android:id="@+id/widget_play"
                 android:layout_width="34dp"
                 android:layout_height="20dp"
@@ -208,7 +206,7 @@
                 android:textSize="15sp"
                 android:textStyle="bold" />
 
-            <TextView
+<TextView
                 android:id="@+id/widget_next"
                 android:layout_width="56dp"
                 android:layout_height="match_parent"
