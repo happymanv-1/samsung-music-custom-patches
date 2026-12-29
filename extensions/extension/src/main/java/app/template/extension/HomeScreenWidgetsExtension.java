@@ -847,6 +847,8 @@ public final class HomeScreenWidgetsExtension {
             views.setTextViewText(resourceId(context, "id", "widget_artist"), currentArtist);
             setTextColors(views, context, primaryText, secondaryText);
             setProgress(views, context);
+            setSeekControl(views, context, id, type,
+                resourceId(context, "id", "widget_progress"));
 
             setAction(views, context, id, type, resourceId(context, "id", "widget_prev"),
                 WidgetActionReceiver.ACTION_PREVIOUS);
@@ -1071,6 +1073,23 @@ public final class HomeScreenWidgetsExtension {
             + " heightDp=" + widgetHeightDp);
     }
 
+    private static void setSeekControl(
+        RemoteViews views, Context context, int widgetId, int widgetType, int viewId
+    ) {
+        Intent intent = new Intent(context, WidgetSeekActivity.class);
+        intent.setPackage(context.getPackageName());
+        intent.setAction("org.ungoogled.samsungmusic.widget.SEEK."
+            + widgetId + "." + widgetType);
+        intent.setData(Uri.parse("happyman-widget://seek/" + widgetId + "/" + widgetType));
+        intent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId);
+        intent.putExtra(WidgetActionReceiver.EXTRA_WIDGET_TYPE, widgetType);
+        PendingIntent pending = PendingIntent.getActivity(
+            context, 0x51000000 + widgetId * 31 + widgetType, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+        views.setOnClickPendingIntent(viewId, pending);
+    }
+
     private static void setAction(
         RemoteViews views, Context context, int widgetId, int widgetType, int viewId, String action
     ) {
@@ -1121,6 +1140,59 @@ public final class HomeScreenWidgetsExtension {
     // ---------------------------------------------------------------------
     // Widget actions and refresh scheduling
     // ---------------------------------------------------------------------
+
+    /** Current playback duration used by the native seek surface. */
+    public static long getWidgetSeekDurationMs(Context context) {
+        if (context == null) return 0L;
+        Context appContext = context.getApplicationContext();
+        AppContextHolder.set(appContext);
+        restoreCachedTrack(appContext);
+        if (Build.VERSION.SDK_INT >= 37) refreshOwnMediaSession(appContext);
+        long duration = durationMs > 0L ? durationMs : readDuration();
+        return Math.max(0L, duration);
+    }
+
+    /** Current playback position used by the native seek surface. */
+    public static long getWidgetSeekPositionMs(Context context) {
+        if (context == null) return 0L;
+        Context appContext = context.getApplicationContext();
+        AppContextHolder.set(appContext);
+        if (Build.VERSION.SDK_INT >= 37) refreshOwnMediaSession(appContext);
+        return Math.max(0L, readPosition());
+    }
+
+    /** Applies a seek requested through the native seek surface. */
+    public static boolean seekFromWidgetActivity(Context context, long requestedPositionMs) {
+        if (context == null) return false;
+        Context appContext = context.getApplicationContext();
+        AppContextHolder.set(appContext);
+        restoreCachedTrack(appContext);
+        if (Build.VERSION.SDK_INT >= 37) refreshOwnMediaSession(appContext);
+
+        MediaController controller = activeMediaController;
+        if (controller == null || !MUSIC_PACKAGE.equals(controller.getPackageName())) {
+            Log.w(TAG, "WIDGET_SEEK_UNAVAILABLE no Samsung Music media session");
+            return false;
+        }
+
+        try {
+            PlaybackState state = controller.getPlaybackState();
+            if (state == null || (state.getActions() & PlaybackState.ACTION_SEEK_TO) == 0L) {
+                Log.w(TAG, "WIDGET_SEEK_UNAVAILABLE session does not expose ACTION_SEEK_TO");
+                return false;
+            }
+            long duration = durationMs > 0L ? durationMs : readDuration();
+            long target = Math.max(0L, requestedPositionMs);
+            if (duration > 0L) target = Math.min(duration, target);
+            controller.getTransportControls().seekTo(target);
+            Log.i(TAG, "WIDGET_SEEK_APPLIED targetMs=" + target);
+            scheduleWidgetRefresh(appContext, 180L);
+            return true;
+        } catch (Throwable error) {
+            Log.e(TAG, "WIDGET_SEEK_FAILED", error);
+            return false;
+        }
+    }
 
     public static void handleWidgetAction(Context context, String action) {
         if (context == null || action == null) return;
