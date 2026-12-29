@@ -80,6 +80,31 @@
 
             <LinearLayout
                 android:layout_width="match_parent"
+                android:layout_height="12dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/widget_time_position"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="0:00"
+                    android:textColor="#C5CBD5"
+                    android:textSize="8sp" />
+
+                <TextView
+                    android:id="@+id/widget_time_duration"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="end"
+                    android:text="0:00"
+                    android:textColor="#C5CBD5"
+                    android:textSize="8sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="22dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
@@ -157,30 +182,6 @@
                     android:textSize="13sp" />
             </LinearLayout>
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="12dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:id="@+id/widget_time_position"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="0:00"
-                    android:textColor="#C5CBD5"
-                    android:textSize="8sp" />
-
-                <TextView
-                    android:id="@+id/widget_time_duration"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:gravity="end"
-                    android:text="0:00"
-                    android:textColor="#C5CBD5"
-                    android:textSize="8sp" />
-            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>
