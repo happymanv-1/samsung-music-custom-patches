@@ -1072,14 +1072,26 @@ public final class InlineLyricsExtension {
                 start = 0;
             }
 
-            ArrayList<String> result = new ArrayList<>();
-            for (int i = start; i < Math.min(count, start + visibleCount); i++) {
+            // Blank rows are common in Samsung's parsed lyric model. Keep looking
+            // beyond them until the requested number of real lyric lines is collected.
+            ArrayList<String> result = new ArrayList<>(visibleCount);
+            for (int i = start; i < count && result.size() < visibleCount; i++) {
                 Object line = invoke(model, "t0", new Class<?>[]{int.class}, i);
                 if (line == null) continue;
                 String value = stripLeadingLrcTimestamps(line.toString().trim());
                 if (value.isEmpty()) continue;
                 if (i == activeIndex) value = "\u0001" + value;
                 result.add(value);
+            }
+            // If the end of the track is reached before the window is full, fill
+            // from earlier rows while preserving their original reading order.
+            for (int i = start - 1; i >= 0 && result.size() < visibleCount; i--) {
+                Object line = invoke(model, "t0", new Class<?>[]{int.class}, i);
+                if (line == null) continue;
+                String value = stripLeadingLrcTimestamps(line.toString().trim());
+                if (value.isEmpty()) continue;
+                if (i == activeIndex) value = "\u0001" + value;
+                result.add(0, value);
             }
             return result.toArray(new String[0]);
         } catch (Throwable error) {
