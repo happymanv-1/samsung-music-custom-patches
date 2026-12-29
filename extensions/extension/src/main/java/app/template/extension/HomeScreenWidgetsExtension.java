@@ -875,8 +875,8 @@ public final class HomeScreenWidgetsExtension {
     }
 
     private static int[] resolveWidgetSizeDp(Context context, Bundle options, int type) {
-        int fallbackWidth = type == TYPE_PAIR ? 250 : 260;
-        int fallbackHeight = type == TYPE_PAIR ? 56 : 180;
+        int fallbackWidth = 250;
+        int fallbackHeight = type == TYPE_PAIR ? 56 : 136;
         int width = fallbackWidth;
         int height = fallbackHeight;
         if (options != null) {
