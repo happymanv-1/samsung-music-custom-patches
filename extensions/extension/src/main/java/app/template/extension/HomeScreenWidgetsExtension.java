@@ -61,6 +61,7 @@ import org.ungoogled.samsungmusic.widget.GlassPairWidgetProvider;
 import org.ungoogled.samsungmusic.widget.LyricsGlassWidgetProvider;
 import org.ungoogled.samsungmusic.widget.VinylGlassWidgetProvider;
 import org.ungoogled.samsungmusic.widget.WidgetActionReceiver;
+import org.ungoogled.samsungmusic.widget.WidgetSeekActivity;
 
 /**
  * Independent Home Screen Widgets runtime for Samsung Music 16.2.46.0.
