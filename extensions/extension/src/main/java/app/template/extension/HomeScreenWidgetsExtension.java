@@ -269,7 +269,7 @@ public final class HomeScreenWidgetsExtension {
             content.addView(lineLabel);
             lineCountGroup = new RadioGroup(context);
             lineCountGroup.setOrientation(RadioGroup.HORIZONTAL);
-            int savedLines = clamp(prefs.getInt(key(type, "lines"), 3), 2, 4);
+            int savedLines = clamp(prefs.getInt(key(type, "lines"), 2), 2, 4);
             final int[] selectedLines = { savedLines };
             for (int value = 2; value <= 4; value++) {
                 RadioButton radio = new RadioButton(context);
@@ -631,12 +631,14 @@ public final class HomeScreenWidgetsExtension {
             durationMs = nextDuration;
             currentTrackKey = nextTrackKey;
             cachedTrackRestored = true;
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putString("widget_current_title", title)
-                .putString("widget_current_artist", artist)
-                .putLong("widget_current_duration", nextDuration)
-                .putString("widget_current_track_key", nextTrackKey)
-                .apply();
+            if (context != null) {
+                context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    .putString("widget_current_title", title)
+                    .putString("widget_current_artist", artist)
+                    .putLong("widget_current_duration", nextDuration)
+                    .putString("widget_current_track_key", nextTrackKey)
+                    .apply();
+            }
 
             if (trackChanged || forceArtworkRefresh || artworkBitmap == null
                 || artworkBitmap.isRecycled()) {
@@ -845,7 +847,7 @@ public final class HomeScreenWidgetsExtension {
                 views.setTextViewText(resourceId(context, "id", "widget_lyric_1"),
                     pairLine.isEmpty() ? "Synced lyrics unavailable" : pairLine);
             } else if (type == TYPE_LYRICS) {
-                int lines = clamp(prefs.getInt(key(TYPE_LYRICS, "lines"), 3), 2, 4);
+                int lines = clamp(prefs.getInt(key(TYPE_LYRICS, "lines"), 2), 2, 4);
                 int textSize = clamp(prefs.getInt(key(TYPE_LYRICS, "text_size"), 16), 11, 24);
                 for (int i = 1; i <= 4; i++) {
                     views.setTextViewTextSize(resourceId(context, "id", "widget_lyric_" + i),
@@ -1339,7 +1341,10 @@ public final class HomeScreenWidgetsExtension {
         if (!file.isFile() || file.length() <= 0L) return null;
         try {
             Bitmap decoded = BitmapFactory.decodeFile(file.getAbsolutePath());
-            return decoded == null ? null : scaleArtwork(decoded, 256);
+            if (decoded == null) return null;
+            Bitmap scaled = scaleArtwork(decoded, 256);
+            if (scaled != decoded && !decoded.isRecycled()) decoded.recycle();
+            return scaled;
         } catch (Throwable error) {
             Log.w(TAG, "Could not load persisted widget artwork", error);
             return null;
