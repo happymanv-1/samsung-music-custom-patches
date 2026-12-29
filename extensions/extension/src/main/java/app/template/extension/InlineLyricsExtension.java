@@ -108,6 +108,8 @@ public final class InlineLyricsExtension {
     private static WeakReference<Object> activeMiniPlayerController = new WeakReference<>(null);
     private static WeakReference<Object> activeMiniPlayerAlbumController = new WeakReference<>(null);
     private static WeakReference<Object> activeFullPlayerController = new WeakReference<>(null);
+    // Retain the last widget data controller after the Full Player view is dismissed.
+    private static volatile Object homeWidgetLyricsController;
     private static WeakReference<ViewGroup> fullPlayerRootRef = new WeakReference<>(null);
     // The DEX lifecycle receives the outer scene host; all player lookups use controller_root.
     private static WeakReference<ViewGroup> fullPlayerSceneHostRef = new WeakReference<>(null);
@@ -997,6 +999,105 @@ public final class InlineLyricsExtension {
             }
         }, 360L);
         MAIN.postDelayed(InlineLyricsExtension::refreshLyricsPanelArtwork, 220L);
+    }
+
+
+
+    /** Captures only the player controller needed by the independent Lyrics widget. */
+    public static void captureHomeWidgetController(Object controller) {
+        if (controller == null) return;
+        homeWidgetLyricsController = controller;
+        activeFullPlayerController = new WeakReference<>(controller);
+    }
+
+    /** The data controller can outlive the Full Player view for background widgets. */
+    public static void releaseHomeWidgetController(Object controller) {
+        // Keep the last controller reference until a replacement is captured. This
+        // preserves the synchronized lyric timing model while playback continues.
+    }
+
+    /**
+     * Returns a small window around the currently synchronized lyric line for
+     * RemoteViews. The leading U+0001 marker identifies the active line so the
+     * widget can highlight it without adding custom views to the launcher.
+     */
+    public static String[] getHomeScreenWidgetLyrics(int requestedLines) {
+        int maxLines = Math.max(2, Math.min(4, requestedLines));
+        Object model = lyricsModel;
+        if (model == null) return new String[0];
+
+        try {
+            int count = ((Number) invoke(model, "getCount", new Class<?>[]{})).intValue();
+            if (count <= 0) return new String[0];
+
+            int activeIndex = -1;
+            boolean synced = true;
+            try {
+                Object syncedValue = invoke(model, "I", new Class<?>[]{});
+                synced = !(syncedValue instanceof Boolean)
+                    || ((Boolean) syncedValue).booleanValue();
+            } catch (Throwable error) {
+                // A missing sync-state accessor must not hide otherwise readable lyric rows.
+                Log.w(TAG, "Could not read lyric sync flag; displaying parsed rows", error);
+            }
+
+            if (synced) {
+                Object controller = activeFullPlayerController.get();
+                if (controller == null) controller = homeWidgetLyricsController;
+                if (controller != null) {
+                    try {
+                        Object lyricsController = readField(controller, "s");
+                        Object positionHelper = readField(lyricsController, "p");
+                        Object timingModel = readField(positionHelper, "b");
+                        long position = readPlayerPositionMs();
+                        activeIndex = ((Number) invoke(
+                            timingModel, "u0", new Class<?>[]{long.class}, position
+                        )).intValue();
+                    } catch (Throwable error) {
+                        // Timing/controller state can temporarily be unavailable while the
+                        // player view is detached. Still return the parsed lyrics, starting
+                        // at the beginning, instead of reporting a false "no lyrics" state.
+                        Log.w(TAG, "Could not resolve active widget lyric line; using row fallback",
+                            error);
+                    }
+                }
+            }
+
+            int visibleCount = Math.min(maxLines, count);
+            int start;
+            if (activeIndex >= 0 && activeIndex < count) {
+                start = Math.max(0, activeIndex - visibleCount / 2);
+                start = Math.min(start, Math.max(0, count - visibleCount));
+            } else {
+                start = 0;
+            }
+
+            // Blank rows are common in Samsung's parsed lyric model. Keep looking
+            // beyond them until the requested number of real lyric lines is collected.
+            ArrayList<String> result = new ArrayList<>(visibleCount);
+            for (int i = start; i < count && result.size() < visibleCount; i++) {
+                Object line = invoke(model, "t0", new Class<?>[]{int.class}, i);
+                if (line == null) continue;
+                String value = stripLeadingLrcTimestamps(line.toString().trim());
+                if (value.isEmpty()) continue;
+                if (i == activeIndex) value = "\u0001" + value;
+                result.add(value);
+            }
+            // If the end of the track is reached before the window is full, fill
+            // from earlier rows while preserving their original reading order.
+            for (int i = start - 1; i >= 0 && result.size() < visibleCount; i--) {
+                Object line = invoke(model, "t0", new Class<?>[]{int.class}, i);
+                if (line == null) continue;
+                String value = stripLeadingLrcTimestamps(line.toString().trim());
+                if (value.isEmpty()) continue;
+                if (i == activeIndex) value = "\u0001" + value;
+                result.add(0, value);
+            }
+            return result.toArray(new String[0]);
+        } catch (Throwable error) {
+            Log.w(TAG, "Could not read synchronized lines for the Home Screen widget", error);
+            return new String[0];
+        }
     }
 
     /** Clears the active model when a new track starts. */

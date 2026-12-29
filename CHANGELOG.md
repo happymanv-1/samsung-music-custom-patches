@@ -1,3 +1,60 @@
+## [1.3.0-dev.8](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.3.0-dev.7...v1.3.0-dev.8) (2026-12-29)
+
+### 🐛 Bug Fixes
+
+* **widgets:** restore artwork, lyric sizing, and vinyl layout ([98a69cb](https://github.com/happymanv-1/samsung-music-custom-patches/commit/98a69cb3367f8888add6fb67c80c4ed435167300))
+
+## [1.3.0-dev.7](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.3.0-dev.6...v1.3.0-dev.7) (2026-12-28)
+
+### 🐛 Bug Fixes
+
+* **widgets:** close compact player content layout ([9fb30fe](https://github.com/happymanv-1/samsung-music-custom-patches/commit/9fb30fea4ffff4feae070895aa95c1779898aadf))
+
+## [1.3.0-dev.6](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.3.0-dev.5...v1.3.0-dev.6) (2026-12-28)
+
+### ✨ New Features
+
+* **widgets:** provide generated previews on Android 15+ ([dc0fab6](https://github.com/happymanv-1/samsung-music-custom-patches/commit/dc0fab61b4e0c50f2e66d42281f7aadcb8fdde35))
+
+### 🐛 Bug Fixes
+
+* **widgets:** fit medium player controls within 4x2 height ([02d7d39](https://github.com/happymanv-1/samsung-music-custom-patches/commit/02d7d39de08f66f913a9b0b85affec6cd4a5c6b5))
+
+## [1.3.0-dev.5](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.3.0-dev.4...v1.3.0-dev.5) (2026-12-28)
+
+### 🐛 Bug Fixes
+
+* **widgets:** preserve compact player height across corner radius changes ([edbd806](https://github.com/happymanv-1/samsung-music-custom-patches/commit/edbd806cddf1304ca60e631fc1bebc9fe99f850a))
+
+## [1.3.0-dev.4](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.3.0-dev.3...v1.3.0-dev.4) (2026-12-28)
+
+### ✨ New Features
+
+* **widgets:** source metadata and controls from media session ([2207bc0](https://github.com/happymanv-1/samsung-music-custom-patches/commit/2207bc00fccbed552ba89598bcb7d10bf95923b3))
+
+### 🐛 Bug Fixes
+
+* **widgets:** read responsive dimensions using bundle string keys ([8ac9bd4](https://github.com/happymanv-1/samsung-music-custom-patches/commit/8ac9bd4070b33f109d3062321d2efd606003f237))
+
+## [1.3.0-dev.3](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.3.0-dev.2...v1.3.0-dev.3) (2026-12-28)
+
+### 🐛 Bug Fixes
+
+* **widgets:** disable unverified home screen widgets by default ([662aad3](https://github.com/happymanv-1/samsung-music-custom-patches/commit/662aad35490ff10f6a9c4ce304805280ad5e40ce))
+
+## [1.3.0-dev.2](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.3.0-dev.1...v1.3.0-dev.2) (2026-12-28)
+
+### 🐛 Bug Fixes
+
+* **widgets:** inject widget resources and providers into target APK ([6fa1512](https://github.com/happymanv-1/samsung-music-custom-patches/commit/6fa1512a595cdcb71b331a2d91ebba6ed3198a55))
+* **widgets:** load bundled layouts from the patch classloader ([8e95424](https://github.com/happymanv-1/samsung-music-custom-patches/commit/8e954245f28935b3a993f3ab9b4573b968f544ad))
+
+## [1.3.0-dev.1](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.2.0...v1.3.0-dev.1) (2026-12-28)
+
+### ✨ New Features
+
+* **widgets:** add three independent home-screen widgets ([df3bca7](https://github.com/happymanv-1/samsung-music-custom-patches/commit/df3bca7df5c7f2f430e3443d3b4683099217ce63))
+
 ## [1.2.0](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.1.1...v1.2.0) (2026-12-28)
 
 ### ✨ New Features
