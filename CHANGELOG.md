@@ -1,3 +1,9 @@
+## [1.3.0-dev.8](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.3.0-dev.7...v1.3.0-dev.8) (2026-12-29)
+
+### 🐛 Bug Fixes
+
+* **widgets:** restore artwork, lyric sizing, and vinyl layout ([98a69cb](https://github.com/happymanv-1/samsung-music-custom-patches/commit/98a69cb3367f8888add6fb67c80c4ed435167300))
+
 ## [1.3.0-dev.7](https://github.com/happymanv-1/samsung-music-custom-patches/compare/v1.3.0-dev.6...v1.3.0-dev.7) (2026-12-28)
 
 ### 🐛 Bug Fixes
