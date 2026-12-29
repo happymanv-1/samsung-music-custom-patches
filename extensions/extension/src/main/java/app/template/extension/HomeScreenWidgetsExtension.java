@@ -825,12 +825,10 @@ public final class HomeScreenWidgetsExtension {
                 WidgetActionReceiver.ACTION_PLAY_PAUSE);
             setAction(views, context, id, type, resourceId(context, "id", "widget_next"),
                 WidgetActionReceiver.ACTION_NEXT);
-            if (!(type == TYPE_PAIR && layout == compactLayout)) {
-                setAction(views, context, id, type, resourceId(context, "id", "widget_seek_back"),
-                    WidgetActionReceiver.ACTION_SEEK_BACK);
-                setAction(views, context, id, type, resourceId(context, "id", "widget_seek_forward"),
-                    WidgetActionReceiver.ACTION_SEEK_FORWARD);
-            }
+            setAction(views, context, id, type, resourceId(context, "id", "widget_seek_back"),
+                WidgetActionReceiver.ACTION_SEEK_BACK);
+            setAction(views, context, id, type, resourceId(context, "id", "widget_seek_forward"),
+                WidgetActionReceiver.ACTION_SEEK_FORWARD);
             views.setTextViewText(resourceId(context, "id", "widget_play"), isPlaying ? "Ⅱ" : "▶");
 
             if (type == TYPE_PAIR && layout == mediumLayout) {
