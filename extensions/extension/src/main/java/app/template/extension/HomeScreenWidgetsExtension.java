@@ -625,7 +625,9 @@ public final class HomeScreenWidgetsExtension {
             String mediaId = metadata.getString(MediaMetadata.METADATA_KEY_MEDIA_ID);
             String nextTrackKey = (mediaId == null ? "" : mediaId) + "|"
                 + title + "|" + artist + "|" + nextDuration;
-            boolean trackChanged = !nextTrackKey.equals(currentTrackKey);
+            boolean sameCachedTrack = title.equals(currentTitle) && artist.equals(currentArtist)
+                && (durationMs <= 0L || nextDuration <= 0L || durationMs == nextDuration);
+            boolean trackChanged = !nextTrackKey.equals(currentTrackKey) && !sameCachedTrack;
             currentTitle = title;
             currentArtist = artist;
             durationMs = nextDuration;
