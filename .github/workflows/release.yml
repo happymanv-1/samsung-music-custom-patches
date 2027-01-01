@@ -147,7 +147,7 @@ jobs:
           sha256sum patches-1.0.0.mpp | tee patches-1.0.0.mpp.sha256
 
       - name: Upload official 1.0.0 Morphe bundle, checksum and catalogue
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: morphe-public-release-1.0.0
           path: |
